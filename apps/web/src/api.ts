@@ -184,6 +184,14 @@ export interface TeamView {
   }[];
   configPath?: string;
   auto: boolean;
+  /** The harness ids a seat can be put on. */
+  harnesses: string[];
+}
+
+/** The team as the team page saves it: every seat, and the seats each job takes. */
+export interface TeamDraft {
+  seats: Record<string, { harness: string; model?: string; effort?: string; dailyRuns?: number }>;
+  roles: Partial<Record<TeamRole, { seats: string[]; balance: "order" | "spread" | "cheapest" }>>;
 }
 
 export interface Preview {

@@ -4,12 +4,12 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { stackParents, TASK_SKILLS, type AttendItem, type Skill } from "@crewreview/core";
+import { normalizeTeam, stackParents, TASK_SKILLS, type AttendItem, type Skill } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
 import { checkAccount, saveAccountToken, type AccountProblem, type TokenSaved } from "./account.ts";
-import { editConfig, type EditableKey } from "./config-edit.ts";
+import { editConfig, editTeam, type EditableKey } from "./config-edit.ts";
 import { AccountSignIn, type SignInState } from "./account-setup.ts";
 import { keepAwake, type KeepAwake } from "./awake.ts";
 import { connect, nextInterval, runCycle, sleep, type DaemonEvent } from "./daemon.ts";
@@ -39,6 +39,8 @@ export interface TeamView {
   configPath?: string;
   /** A job uses "auto": the first installed harness that can do it. */
   auto: boolean;
+  /** The harness ids a seat can be put on. */
+  harnesses: string[];
 }
 import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type ReviewMode } from "./repos.ts";
 import type { ReviewEvent, ReviewReport } from "./review.ts";
@@ -551,7 +553,22 @@ export class CrewDaemon {
         working: live.filter((a) => (a.seat ?? a.harness) === id).map((a) => ({ role: a.role, repo: a.job.repo, number: a.job.number })),
       };
     });
-    return { roles, seats, configPath: this.o.configPath, auto: roles.some((r) => r.seats.includes("auto")) };
+    const harnesses = [...this.o.registry.keys()];
+    return { roles, seats, configPath: this.o.configPath, auto: roles.some((r) => r.seats.includes("auto")), harnesses };
+  }
+
+  /**
+   * The team the dashboard saved: its seats and the seats each job takes, written to config.toml and used from the next
+   * agent on. The page sends the whole team, so removing a seat or leaving a job out is the change.
+   */
+  async updateTeam(draft: unknown): Promise<{ team: TeamView } | { error: string; field?: string }> {
+    const n = normalizeTeam(draft, { harnesses: [...this.o.registry.keys()] });
+    if ("error" in n) return n;
+    const r = await editTeam(this.o.configPath ?? configFile(this.o.dirs), n.team);
+    if ("error" in r) return r;
+    this.o.config = r.config;
+    this.emit({ type: "changed", what: "settings" });
+    return { team: this.team() };
   }
 
   /** Whether an account can post a repository's reviews, and who it is. */
