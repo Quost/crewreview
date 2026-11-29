@@ -21,6 +21,7 @@ export * from "./trust.ts";
 export * from "./profiles.ts";
 export * from "./quota.ts";
 export * from "./seats.ts";
+export * from "./team.ts";
 export * from "./task.ts";
 export * from "./ci.ts";
 export * from "./brand.ts";

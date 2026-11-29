@@ -1082,6 +1082,91 @@ tr:last-child td {
 .team .member p {
   margin: 8px 0;
 }
+.settings-form.team-form fieldset {
+  display: block;
+}
+.seats-list {
+  display: grid;
+  gap: 2px;
+}
+.seat-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 150px minmax(110px, 1.1fr) 90px 96px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.seat-row input,
+.seat-row select {
+  width: 100%;
+  text-align: left;
+}
+.seat-row input.invalid {
+  border-color: var(--bad);
+  outline: 2px solid var(--bad-soft);
+}
+.seat-row.head {
+  border-bottom: 0;
+  padding: 0 0 4px;
+}
+.seat-row.head span {
+  padding-left: 8px;
+}
+.job-seats {
+  justify-content: flex-end;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.chip.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+/* `.field input` is 128px wide; a chip's checkbox is a checkbox. */
+.field .chip input {
+  width: auto;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+/* A seat's field: its caption only shows where the header row doesn't (narrow screens). */
+.seat-cell {
+  display: contents;
+}
+.seat-label {
+  display: none;
+}
+@media (max-width: 760px) {
+  .seat-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    padding: 10px 0;
+  }
+  .seat-row.head {
+    display: none;
+  }
+  .seat-cell {
+    display: grid;
+    gap: 3px;
+  }
+  .seat-label {
+    display: block;
+  }
+  .seat-row button {
+    justify-self: start;
+  }
+}
 .avatar {
   display: inline-grid;
   place-items: center;

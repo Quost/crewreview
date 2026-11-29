@@ -4,6 +4,10 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **The team page sets up the team.** The seats (agent, model, effort, runs a day) and the seats each job takes, with how they share it, are edited in the dashboard instead of only shown: saving writes `[seats]` and `[roles]` to `config.toml`, keeping every other line and comment, and the crew uses the new team from the next agent on. Adding a seat, renaming one (the jobs follow), removing one, and leaving a job unrouted are all one save; a team that wouldn't parse, or that names a seat or agent that doesn't exist, is refused and the file stays as it was.
+
 ## 0.27.0 — 2026-11-27
 
 ### Added
