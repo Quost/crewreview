@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.29.0 — 2026-11-30
+
 ### Added
 
 - **The team page asks instead of making you type.** A seat's model and effort are picked from the names its harness takes — the five effort levels Claude Code and Kiro CLI name, Codex's seven — with "other…" for a name the list doesn't have, and every level reads in your language ("mínimo", "baixo", "médio", "alto", "extra alto", "máximo"); the crew's cards on the same page read them the same way. Nothing to remember or spell by hand. A new seat starts named (`seat-1`, `seat-2`…) so it's valid as it is, changing a seat's agent clears a model or effort that agent doesn't take, and Enter in one of those lists no longer saves the whole team by accident.
