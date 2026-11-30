@@ -1091,7 +1091,7 @@ tr:last-child td {
 }
 .seat-row {
   display: grid;
-  grid-template-columns: minmax(110px, 1fr) 150px minmax(110px, 1.1fr) 90px 96px auto;
+  grid-template-columns: minmax(110px, 1fr) 150px minmax(110px, 1.1fr) 112px 96px auto;
   align-items: center;
   gap: 8px;
   padding: 7px 0;
@@ -1101,6 +1101,20 @@ tr:last-child td {
 .seat-row select {
   width: 100%;
   text-align: left;
+}
+.picker {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.picker input {
+  min-width: 0;
+  flex: 1;
+}
+.picker .btn {
+  flex: none;
+  padding: 2px 7px;
 }
 .seat-row input.invalid {
   border-color: var(--bad);
