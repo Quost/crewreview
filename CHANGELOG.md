@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.28.0 — 2026-11-30
+
 ### Added
 
 - **Seats suggest what their harness can be asked for.** The model and effort fields on the Team page offer the names the docs show for that harness (Claude's models, `gpt-6.1-sol`, `auto-free`, `low`/`medium`/`high`) plus any already used for it, and still take another. A job that inherits another's seats — verify follows review — shows that as a hint, and nothing is written for it until you pick its seats.
