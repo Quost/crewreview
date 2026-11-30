@@ -656,6 +656,7 @@
   "web.team.noLimit": "sin límite",
   "web.team.noSeats": "Todavía no hay puestos. Añade uno para dirigir un trabajo a él, o deja los trabajos sin ruta y cada uno usa el agente predeterminado.",
   "web.team.notRouted": "usa los agentes predeterminados",
+  "web.team.inherits": "hereda los puestos de {role}; elige uno aquí para que este trabajo tenga los suyos",
   "web.team.balance": "balance",
   "web.team.badName": "Los nombres de puesto usan minúsculas, números y guiones simples, y no pueden quedar vacíos.",
   "web.team.duplicate": "Dos puestos tienen el mismo nombre.",

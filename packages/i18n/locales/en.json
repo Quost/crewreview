@@ -656,6 +656,7 @@
   "web.team.noLimit": "no limit",
   "web.team.noSeats": "No seats yet. Add one to route a job to it, or leave the jobs unrouted and each uses the default agent.",
   "web.team.notRouted": "uses the default agents",
+  "web.team.inherits": "takes the same seats as {role}; pick one here to give this job its own",
   "web.team.balance": "balance",
   "web.team.badName": "Seat names use lowercase letters, digits and single hyphens, and can't be empty.",
   "web.team.duplicate": "Two seats have the same name.",

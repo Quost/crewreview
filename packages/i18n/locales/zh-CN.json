@@ -641,6 +641,7 @@
   "web.team.noLimit": "不限制",
   "web.team.noSeats": "还没有席位。添加一个来把工作交给它，或者让工作保持未分配，各自使用默认智能体。",
   "web.team.notRouted": "使用默认智能体",
+  "web.team.inherits": "沿用 {role} 的席位；在这里选择一个席位即可让这项工作拥有自己的席位",
   "web.team.balance": "balance",
   "web.team.badName": "席位名称只能用小写字母、数字和单个连字符，且不能为空。",
   "web.team.duplicate": "两个席位名称相同。",
