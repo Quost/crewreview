@@ -130,7 +130,7 @@ describe("local API", () => {
     expect(saved.roles.find((r) => r.role === "review")).toMatchObject({ seats: ["fast", "planner"], balance: "spread", configured: true });
     // A seat name is not an agent: only real harnesses are offered to put a seat on, with what they can be asked for.
     expect(saved.harnesses).toEqual(["claude"]);
-    expect(saved.choices.claude).toMatchObject({ models: expect.arrayContaining(["claude-opus-5-5"]), efforts: ["low", "medium", "high"] });
+    expect(saved.choices.claude).toMatchObject({ models: expect.arrayContaining(["claude-opus-5-5"]), efforts: ["low", "medium", "high", "xhigh", "max"] });
     // Verify follows review, but that is a hint: nothing was said about verify, so nothing is written for it.
     expect(saved.roles.find((r) => r.role === "verify")).toMatchObject({ configured: false, inheritedFrom: "review", seats: ["fast", "planner"], balance: "spread" });
     const text = await readFile(config, "utf8");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { EFFORT_LEVELS } from "@crewreview/core/seat-choices";
 import { api, ApiError, unreachable, type TeamRole, type TeamView } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Pill, Avatar, SectionHead } from "../ui.tsx";
@@ -8,6 +9,74 @@ const BALANCES = ["order", "spread", "cheapest"] as const;
 type Balance = (typeof BALANCES)[number];
 /** A seat name, or a harness id: lowercase letters, digits and single hyphens. */
 const SEAT = /^[a-z0-9][a-z0-9-]*$/;
+
+/** The option that turns a list back into a text field, for a name the harness's list doesn't have. */
+const CUSTOM = "\u0000custom";
+
+/**
+ * One of the names a harness takes, picked from a list, with "other…" for a name it doesn't list: a select, so nothing
+ * is typed by hand unless it has to be. A harness with no known names gets the text field alone.
+ */
+function Choice({
+  label,
+  value,
+  options,
+  labels,
+  custom,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  labels?: Record<string, string>;
+  custom: string;
+  onChange: (value: string) => void;
+}) {
+  const t = useT();
+  const [typing, setTyping] = useState(false);
+  const typed = typing || options.length === 0 || (value !== "" && !options.includes(value));
+  if (typed) {
+    return (
+      <span className="picker">
+        <input value={value} placeholder={t.t("web.team.optional")} aria-label={label} spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+        {options.length > 0 && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            aria-label={t.t("web.team.list")}
+            title={t.t("web.team.list")}
+            onClick={() => {
+              setTyping(false);
+              onChange("");
+            }}
+          >
+            ↩
+          </button>
+        )}
+      </span>
+    );
+  }
+  return (
+    <select
+      value={value}
+      aria-label={label}
+      onChange={(e) => {
+        if (e.target.value === CUSTOM) {
+          setTyping(true);
+          onChange("");
+        } else onChange(e.target.value);
+      }}
+    >
+      <option value="">{t.t("web.team.default")}</option>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {labels?.[o] ?? o}
+        </option>
+      ))}
+      <option value={CUSTOM}>{custom}</option>
+    </select>
+  );
+}
 
 interface SeatRow {
   /** Stable while the row is edited, so renaming doesn't remount its fields. */
@@ -47,6 +116,8 @@ function draftOf(team: TeamView): Draft {
 
 export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
   const t = useT();
+  /** Every effort word a harness takes, in the reader's language; a word of your own stays as you typed it. */
+  const effortLabels: Record<string, string> = Object.fromEntries(EFFORT_LEVELS.map((e) => [e, t.t(`web.team.effortValue.${e}` as never)]));
   const [team, setTeam] = useState<TeamView>();
   const [draft, setDraft] = useState<Draft>();
   const [baseline, setBaseline] = useState("");
@@ -86,8 +157,15 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
       return { ...d, seats, roles };
     });
 
+  /** A new seat starts named (`seat-1`, `seat-2`…), so it's valid to save as it is: the name is yours to change. */
   const addSeat = () =>
-    setDraft((d) => d && { ...d, seats: [...d.seats, { key: nextKey++, id: "", harness: team?.harnesses[0] ?? "claude", model: "", effort: "", dailyRuns: "" }] });
+    setDraft((d) => {
+      if (!d) return d;
+      const taken = new Set(d.seats.map((s) => s.id));
+      let n = d.seats.length + 1;
+      while (taken.has(`seat-${n}`)) n++;
+      return { ...d, seats: [...d.seats, { key: nextKey++, id: `seat-${n}`, harness: team?.harnesses[0] ?? "claude", model: "", effort: "", dailyRuns: "" }] };
+    });
 
   const removeSeat = (key: number) =>
     setDraft((d) => {
@@ -103,6 +181,22 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
         d && {
           ...d,
           roles: { ...d.roles, [role]: { ...d.roles[role], seats: d.roles[role].seats.includes(id) ? d.roles[role].seats.filter((x) => x !== id) : [...d.roles[role].seats, id] } },
+        },
+    );
+
+  /** A model or effort named for one harness means nothing to another: the ones the new one doesn't list are cleared. */
+  const setHarness = (key: number, harness: string) =>
+    setDraft(
+      (d) =>
+        d && {
+          ...d,
+          seats: d.seats.map((s) => {
+            if (s.key !== key) return s;
+            const known = team?.choices?.[harness];
+            const model = known?.models.includes(s.model) ? s.model : "";
+            const effort = known?.efforts.includes(s.effort) ? s.effort : "";
+            return { ...s, harness, model, effort };
+          }),
         },
     );
 
@@ -141,6 +235,9 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    // Enter picks an option in a select, and the browser also submits the form with it: choosing a model or effort
+    // must not save the whole team. Only the Salvar button (or Enter in a text field) saves.
+    if (!(e.nativeEvent as SubmitEvent).submitter && document.activeElement instanceof HTMLSelectElement) return;
     if (problem) {
       setNotice({ bad: problem });
       return;
@@ -190,7 +287,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
             <p className="mono small">
               {s.harness}
               {s.model ? ` · ${s.model}` : ""}
-              {s.effort ? ` · ${s.effort}` : ""}
+              {s.effort ? ` · ${effortLabels[s.effort] ?? s.effort}` : ""}
             </p>
             <div className="row">
               {s.roles.map((r) => (
@@ -238,7 +335,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
                       <input
                         className={`mono ${ids.filter((id) => id === s.id.trim()).length > 1 ? "invalid" : ""}`}
                         value={s.id}
-                        placeholder="planner"
+                        placeholder={t.t("web.team.seatExample")}
                         aria-label={t.t("web.team.seatName")}
                         spellCheck={false}
                         onChange={(e) => renameSeat(s.key, e.target.value)}
@@ -246,7 +343,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.harness")}</span>
-                      <select value={s.harness} aria-label={t.t("web.team.harness")} onChange={(e) => setSeat(s.key, { harness: e.target.value })}>
+                      <select value={s.harness} aria-label={t.t("web.team.harness")} onChange={(e) => setHarness(s.key, e.target.value)}>
                         {harnesses.map((h) => (
                           <option key={h} value={h}>
                             {h === "auto" ? t.t("web.limits.auto") : h}
@@ -256,35 +353,24 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.model")}</span>
-                      <input
+                      <Choice
+                        label={t.t("web.team.model")}
                         value={s.model}
-                        list={`seat-models-${s.key}`}
-                        placeholder={t.t("web.team.optional")}
-                        aria-label={t.t("web.team.model")}
-                        spellCheck={false}
-                        onChange={(e) => setSeat(s.key, { model: e.target.value })}
+                        options={suggest(s.harness, "models")}
+                        custom={t.t("web.team.custom")}
+                        onChange={(model) => setSeat(s.key, { model })}
                       />
-                      <datalist id={`seat-models-${s.key}`}>
-                        {suggest(s.harness, "models").map((m) => (
-                          <option key={m} value={m} />
-                        ))}
-                      </datalist>
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.effort")}</span>
-                      <input
+                      <Choice
+                        label={t.t("web.team.effort")}
                         value={s.effort}
-                        list={`seat-efforts-${s.key}`}
-                        placeholder={t.t("web.team.optional")}
-                        aria-label={t.t("web.team.effort")}
-                        spellCheck={false}
-                        onChange={(e) => setSeat(s.key, { effort: e.target.value })}
+                        options={suggest(s.harness, "efforts")}
+                        labels={effortLabels}
+                        custom={t.t("web.team.custom")}
+                        onChange={(effort) => setSeat(s.key, { effort })}
                       />
-                      <datalist id={`seat-efforts-${s.key}`}>
-                        {suggest(s.harness, "efforts").map((e) => (
-                          <option key={e} value={e} />
-                        ))}
-                      </datalist>
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.dailyRuns")}</span>

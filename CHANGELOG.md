@@ -6,6 +6,7 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- **The team page asks instead of making you type.** A seat's model and effort are picked from the names its harness takes — the five effort levels Claude Code and Kiro CLI name, Codex's seven — with "other…" for a name the list doesn't have, and every level reads in your language ("mínimo", "baixo", "médio", "alto", "extra alto", "máximo"); the crew's cards on the same page read them the same way. Nothing to remember or spell by hand. A new seat starts named (`seat-1`, `seat-2`…) so it's valid as it is, changing a seat's agent clears a model or effort that agent doesn't take, and Enter in one of those lists no longer saves the whole team by accident.
 - **ACP agents report the tokens and cost of a run.** Antigravity, OpenCode, Gemini CLI and any custom ACP agent now count like the built-in harnesses: Crewreview reads what the agent says about the turn (`PromptResponse.usage`, Gemini CLI's `_meta.quota.token_count`, and the `usage_update` notifications carrying the session's cost in dollars and the context it held) and puts it in the run's report, in `report.json`, and in today's tokens and cost on Harnesses & limits. OpenCode reports dollars too; Antigravity and Gemini CLI report tokens. Freebuff's ACP server reports neither yet, so its runs count as runs and add no tokens, and the harnesses table calls the column **tokens & cost**.
 
 ## 0.28.0 — 2026-11-30
