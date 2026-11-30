@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { editConfig, patchToml } from "../src/index.ts";
+import { editConfig, editTeam, patchToml } from "../src/index.ts";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -62,5 +62,53 @@ settle = "2m"
     expect(await editConfig(path, { "limits.maxDiffLines": 0 })).toMatchObject({ key: "limits.maxDiffLines" });
     expect(await editConfig(path, { "review.policy.allowApprove": true })).toHaveProperty("error");
     expect(await readFile(path, "utf8")).toBe(before);
+  });
+});
+
+describe("the team, as the team page writes it", () => {
+  const hand = `# my settings
+[harness]
+default = "claude"
+
+[seats]
+old = { harness = "claude" }
+
+[roles]
+review = ["old"]
+
+[limits]
+dailyRuns = 300
+`;
+  const team = {
+    seats: { planner: { harness: "claude", model: "opus", effort: "high" }, fast: { harness: "codex", dailyRuns: 40 } },
+    roles: { review: { seats: ["fast", "planner"], balance: "spread" as const }, verify: { seats: ["planner"], balance: "order" as const } },
+  };
+
+  test("replaces the seats and the jobs, and keeps every other line", async () => {
+    const path = await file(hand);
+    const r = await editTeam(path, team);
+    expect("config" in r && r.config.seats.fast).toEqual({ harness: "codex", dailyRuns: 40 });
+    expect("config" in r && r.config.roles.review).toEqual({ seats: ["fast", "planner"], balance: "spread" });
+    const text = await readFile(path, "utf8");
+    expect(text).toContain("# my settings");
+    expect(text).toContain('default = "claude"');
+    expect(text).toContain("[limits]\ndailyRuns = 300");
+    expect(text).not.toContain("old =");
+    expect(text).toContain('planner = { harness = "claude", model = "opus", effort = "high" }');
+    expect(text).toContain('review = { seats = ["fast", "planner"], balance = "spread" }');
+  });
+
+  test("an empty team removes both tables, and a file it can't edit is left alone", async () => {
+    const path = await file(hand);
+    expect(await editTeam(path, { seats: {}, roles: {} })).toHaveProperty("config");
+    const text = await readFile(path, "utf8");
+    expect(text).not.toContain("[seats]");
+    expect(text).not.toContain("[roles]");
+    expect(text).toContain("[limits]\ndailyRuns = 300");
+
+    const weird = await file('seats = { a = "b" }\n');
+    const before = await readFile(weird, "utf8");
+    expect(await editTeam(weird, { seats: { a: { harness: "claude" } }, roles: {} })).toHaveProperty("error");
+    expect(await readFile(weird, "utf8")).toBe(before);
   });
 });

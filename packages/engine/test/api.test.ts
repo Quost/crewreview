@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Harness } from "@crewreview/harness";
 import { createTranslator } from "@crewreview/i18n";
 import { repoRef } from "@crewreview/hosts";
-import { appDirs, ConformanceStore, CrewDaemon, loadRepos, newRepoEntry, parseConfig, readApiInfo, reposFile, saveRepos, startApi, Store } from "../src/index.ts";
+import { appDirs, configFile, ConformanceStore, CrewDaemon, loadRepos, newRepoEntry, parseConfig, readApiInfo, reposFile, saveRepos, startApi, Store } from "../src/index.ts";
 
 let home: string;
 let server: Awaited<ReturnType<typeof startApi>>;
@@ -14,7 +15,7 @@ let dirs: ReturnType<typeof appDirs>;
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), "crewreview-api-"));
   dirs = appDirs({ CREWREVIEW_HOME: home });
-  crew = new CrewDaemon({ dirs, config: parseConfig({}), version: "test", ui: createTranslator("en"), store: new Store(":memory:"), conformance: ConformanceStore.in(dirs.state), registry: new Map() });
+  crew = new CrewDaemon({ dirs, config: parseConfig({}), version: "test", ui: createTranslator("en"), store: new Store(":memory:"), conformance: ConformanceStore.in(dirs.state), registry: new Map([["claude", {} as Harness]]) });
   server = await startApi({ crew, page: new Response("<html>dashboard</html>", { headers: { "content-type": "text/html" } }), stateDir: dirs.state });
 });
 
@@ -94,6 +95,71 @@ describe("local API", () => {
     expect((await fetch(`${server.url}api/tasks/20261120-nope`, { headers: auth() })).status).toBe(404);
     expect((await fetch(`${server.url}api/tasks/20261120-nope/approve`, { method: "POST", headers: h })).status).toBe(404);
     expect((await fetch(`${server.url}api/tasks/..%2Fetc/approve`, { method: "POST", headers: h })).status).toBe(404);
+  });
+
+  test("the team: read it, save it, and refuse what config.toml can't hold", async () => {
+    const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
+    const config = configFile(dirs);
+    type View = {
+      seats: { id: string; named: boolean; harness: string; model?: string; dailyRuns?: number }[];
+      roles: { role: string; seats: string[]; balance: string; configured: boolean; inheritedFrom?: string }[];
+      harnesses: string[];
+      choices: Record<string, { models: string[]; efforts: string[] }>;
+      configPath?: string;
+    };
+    const view = async () => (await (await fetch(`${server.url}api/team`, { headers: auth() })).json()) as View;
+    const save = (body: unknown) => fetch(`${server.url}api/team`, { method: "PATCH", headers: h, body: JSON.stringify(body) });
+
+    // Nothing routed yet: every job shows the harnesses it would use, unconfigured.
+    const start = await view();
+    expect(start.seats).toEqual([]);
+    expect(start.roles.every((r) => !r.configured)).toBe(true);
+    expect(start.harnesses).toEqual(["claude"]);
+
+    const draft = {
+      seats: { planner: { harness: "claude", model: "opus", effort: "high", dailyRuns: 40 }, fast: { harness: "codex" } },
+      roles: { review: { seats: ["fast", "planner"], balance: "spread" } },
+    };
+    const savedRes = await save(draft);
+    expect(savedRes.status).toBe(200);
+    const saved = ((await savedRes.json()) as { team: Awaited<ReturnType<typeof view>> }).team;
+    expect(saved.seats.map((s) => [s.id, s.named, s.harness, s.model, s.dailyRuns])).toEqual([
+      ["planner", true, "claude", "opus", 40],
+      ["fast", true, "codex", undefined, undefined],
+    ]);
+    expect(saved.roles.find((r) => r.role === "review")).toMatchObject({ seats: ["fast", "planner"], balance: "spread", configured: true });
+    // A seat name is not an agent: only real harnesses are offered to put a seat on, with what they can be asked for.
+    expect(saved.harnesses).toEqual(["claude"]);
+    expect(saved.choices.claude).toMatchObject({ models: expect.arrayContaining(["claude-opus-5-5"]), efforts: ["low", "medium", "high"] });
+    // Verify follows review, but that is a hint: nothing was said about verify, so nothing is written for it.
+    expect(saved.roles.find((r) => r.role === "verify")).toMatchObject({ configured: false, inheritedFrom: "review", seats: ["fast", "planner"], balance: "spread" });
+    const text = await readFile(config, "utf8");
+    expect(text).toContain("[seats]");
+    expect(text).toContain('planner = { harness = "claude", model = "opus", effort = "high", dailyRuns = 40 }');
+    expect(text).toContain('review = { seats = ["fast", "planner"], balance = "spread" }');
+    expect(text).not.toContain("verify =");
+
+    // Choosing seats for verify makes it its own job, and only then is it in the file.
+    expect((await save({ seats: draft.seats, roles: { review: draft.roles.review, verify: { seats: ["planner"], balance: "order" } } })).status).toBe(200);
+    expect(await readFile(config, "utf8")).toContain('verify = { seats = ["planner"], balance = "order" }');
+    expect((await view()).roles.find((r) => r.role === "verify")).toMatchObject({ configured: true, seats: ["planner"] });
+
+    // What the file can't express comes back as a field, and the file stays as it was.
+    const beforeBad = await readFile(config, "utf8");
+    const badName = await save({ seats: { "No Good": { harness: "claude" } }, roles: {} });
+    expect(badName.status).toBe(400);
+    expect(await badName.json()).toMatchObject({ field: "seats.No Good" });
+    const unknown = await save({ seats: {}, roles: { review: { seats: ["nope"], balance: "order" } } });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toMatchObject({ field: "roles.review.seats" });
+    expect(await readFile(config, "utf8")).toBe(beforeBad);
+
+    // Saving an empty team removes both tables: the jobs go back to the default harness.
+    expect((await save({ seats: {}, roles: {} })).status).toBe(200);
+    const cleared = await readFile(config, "utf8");
+    expect(cleared).not.toContain("[seats]");
+    expect(cleared).not.toContain("[roles]");
+    expect((await view()).roles.every((r) => !r.configured)).toBe(true);
   });
 
   test("the event stream needs the token too", async () => {

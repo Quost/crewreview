@@ -8,6 +8,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 - **ACP agents report the tokens and cost of a run.** Antigravity, OpenCode, Gemini CLI and any custom ACP agent now count like the built-in harnesses: Crewreview reads what the agent says about the turn (`PromptResponse.usage`, Gemini CLI's `_meta.quota.token_count`, and the `usage_update` notifications carrying the session's cost in dollars and the context it held) and puts it in the run's report, in `report.json`, and in today's tokens and cost on Harnesses & limits. OpenCode reports dollars too; Antigravity and Gemini CLI report tokens. Freebuff's ACP server reports neither yet, so its runs count as runs and add no tokens, and the harnesses table calls the column **tokens & cost**.
 
+## 0.28.0 — 2026-11-30
+
+### Added
+
+- **Seats suggest what their harness can be asked for.** The model and effort fields on the Team page offer the names the docs show for that harness (Claude's models, `gpt-6.1-sol`, `auto-free`, `low`/`medium`/`high`) plus any already used for it, and still take another. A job that inherits another's seats — verify follows review — shows that as a hint, and nothing is written for it until you pick its seats.
+- **The team page sets up the team.** The seats (agent, model, effort, runs a day) and the seats each job takes, with how they share it, are edited in the dashboard instead of only shown: saving writes `[seats]` and `[roles]` to `config.toml`, keeping every other line and comment, and the crew uses the new team from the next agent on. Adding a seat, renaming one (the jobs follow), removing one, and leaving a job unrouted are all one save; a team that wouldn't parse, or that names a seat or agent that doesn't exist, is refused and the file stays as it was.
+
 ## 0.27.0 — 2026-11-27
 
 ### Added

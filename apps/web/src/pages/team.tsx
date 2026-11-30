@@ -1,90 +1,379 @@
-import { useEffect, useState } from "react";
-import { api, type TeamView } from "../api.ts";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { api, ApiError, unreachable, type TeamRole, type TeamView } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Pill, Avatar, SectionHead } from "../ui.tsx";
 
-const EXAMPLE = `[seats]
-planner = { harness = "claude", model = "claude-opus-5-5", effort = "high" }
-sonnet = { harness = "claude", model = "claude-sonnet-5-5" }
-fast = { harness = "codex", model = "gpt-6.1-sol", effort = "low", dailyRuns = 40 }
+const ROLES: TeamRole[] = ["review", "verify", "attend", "plan", "build"];
+const BALANCES = ["order", "spread", "cheapest"] as const;
+type Balance = (typeof BALANCES)[number];
+/** A seat name, or a harness id: lowercase letters, digits and single hyphens. */
+const SEAT = /^[a-z0-9][a-z0-9-]*$/;
 
-[roles]
-review = { seats = ["fast", "sonnet"], balance = "spread" }
-verify = ["planner"]
-attend = ["sonnet", "fast"]`;
+interface SeatRow {
+  /** Stable while the row is edited, so renaming doesn't remount its fields. */
+  key: number;
+  id: string;
+  harness: string;
+  model: string;
+  effort: string;
+  dailyRuns: string;
+}
+
+interface JobRow {
+  seats: string[];
+  balance: Balance;
+}
+
+interface Draft {
+  seats: SeatRow[];
+  roles: Record<TeamRole, JobRow>;
+}
+
+let nextKey = 1;
+
+/** What the page shows: the named seats (a harness alone isn't a seat you edit) and the jobs actually routed. */
+function draftOf(team: TeamView): Draft {
+  const roles = Object.fromEntries(
+    ROLES.map((role) => {
+      const job = team.roles.find((r) => r.role === role);
+      return [role, { seats: job?.configured ? [...job.seats] : [], balance: (job?.balance ?? "order") as Balance }];
+    }),
+  ) as Record<TeamRole, JobRow>;
+  const seats = team.seats
+    .filter((s) => s.named)
+    .map((s) => ({ key: nextKey++, id: s.id, harness: s.harness, model: s.model ?? "", effort: s.effort ?? "", dailyRuns: s.dailyRuns ? String(s.dailyRuns) : "" }));
+  return { seats, roles };
+}
 
 export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
   const t = useT();
-  const [team, setTeam] = useState<TeamView | undefined>();
+  const [team, setTeam] = useState<TeamView>();
+  const [draft, setDraft] = useState<Draft>();
+  const [baseline, setBaseline] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ ok?: string; bad?: string }>({});
+
+  const load = useCallback(() => {
+    api.get<TeamView>("/api/team").then((v) => {
+      const d = draftOf(v);
+      setTeam(v);
+      setDraft(d);
+      setBaseline(JSON.stringify(d));
+    }, () => {});
+  }, []);
+
+  // The live board wakes this page often; it must not wipe what you're editing.
+  const editing = useRef(false);
+  editing.current = draft !== undefined && JSON.stringify(draft) !== baseline;
   useEffect(() => {
-    api.get<TeamView>("/api/team").then(setTeam, () => {});
-  }, [agentsVersion]);
+    if (!editing.current) load();
+  }, [agentsVersion, load]);
+
   const when = (at: number) => new Date(at).toLocaleString(t.locale, { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  const routed = team?.roles.some((r) => r.configured);
   const avatarTone = (s: { working: unknown[]; pausedUntil?: number }) => (s.working.length ? "accent" : s.pausedUntil ? "warn" : "accent");
+
+  const setSeat = (key: number, patch: Partial<SeatRow>) =>
+    setDraft((d) => d && { ...d, seats: d.seats.map((s) => (s.key === key ? { ...s, ...patch } : s)) });
+
+  /** A seat's name is how a job names it, so renaming one renames it in every job too. */
+  const renameSeat = (key: number, id: string) =>
+    setDraft((d) => {
+      if (!d) return d;
+      const old = d.seats.find((s) => s.key === key)?.id ?? "";
+      const seats = d.seats.map((s) => (s.key === key ? { ...s, id } : s));
+      if (!old || old === id) return { ...d, seats };
+      const roles = Object.fromEntries(ROLES.map((role) => [role, { ...d.roles[role], seats: d.roles[role].seats.map((x) => (x === old ? id : x)) }])) as Record<TeamRole, JobRow>;
+      return { ...d, seats, roles };
+    });
+
+  const addSeat = () =>
+    setDraft((d) => d && { ...d, seats: [...d.seats, { key: nextKey++, id: "", harness: team?.harnesses[0] ?? "claude", model: "", effort: "", dailyRuns: "" }] });
+
+  const removeSeat = (key: number) =>
+    setDraft((d) => {
+      if (!d) return d;
+      const gone = d.seats.find((s) => s.key === key)?.id;
+      const roles = Object.fromEntries(ROLES.map((role) => [role, { ...d.roles[role], seats: d.roles[role].seats.filter((x) => x !== gone) }])) as Record<TeamRole, JobRow>;
+      return { ...d, seats: d.seats.filter((s) => s.key !== key), roles };
+    });
+
+  const toggleInJob = (role: TeamRole, id: string) =>
+    setDraft(
+      (d) =>
+        d && {
+          ...d,
+          roles: { ...d.roles, [role]: { ...d.roles[role], seats: d.roles[role].seats.includes(id) ? d.roles[role].seats.filter((x) => x !== id) : [...d.roles[role].seats, id] } },
+        },
+    );
+
+  const setBalance = (role: TeamRole, balance: Balance) => setDraft((d) => d && { ...d, roles: { ...d.roles, [role]: { ...d.roles[role], balance } } });
+
+  if (!team || !draft) {
+    return (
+      <>
+        <SectionHead title={t.t("web.nav.team")} />
+        <p className="muted lead">{t.t("web.team.intro")}</p>
+        <Empty>{t.t("web.loading")}</Empty>
+      </>
+    );
+  }
+
+  // A job can also name a harness the crew knows; it's offered like a seat, so editing another part keeps it.
+  const offered = [...new Set([...draft.seats.map((s) => s.id).filter(Boolean), ...ROLES.flatMap((r) => draft.roles[r].seats)])];
+  const harnesses = [...new Set([...team.harnesses, ...draft.seats.map((s) => s.harness)])].filter(Boolean);
+  /** What the crew knows for this harness, plus the models and efforts already typed for it. */
+  const suggest = (harness: string, field: "models" | "efforts") => {
+    const known = team.choices?.[harness]?.[field] ?? [];
+    const used = draft.seats.filter((s) => s.harness === harness).map((s) => (field === "models" ? s.model : s.effort).trim()).filter(Boolean);
+    return [...new Set([...used, ...known])];
+  };
+  const routed = ROLES.some((r) => draft.roles[r].seats.length > 0);
+  const dirty = JSON.stringify(draft) !== baseline;
+
+  const ids = draft.seats.map((s) => s.id.trim());
+  const problem = ids.some((id) => !SEAT.test(id))
+    ? t.t("web.team.badName")
+    : new Set(ids).size !== ids.length
+      ? t.t("web.team.duplicate")
+      : draft.seats.some((s) => s.dailyRuns.trim() !== "" && !/^\d+$/.test(s.dailyRuns.trim()))
+        ? t.t("web.team.badRuns")
+        : undefined;
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (problem) {
+      setNotice({ bad: problem });
+      return;
+    }
+    setBusy(true);
+    setNotice({});
+    try {
+      const r = await api.patch<{ team: TeamView }>("/api/team", {
+        seats: Object.fromEntries(
+          draft.seats.map((s) => [
+            s.id.trim(),
+            {
+              harness: s.harness,
+              ...(s.model.trim() ? { model: s.model.trim() } : {}),
+              ...(s.effort.trim() ? { effort: s.effort.trim() } : {}),
+              ...(s.dailyRuns.trim() ? { dailyRuns: Number(s.dailyRuns.trim()) } : {}),
+            },
+          ]),
+        ),
+        roles: Object.fromEntries(ROLES.filter((r) => draft.roles[r].seats.length).map((r) => [r, { seats: draft.roles[r].seats, balance: draft.roles[r].balance }])),
+      });
+      const saved = draftOf(r.team);
+      setTeam(r.team);
+      setDraft(saved);
+      setBaseline(JSON.stringify(saved));
+      setNotice({ ok: t.t("web.team.saved", { path: r.team.configPath ?? "config.toml" }) });
+    } catch (err) {
+      const b = err instanceof ApiError ? err.body : undefined;
+      setNotice({ bad: unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.team.failed", { error: b?.error ?? String(err) }) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <>
       <SectionHead title={t.t("web.nav.team")} />
       <p className="muted lead">{t.t("web.team.intro")}</p>
-      {!team ? (
-        <Empty>{t.t("web.loading")}</Empty>
-      ) : (
-        <>
-          <div className="team">
-            {team.seats.map((s) => (
-              <Card key={s.id} className="member" title={
-                <>
-                  <Avatar label={s.id} size={32} tone={avatarTone(s)} />
-                  {s.id}
-                </>
-              }>
-                <p className="mono small">
-                  {s.harness}
-                  {s.model ? ` · ${s.model}` : ""}
-                  {s.effort ? ` · ${s.effort}` : ""}
-                </p>
-                <div className="row">
-                  {s.roles.map((r) => (
-                    <Pill key={r} tone="accent">
-                      {t.t(`web.team.role.${r}` as never)}
-                    </Pill>
-                  ))}
-                </div>
-                <p className="small">
-                  {s.working.length ? (
-                    <Pill tone="live">{t.t("web.team.working", { what: s.working.map((w) => `${w.role} · ${w.repo}#${w.number}`).join(", ") })}</Pill>
-                  ) : s.pausedUntil ? (
-                    <Pill tone="warn">{t.t("web.limits.pausedUntil", { when: when(s.pausedUntil) })}</Pill>
-                  ) : (
-                    <span className="muted">{t.t("web.team.idle")}</span>
-                  )}
-                </p>
-                <p className="muted small">{s.dailyRuns ? t.t("web.team.runsOf", { runs: s.runsToday, limit: s.dailyRuns }) : t.tp("web.team.runs", s.runsToday)}</p>
-              </Card>
-            ))}
-          </div>
-          <Card title={t.t("web.team.jobs")}>
-            <ul className="checklist">
-              {team.roles.map((r) => (
-                <li key={r.role}>
-                  <span>
-                    <strong>{t.t(`web.team.role.${r.role}` as never)}</strong> <span className="muted small">{t.t(`web.team.roleHint.${r.role}` as never)}</span>
-                  </span>
-                  <span className="check-state small mono">
-                    {r.seats.join(" → ")} {r.configured && r.seats.length > 1 && <Pill>{t.t(`web.team.balance.${r.balance}` as never)}</Pill>}
-                  </span>
-                </li>
+      <div className="team">
+        {team.seats.map((s) => (
+          <Card key={s.id} className="member" title={
+            <>
+              <Avatar label={s.id} size={32} tone={avatarTone(s)} />
+              {s.id}
+            </>
+          }>
+            <p className="mono small">
+              {s.harness}
+              {s.model ? ` · ${s.model}` : ""}
+              {s.effort ? ` · ${s.effort}` : ""}
+            </p>
+            <div className="row">
+              {s.roles.map((r) => (
+                <Pill key={r} tone="accent">
+                  {t.t(`web.team.role.${r}` as never)}
+                </Pill>
               ))}
-            </ul>
+            </div>
+            <p className="small">
+              {s.working.length ? (
+                <Pill tone="live">{t.t("web.team.working", { what: s.working.map((w) => `${w.role} · ${w.repo}#${w.number}`).join(", ") })}</Pill>
+              ) : s.pausedUntil ? (
+                <Pill tone="warn">{t.t("web.limits.pausedUntil", { when: when(s.pausedUntil) })}</Pill>
+              ) : (
+                <span className="muted">{t.t("web.team.idle")}</span>
+              )}
+            </p>
+            <p className="muted small">{s.dailyRuns ? t.t("web.team.runsOf", { runs: s.runsToday, limit: s.dailyRuns }) : t.tp("web.team.runs", s.runsToday)}</p>
+          </Card>
+        ))}
+      </div>
+
+      <Card title={t.t("web.team.configure")}>
+        <p className="muted small">{t.t("web.team.configureHint", { path: team.configPath ?? "config.toml" })}</p>
+        <form className="settings-form team-form" onSubmit={save}>
+          <fieldset>
+            <legend>{t.t("web.team.seats")}</legend>
+            <p className="muted small">{t.t("web.team.seatsHint")}</p>
+            {draft.seats.length === 0 ? (
+              <p className="muted small">{t.t("web.team.noSeats")}</p>
+            ) : (
+              <div className="seats-list">
+                <div className="seat-row head muted small" aria-hidden="true">
+                  <span>{t.t("web.team.seatName")}</span>
+                  <span>{t.t("web.team.harness")}</span>
+                  <span>{t.t("web.team.model")}</span>
+                  <span>{t.t("web.team.effort")}</span>
+                  <span>{t.t("web.team.dailyRuns")}</span>
+                  <span />
+                </div>
+                {draft.seats.map((s) => (
+                  <div className="seat-row" key={s.key}>
+                    <label className="seat-cell">
+                      <span className="seat-label muted small">{t.t("web.team.seatName")}</span>
+                      <input
+                        className={`mono ${ids.filter((id) => id === s.id.trim()).length > 1 ? "invalid" : ""}`}
+                        value={s.id}
+                        placeholder="planner"
+                        aria-label={t.t("web.team.seatName")}
+                        spellCheck={false}
+                        onChange={(e) => renameSeat(s.key, e.target.value)}
+                      />
+                    </label>
+                    <label className="seat-cell">
+                      <span className="seat-label muted small">{t.t("web.team.harness")}</span>
+                      <select value={s.harness} aria-label={t.t("web.team.harness")} onChange={(e) => setSeat(s.key, { harness: e.target.value })}>
+                        {harnesses.map((h) => (
+                          <option key={h} value={h}>
+                            {h === "auto" ? t.t("web.limits.auto") : h}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="seat-cell">
+                      <span className="seat-label muted small">{t.t("web.team.model")}</span>
+                      <input
+                        value={s.model}
+                        list={`seat-models-${s.key}`}
+                        placeholder={t.t("web.team.optional")}
+                        aria-label={t.t("web.team.model")}
+                        spellCheck={false}
+                        onChange={(e) => setSeat(s.key, { model: e.target.value })}
+                      />
+                      <datalist id={`seat-models-${s.key}`}>
+                        {suggest(s.harness, "models").map((m) => (
+                          <option key={m} value={m} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <label className="seat-cell">
+                      <span className="seat-label muted small">{t.t("web.team.effort")}</span>
+                      <input
+                        value={s.effort}
+                        list={`seat-efforts-${s.key}`}
+                        placeholder={t.t("web.team.optional")}
+                        aria-label={t.t("web.team.effort")}
+                        spellCheck={false}
+                        onChange={(e) => setSeat(s.key, { effort: e.target.value })}
+                      />
+                      <datalist id={`seat-efforts-${s.key}`}>
+                        {suggest(s.harness, "efforts").map((e) => (
+                          <option key={e} value={e} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <label className="seat-cell">
+                      <span className="seat-label muted small">{t.t("web.team.dailyRuns")}</span>
+                      <input
+                        value={s.dailyRuns}
+                        placeholder={t.t("web.team.noLimit")}
+                        aria-label={t.t("web.team.dailyRuns")}
+                        inputMode="numeric"
+                        onChange={(e) => setSeat(s.key, { dailyRuns: e.target.value })}
+                      />
+                    </label>
+                    <span className="seat-cell">
+                      <button type="button" className="btn ghost sm" onClick={() => removeSeat(s.key)}>
+                        {t.t("web.remove")}
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button type="button" className="btn ghost sm" onClick={addSeat}>
+              {t.t("web.team.addSeat")}
+            </button>
+          </fieldset>
+
+          <fieldset>
+            <legend>{t.t("web.team.jobs")}</legend>
+            {ROLES.map((role) => {
+              const job = draft.roles[role];
+              const inherited = team.roles.find((r) => r.role === role)?.inheritedFrom;
+              return (
+                <div className="field" key={role}>
+                  <span>
+                    <strong>{t.t(`web.team.role.${role}` as never)}</strong> <small className="muted">{t.t(`web.team.roleHint.${role}` as never)}</small>
+                  </span>
+                  <div className="row job-seats">
+                    {offered.map((id) => (
+                      <label key={id} className={`chip ${job.seats.includes(id) ? "on" : ""}`}>
+                        <input type="checkbox" checked={job.seats.includes(id)} onChange={() => toggleInJob(role, id)} />
+                        <span>{id}</span>
+                      </label>
+                    ))}
+                    {job.seats.length > 1 && (
+                      <select value={job.balance} aria-label={t.t("web.team.balance")} onChange={(e) => setBalance(role, e.target.value as Balance)}>
+                        {BALANCES.map((b) => (
+                          <option key={b} value={b}>
+                            {t.t(`web.team.balance.${b}` as never)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {job.seats.length === 0 && (
+                      <span className="muted small">
+                        {inherited ? t.t("web.team.inherits", { role: t.t(`web.team.role.${inherited}` as never) }) : t.t("web.team.notRouted")}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
             <p className="muted small">{routed ? t.t("web.team.howRouted") : t.t("web.team.howLegacy")}</p>
-          </Card>
-          <Card title={t.t("web.team.configure")}>
-            <p className="muted small">{t.t("web.team.configureHint", { path: team.configPath ?? "config.toml" })}</p>
-            <pre className="code small">{EXAMPLE}</pre>
             <p className="muted small">{t.t("web.team.balanceHint")}</p>
-          </Card>
-        </>
-      )}
+          </fieldset>
+
+          <p className="muted small">{t.t("web.team.rewrites", { path: team.configPath ?? "config.toml" })}</p>
+          <div className="row">
+            <button className="btn primary" disabled={busy || !dirty || !!problem}>
+              {t.t("web.settings.save")}
+            </button>
+            {dirty && (
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  const d = draftOf(team);
+                  setDraft(d);
+                  setBaseline(JSON.stringify(d));
+                  setNotice({});
+                }}
+              >
+                {t.t("web.settings.undo")}
+              </button>
+            )}
+            {problem && <span className="muted small">{problem}</span>}
+          </div>
+          {notice.ok && <p className="notice ok">{notice.ok}</p>}
+          {notice.bad && <p className="notice bad">{notice.bad}</p>}
+        </form>
+      </Card>
     </>
   );
 }

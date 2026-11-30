@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { TEAM_ROLES, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -56,6 +57,8 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
 }
 
 const HEADER = /^\s*\[([^\]]+)\]\s*(#.*)?$/;
+
+
 const keyLine = (name: string) => new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`);
 
 /**
@@ -101,6 +104,105 @@ export function patchToml(text: string, key: string, value: string | undefined):
   return lines.join("\n") + "\n";
 }
 
+/** Put on a config file the dashboard creates, so nobody wonders who wrote it. */
+const SETTINGS_HEADER = "# Crewreview settings. The dashboard changes single lines here; edit by hand as you like.";
+
+/** [seats] and [roles] as config.toml writes them: one line per seat, one per job. */
+export function teamToml(team: TeamDraft): string {
+  const text = (v: string) => JSON.stringify(v);
+  const blocks: string[] = [];
+  const seats = Object.entries(team.seats);
+  if (seats.length) {
+    blocks.push(
+      [
+        "[seats]",
+        ...seats.map(([id, s]) => {
+          const fields = [`harness = ${text(s.harness)}`];
+          if (s.model) fields.push(`model = ${text(s.model)}`);
+          if (s.effort) fields.push(`effort = ${text(s.effort)}`);
+          if (s.dailyRuns) fields.push(`dailyRuns = ${s.dailyRuns}`);
+          return `${id} = { ${fields.join(", ")} }`;
+        }),
+      ].join("\n"),
+    );
+  }
+  const roles = TEAM_ROLES.filter((role) => team.roles[role]);
+  if (roles.length) {
+    blocks.push(
+      [
+        "[roles]",
+        ...roles.map((role) => {
+          const job = team.roles[role]!;
+          return `${role} = { seats = [${job.seats.map(text).join(", ")}], balance = ${text(job.balance)} }`;
+        }),
+      ].join("\n"),
+    );
+  }
+  return blocks.join("\n\n");
+}
+
+const isHeader = (line: string) => HEADER.test(line);
+
+/**
+ * Replace the whole [seats] and [roles] tables, in the place the first of them had, and leave every other line (and
+ * comment) as written. An empty team removes both tables: every job goes back to the default harness and its fallbacks.
+ */
+export function patchTeamTables(input: string, team: TeamDraft): string {
+  const block = teamToml(team);
+  const lines = input === "" ? [] : input.replace(/\n$/, "").split("\n");
+  const table = (i: number) => (isHeader(lines[i]!) ? /^\s*\[([^\]]+)\]/.exec(lines[i]!)?.[1]?.trim() : undefined);
+  const ranges: { start: number; end: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const name = table(i);
+    if (name !== "seats" && name !== "roles") continue;
+    let end = i + 1;
+    while (end < lines.length && !isHeader(lines[end]!)) end++;
+    ranges.push({ start: i, end });
+  }
+  const insertAt = ranges[0]?.start ?? lines.length;
+  for (const r of [...ranges].reverse()) lines.splice(r.start, r.end - r.start);
+  if (block) {
+    const chunk = block.split("\n");
+    const before = insertAt > 0 && lines[insertAt - 1] !== "" ? [""] : [];
+    const next = lines[insertAt];
+    const after = next !== undefined && next !== "" ? [""] : [];
+    lines.splice(insertAt, 0, ...before, ...chunk, ...after);
+  }
+  return lines.length ? `${lines.join("\n")}\n` : "";
+}
+
+/**
+ * Change the team in config.toml and return the config it makes. The result is parsed again and must hold exactly the
+ * seats and jobs asked for, or nothing is written (say, the tables are written some way this can't edit).
+ */
+export async function editTeam(path: string, team: TeamDraft): Promise<{ config: Config; team: TeamDraft } | { error: string; field?: string }> {
+  let text = "";
+  try {
+    text = await readFile(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { error: (e as Error).message };
+  }
+  const next = patchTeamTables(text, team);
+  let raw: unknown;
+  let config: Config;
+  try {
+    raw = Bun.TOML.parse(next);
+    config = parseConfig(raw, path);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const got = (raw ?? {}) as { seats?: unknown; roles?: unknown };
+  if (!Bun.deepEquals(got.seats ?? {}, team.seats) || !Bun.deepEquals(got.roles ?? {}, team.roles)) {
+    return { error: `couldn't change the team in ${path}: it's written in a way this page can't edit` };
+  }
+  const out = next.startsWith("#") ? next : `${SETTINGS_HEADER}\n\n${next}`;
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  await writeFile(tmp, out);
+  await rename(tmp, path);
+  return { config, team };
+}
+
 const get = (o: unknown, path: string) => path.split(".").reduce<unknown>((x, k) => (x && typeof x === "object" ? (x as Record<string, unknown>)[k] : undefined), o);
 
 /**
@@ -137,7 +239,7 @@ export async function editConfig(path: string, patch: Record<string, unknown>): 
     const expected = toml === undefined ? undefined : (Bun.TOML.parse(`v = ${toml}`) as { v: unknown }).v;
     if (JSON.stringify(now) !== JSON.stringify(expected)) return { error: `couldn't change ${key} in ${path}: edit it by hand`, key };
   }
-  if (!text.startsWith("#")) text = `# Crewreview settings. The dashboard changes single lines here; edit by hand as you like.\n\n${text}`;
+  if (!text.startsWith("#")) text = `${SETTINGS_HEADER}\n\n${text}`;
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;
   await writeFile(tmp, text);
