@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { EFFORT_LEVELS } from "@crewreview/core/seat-choices";
 import { api, ApiError, unreachable, type TeamRole, type TeamView } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Pill, Avatar, SectionHead } from "../ui.tsx";
 
 const ROLES: TeamRole[] = ["review", "verify", "attend", "plan", "build"];
-/** The efforts the harnesses named so far take, shown in the reader's language. */
-const EFFORTS = ["low", "medium", "high"];
 const BALANCES = ["order", "spread", "cheapest"] as const;
 type Balance = (typeof BALANCES)[number];
 /** A seat name, or a harness id: lowercase letters, digits and single hyphens. */
@@ -117,6 +116,8 @@ function draftOf(team: TeamView): Draft {
 
 export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
   const t = useT();
+  /** Every effort word a harness takes, in the reader's language; a word of your own stays as you typed it. */
+  const effortLabels: Record<string, string> = Object.fromEntries(EFFORT_LEVELS.map((e) => [e, t.t(`web.team.effortValue.${e}` as never)]));
   const [team, setTeam] = useState<TeamView>();
   const [draft, setDraft] = useState<Draft>();
   const [baseline, setBaseline] = useState("");
@@ -286,7 +287,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
             <p className="mono small">
               {s.harness}
               {s.model ? ` · ${s.model}` : ""}
-              {s.effort ? ` · ${s.effort}` : ""}
+              {s.effort ? ` · ${effortLabels[s.effort] ?? s.effort}` : ""}
             </p>
             <div className="row">
               {s.roles.map((r) => (
@@ -366,7 +367,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
                         label={t.t("web.team.effort")}
                         value={s.effort}
                         options={suggest(s.harness, "efforts")}
-                        labels={Object.fromEntries(EFFORTS.map((e) => [e, t.t(`web.team.effortValue.${e}` as never)]))}
+                        labels={effortLabels}
                         custom={t.t("web.team.custom")}
                         onChange={(effort) => setSeat(s.key, { effort })}
                       />

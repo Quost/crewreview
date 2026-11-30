@@ -3,6 +3,7 @@
 // Plural keys: "<key>.other" is required everywhere; "<key>.one" only where the language uses it.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { EFFORT_LEVELS } from "../packages/core/src/seat-choices.ts";
 
 const dir = join(import.meta.dir, "..", "packages", "i18n", "locales");
 const load = (f: string): Record<string, string> => {
@@ -20,6 +21,12 @@ const base = (k: string) => k.replace(/\.(zero|one|two|few|many|other)$/, "");
 const en = load("en.json");
 const errors: string[] = [];
 const enBases = new Set(Object.keys(en).map(base));
+
+// The Team page labels every effort word a harness takes: a level without a label would show up in English.
+for (const level of EFFORT_LEVELS) {
+  const key = `web.team.effortValue.${level}`;
+  if (!en[key]?.trim()) errors.push(`en.json: no label for the effort level ${level} (${key})`);
+}
 
 for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "en.json")) {
   const cat = load(file);
