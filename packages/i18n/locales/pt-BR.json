@@ -656,6 +656,7 @@
   "web.team.noLimit": "sem limite",
   "web.team.noSeats": "Nenhuma vaga ainda. Adicione uma para direcionar um trabalho a ela, ou deixe os trabalhos sem rota e cada um usa o agente padrão.",
   "web.team.notRouted": "usa os agentes padrão",
+  "web.team.inherits": "herda as vagas de {role}; escolha uma vaga aqui para este trabalho ter a sua própria",
   "web.team.balance": "balance",
   "web.team.badName": "Nomes de vaga usam letras minúsculas, números e hífens simples, e não podem ficar vazios.",
   "web.team.duplicate": "Duas vagas têm o mesmo nome.",

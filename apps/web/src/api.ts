@@ -168,7 +168,14 @@ export interface SkillsCatalog {
 export type TeamRole = "review" | "verify" | "attend" | "plan" | "build";
 
 export interface TeamView {
-  roles: { role: TeamRole; seats: string[]; balance: "order" | "spread" | "cheapest"; configured: boolean }[];
+  roles: {
+    role: TeamRole;
+    seats: string[];
+    balance: "order" | "spread" | "cheapest";
+    /** Whether [roles] names this job itself; otherwise it inherits seats and nothing is written for it. */
+    configured: boolean;
+    inheritedFrom?: TeamRole;
+  }[];
   seats: {
     id: string;
     harness: string;
@@ -186,6 +193,8 @@ export interface TeamView {
   auto: boolean;
   /** The harness ids a seat can be put on. */
   harnesses: string[];
+  /** The models and efforts to suggest for a seat of each harness. */
+  choices: Record<string, { models: string[]; efforts: string[] }>;
 }
 
 /** The team as the team page saves it: every seat, and the seats each job takes. */

@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { normalizeTeam, stackParents, TASK_SKILLS, type AttendItem, type Skill } from "@crewreview/core";
+import { normalizeTeam, seatChoices, stackParents, TASK_SKILLS, type AttendItem, type SeatChoices, type Skill } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -20,13 +20,22 @@ import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
 import { builtinSkills } from "./skills.ts";
-import { roleRoute, SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
+import { SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
 import { approveTask, cancelTask, createTask, listTasks, loadTask, runTask, saveTask, type TaskDeps, type TaskEvent, type TaskRecord } from "./tasks.ts";
 
 const ROLES: readonly Role[] = ["review", "verify", "attend", "plan", "build"];
 
 export interface TeamView {
-  roles: { role: Role; seats: string[]; balance: "order" | "spread" | "cheapest"; configured: boolean }[];
+  roles: {
+    role: Role;
+    /** The seats it takes: its own in [roles], or another job's when it inherits them. */
+    seats: string[];
+    balance: "order" | "spread" | "cheapest";
+    /** Whether [roles] names this job itself. */
+    configured: boolean;
+    /** The job whose seats this one takes when [roles] leaves it out; verify follows review. */
+    inheritedFrom?: Role;
+  }[];
   seats: (SeatSpec & {
     /** Declared in [seats]; otherwise a harness standing for itself. */
     named: boolean;
@@ -41,6 +50,8 @@ export interface TeamView {
   auto: boolean;
   /** The harness ids a seat can be put on. */
   harnesses: string[];
+  /** The models and efforts to suggest for a seat of each harness. */
+  choices: Record<string, SeatChoices>;
 }
 import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type ReviewMode } from "./repos.ts";
 import type { ReviewEvent, ReviewReport } from "./review.ts";
@@ -536,8 +547,17 @@ export class CrewDaemon {
       build: [c.harness.default, ...(c.harness.fallback ?? [])],
     };
     const roles = ROLES.map((role) => {
-      const route = roleRoute(c, role);
-      return { role, seats: route ? [...route.seats] : legacy[role], balance: route?.balance ?? ("order" as const), configured: !!route };
+      // Only what [roles] names is this job's own: verify takes review's seats, but that is a hint, not a setting.
+      const own = c.roles[role];
+      const inherited = own ? undefined : role === "verify" ? c.roles.review : undefined;
+      const effective = own ?? inherited;
+      return {
+        role,
+        seats: effective ? [...effective.seats] : legacy[role],
+        balance: effective?.balance ?? ("order" as const),
+        configured: !!own,
+        ...(inherited ? { inheritedFrom: "review" as const } : {}),
+      };
     });
     const ids = [...new Set([...Object.keys(c.seats), ...roles.flatMap((r) => r.seats)])].filter((id) => id !== "auto");
     const live = this.liveAgents().filter((a) => a.status === "running");
@@ -554,7 +574,8 @@ export class CrewDaemon {
       };
     });
     const harnesses = [...this.o.registry.keys()];
-    return { roles, seats, configPath: this.o.configPath, auto: roles.some((r) => r.seats.includes("auto")), harnesses };
+    const choices = Object.fromEntries(harnesses.map((id) => [id, seatChoices(id)]));
+    return { roles, seats, configPath: this.o.configPath, auto: roles.some((r) => r.seats.includes("auto")), harnesses, choices };
   }
 
   /**
