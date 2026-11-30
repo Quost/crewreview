@@ -121,6 +121,12 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
   // A job can also name a harness the crew knows; it's offered like a seat, so editing another part keeps it.
   const offered = [...new Set([...draft.seats.map((s) => s.id).filter(Boolean), ...ROLES.flatMap((r) => draft.roles[r].seats)])];
   const harnesses = [...new Set([...team.harnesses, ...draft.seats.map((s) => s.harness)])].filter(Boolean);
+  /** What the crew knows for this harness, plus the models and efforts already typed for it. */
+  const suggest = (harness: string, field: "models" | "efforts") => {
+    const known = team.choices?.[harness]?.[field] ?? [];
+    const used = draft.seats.filter((s) => s.harness === harness).map((s) => (field === "models" ? s.model : s.effort).trim()).filter(Boolean);
+    return [...new Set([...used, ...known])];
+  };
   const routed = ROLES.some((r) => draft.roles[r].seats.length > 0);
   const dirty = JSON.stringify(draft) !== baseline;
 
@@ -250,11 +256,35 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.model")}</span>
-                      <input value={s.model} placeholder={t.t("web.team.optional")} aria-label={t.t("web.team.model")} spellCheck={false} onChange={(e) => setSeat(s.key, { model: e.target.value })} />
+                      <input
+                        value={s.model}
+                        list={`seat-models-${s.key}`}
+                        placeholder={t.t("web.team.optional")}
+                        aria-label={t.t("web.team.model")}
+                        spellCheck={false}
+                        onChange={(e) => setSeat(s.key, { model: e.target.value })}
+                      />
+                      <datalist id={`seat-models-${s.key}`}>
+                        {suggest(s.harness, "models").map((m) => (
+                          <option key={m} value={m} />
+                        ))}
+                      </datalist>
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.effort")}</span>
-                      <input value={s.effort} placeholder={t.t("web.team.optional")} aria-label={t.t("web.team.effort")} spellCheck={false} onChange={(e) => setSeat(s.key, { effort: e.target.value })} />
+                      <input
+                        value={s.effort}
+                        list={`seat-efforts-${s.key}`}
+                        placeholder={t.t("web.team.optional")}
+                        aria-label={t.t("web.team.effort")}
+                        spellCheck={false}
+                        onChange={(e) => setSeat(s.key, { effort: e.target.value })}
+                      />
+                      <datalist id={`seat-efforts-${s.key}`}>
+                        {suggest(s.harness, "efforts").map((e) => (
+                          <option key={e} value={e} />
+                        ))}
+                      </datalist>
                     </label>
                     <label className="seat-cell">
                       <span className="seat-label muted small">{t.t("web.team.dailyRuns")}</span>
@@ -284,6 +314,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
             <legend>{t.t("web.team.jobs")}</legend>
             {ROLES.map((role) => {
               const job = draft.roles[role];
+              const inherited = team.roles.find((r) => r.role === role)?.inheritedFrom;
               return (
                 <div className="field" key={role}>
                   <span>
@@ -305,7 +336,11 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
                         ))}
                       </select>
                     )}
-                    {job.seats.length === 0 && <span className="muted small">{t.t("web.team.notRouted")}</span>}
+                    {job.seats.length === 0 && (
+                      <span className="muted small">
+                        {inherited ? t.t("web.team.inherits", { role: t.t(`web.team.role.${inherited}` as never) }) : t.t("web.team.notRouted")}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
