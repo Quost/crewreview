@@ -51,6 +51,10 @@ Set `CREWREVIEW_HOME` to a temporary folder to keep the app's crew away from you
 On Linux, Tauri needs WebKitGTK and an app indicator library: see the "Linux libraries" step in
 `.github/workflows/release.yml`.
 
+The tray is optional at runtime. If the desktop session has no AppIndicator host (for example, GNOME without its
+AppIndicator extension), the dashboard still opens and closing its window exits the app instead of hiding it out of
+reach.
+
 ## Release
 
 The release workflow builds the app on each system around the CLI binaries of the same release: a notarized `.dmg`

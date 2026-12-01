@@ -18,6 +18,9 @@ use tauri_plugin_autostart::MacosLauncher;
 /// Passed when the app opens at login: start the crew and the tray, but keep the window closed.
 const HIDDEN: &str = "--hidden";
 
+/// A tray is optional on Linux desktops that don't provide an AppIndicator host.
+struct TrayAvailable(bool);
+
 /// For the loading page, while there is no dashboard yet.
 #[tauri::command]
 fn status(app: AppHandle) -> crew::StatusView {
@@ -38,7 +41,8 @@ fn main() {
         .setup(move |app| {
             app.manage(Arc::new(crew::Shared::new()));
             window::create(app.handle(), !hidden)?;
-            tray::create(app.handle())?;
+            let tray_available = tray::create(app.handle()).is_ok();
+            app.manage(TrayAvailable(tray_available));
             crew::start(app.handle().clone());
             updates::schedule(app.handle().clone());
             Ok(())
@@ -46,8 +50,10 @@ fn main() {
         .on_window_event(|window, event| {
             // Closing the window keeps the crew working; Quit is in the tray menu.
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.app_handle().try_state::<TrayAvailable>().is_some_and(|available| available.0) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         })
         .build(tauri::generate_context!())

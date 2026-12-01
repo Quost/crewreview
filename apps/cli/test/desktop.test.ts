@@ -21,6 +21,8 @@ describe("managedByDesktop", () => {
   test("a binary inside a macOS app bundle, or one the app started", () => {
     expect(managedByDesktop("/Applications/Crewreview.app/Contents/MacOS/crewreview", {})).toBe(true);
     expect(managedByDesktop("/opt/homebrew/bin/crewreview", {})).toBe(false);
+    expect(managedByDesktop("/usr/libexec/crewreview/crewreview", {})).toBe(true);
+    expect(managedByDesktop("/usr/local/bin/crewreview", {})).toBe(false);
     expect(managedByDesktop("C:\\Program Files\\Crewreview\\crewreview.exe", { CREWREVIEW_DESKTOP: "1" })).toBe(true);
   });
 });

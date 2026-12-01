@@ -181,5 +181,8 @@ export function desktopManifest(version: string, signatures: Record<string, stri
  * code signature, and the next app update would put the old one back anyway.
  */
 export function managedByDesktop(execPath = process.execPath, env: Record<string, string | undefined> = process.env): boolean {
-  return env.CREWREVIEW_DESKTOP === "1" || /\.app\/Contents\/MacOS\/[^/]+$/.test(execPath);
+  return env.CREWREVIEW_DESKTOP === "1"
+    || /\.app\/Contents\/MacOS\/[^/]+$/.test(execPath)
+    // Debian and RPM bundles keep the sidecar here so linuxdeploy doesn't rewrite the Bun executable.
+    || /[/\\]libexec[/\\]crewreview[/\\]crewreview(?:\.exe)?$/.test(execPath);
 }
