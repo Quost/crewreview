@@ -4,6 +4,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **Linux desktop startup without a tray host.** The dashboard now opens when the session cannot create a system tray
+  icon, and closing it exits the app instead of leaving it hidden. The website's Linux app download now links to the
+  `.deb` installer directly, with AppImage downloads still available. The CLI shipped in a Linux package is also
+  recognized as app-managed, so it leaves updates to the desktop app.
+
 ## 0.29.0 — 2026-11-30
 
 ### Added
