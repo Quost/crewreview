@@ -123,7 +123,8 @@ export async function runCycle(
         const parent = parents.get(pr.number);
         const opts = parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha }, authors: repo.attend.authors } : {};
         const outcome = await attendPullRequest({ ...(d as AttendDeps), onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, target, pr.number, repo.attend.mode === "auto" ? "auto" : "inbox", opts);
-        if (outcome.kind === "nothing" || (outcome.kind === "waiting" && outcome.reason === "not-yours")) continue;
+        // CI left to you after its rounds of fixes is said once: the head is marked, so the next check is quiet.
+        if ((outcome.kind === "nothing" && outcome.ciCapped === undefined) || (outcome.kind === "waiting" && outcome.reason === "not-yours")) continue;
         if (outcome.kind === "harness") {
           // No harness can answer here: that's about the repository, not this pull request. Said once until it changes.
           const key = `attend-harness:${repo.id}`;

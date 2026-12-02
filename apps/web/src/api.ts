@@ -118,7 +118,7 @@ export interface Repo {
   paused?: boolean;
   /** `account`: reviews post as this account (a gh login, or env:VARIABLE) instead of you. `allowApprove` unset: the setting for all. */
   review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; account?: string; allowApprove?: boolean };
-  attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; validate: string[]; conflicts: boolean; ci: boolean; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
+  attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }
 
 /** A crew mode task, as the daemon keeps it (tasks/<id>/state.json). */
@@ -346,6 +346,8 @@ export interface BlockedItem {
   author?: string;
   text?: string;
   reason?: string;
+  /** A red CI left to you after this many rounds in a row of fixes. */
+  ciCapped?: number;
 }
 
 export interface PullsRepo {

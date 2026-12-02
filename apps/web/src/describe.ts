@@ -47,6 +47,10 @@ export function describe(t: Translator, e: any): { text: string; tone: "neutral"
         if (!o.unresolved) return { text: `${text}${left}`, tone: left ? "warn" : "ok" };
         return { text: `${text} ${t.tp("attend.unresolved", o.unresolved, { error: String(o.resolveError ?? "").slice(0, 200) })}${left}`, tone: "warn" };
       }
+      if (o.kind === "nothing") {
+        if (o.ciCapped !== undefined) return { text: t.tp("attend.ciCapped", o.ciCapped, ref(e)), tone: "warn" };
+        return { text: o.blocked ? t.tp("attend.nothingBlocked", o.blocked, ref(e)) : t.t("attend.nothing", ref(e)), tone: "neutral" };
+      }
       if (o.kind === "pending") return { text: `${t.t("web.log.answerWaiting", { ...ref(e), fixed: o.fixed, replies: o.replies })}${leftText(t, o.left)}`, tone: "warn" };
       if (o.kind === "waiting") return { text: o.reason === "fork" ? t.t("attend.fork", ref(e)) : o.reason === "busy" ? t.t("attend.busy", ref(e)) : t.t("attend.settling", ref(e)), tone: "neutral" };
       if (o.kind === "stale") return { text: t.t("attend.stale", { id: `f${o.attendId}` }), tone: "warn" };

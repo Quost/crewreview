@@ -122,11 +122,45 @@ export interface Situation {
   failing?: { name: string; log?: string }[];
 }
 
+/** A published round of the attendant on one pull request: when it went out and whether it took on a red CI. */
+export interface CiRound {
+  at: number;
+  ci: boolean;
+}
+
+/**
+ * The rounds in a row that took on a red CI: those since CI was last seen green on the pull request. A round that
+ * only answered comments doesn't count, and doesn't reset the run either: only a green CI does.
+ */
+export function ciRoundsInARow(rounds: readonly CiRound[], greenAt?: number): number {
+  return rounds.filter((r) => r.ci && (greenAt === undefined || r.at > greenAt)).length;
+}
+
+/** CI states that end a run of fixes. */
+export function ciIsGreen(state: string): boolean {
+  return state === "green" || state === "green-with-warnings";
+}
+
+/** How a red CI may be taken on: allowed while the rounds in a row stay under the cap (0: never). */
+export interface CiCap {
+  inARow: number;
+  max: number;
+}
+
+/**
+ * Each fix is a new push, so "one try per head" alone never ends: a CI that stays red (a flaky test, a runner
+ * failing, a missing secret) would fill the pull request with commits. The cap stops that and leaves it to you.
+ */
+export function ciCapped(s: Situation, rules: { ci: boolean; cap?: CiCap }, done: ReadonlySet<string>): boolean {
+  if (!rules.ci || !rules.cap || !s.failing?.length || done.has(`ci:${s.headSha}`)) return false;
+  return rules.cap.inARow >= rules.cap.max;
+}
+
 /**
  * Items for a conflict with the base and a red CI, when the repository asks for them. Their keys name the head
- * commit, so each push gets one try and a handled one never comes back.
+ * commit, so each push gets one try and a handled one never comes back. `cap` bounds the red CI's tries in a row.
  */
-export function situationItems(s: Situation, rules: { conflicts: boolean; ci: boolean }, done: ReadonlySet<string>): AttendItem[] {
+export function situationItems(s: Situation, rules: { conflicts: boolean; ci: boolean; cap?: CiCap }, done: ReadonlySet<string>): AttendItem[] {
   const out: AttendItem[] = [];
   const conflict = `conflict:${s.headSha}`;
   if (rules.conflicts && s.conflicts === true && !done.has(conflict)) {
@@ -140,7 +174,7 @@ export function situationItems(s: Situation, rules: { conflicts: boolean; ci: bo
     });
   }
   const ci = `ci:${s.headSha}`;
-  if (rules.ci && s.failing?.length && !done.has(ci)) {
+  if (rules.ci && s.failing?.length && !done.has(ci) && !ciCapped(s, rules, done)) {
     const jobs = s.failing.map((f) => (f.log ? `Job "${f.name}" failed. From its log:\n${f.log}` : `Job "${f.name}" failed (no log available).`));
     out.push({ key: ci, kind: "ci", author: "", text: `CI failed on this commit.\n\n${jobs.join("\n\n")}`, createdAt: "", fromCrew: false });
   }

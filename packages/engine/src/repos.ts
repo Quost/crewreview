@@ -64,6 +64,12 @@ const AttendSettings = z
     /** Also fix what turned CI red on your pull request, from the failing jobs' logs. */
     ci: z.boolean().default(false),
     /**
+     * How many rounds in a row may take on a red CI before it's left to you. Each fix is a new push, so a CI that stays
+     * red (a flaky test, a runner failing, a missing secret) would otherwise fill the pull request with commits. A
+     * green CI starts the count over. 0: a red CI is never taken on.
+     */
+    maxCiRounds: z.number().int().min(0).default(3),
+    /**
      * Protected files (CI, deployment, AGENTS.md…) a reviewer commented on may be changed to answer that comment.
      * approve: that change waits for you, even in auto mode. auto: it goes out like any fix. Secrets never change.
      */
