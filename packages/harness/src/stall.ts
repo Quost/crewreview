@@ -28,3 +28,25 @@ export function stallWatch(stallMs: number, tickMs: number, now: () => number = 
     },
   };
 }
+
+/**
+ * Tells progress from noise on a stream: a line counts only the first time it shows up, numbers aside. A harness
+ * that prints the same warning every few seconds (a telemetry upload retrying, say) while doing nothing else
+ * would otherwise keep a stuck run alive until its timeout.
+ */
+export function newLines(limit = 2000): (chunk: string) => boolean {
+  const seen = new Set<string>();
+  let partial = "";
+  return (chunk) => {
+    const lines = (partial + chunk).split("\n");
+    partial = lines.pop() ?? "";
+    let fresh = false;
+    for (const line of lines) {
+      const key = line.replace(/\d+/g, "#").trim();
+      if (!key || seen.has(key)) continue;
+      fresh = true;
+      if (seen.size < limit) seen.add(key);
+    }
+    return fresh;
+  };
+}
