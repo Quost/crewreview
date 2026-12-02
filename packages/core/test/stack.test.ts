@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { behindService, linkSpent, shouldLinkCommand, stackOrder, stackParents, syncItem, syncPlan, type StackPr } from "../src/index.ts";
+import { behindService, linkSpent, shouldLinkCommand, stackChains, stackOrder, stackPlaces, stackParents, syncItem, syncPlan, type StackPr } from "../src/index.ts";
 
 const pr = (number: number, headRef: string, baseRef: string, fromFork = false): StackPr => ({ number, headRef, baseRef, headSha: `h${number}`, fromFork });
 
@@ -26,6 +26,53 @@ describe("stacks", () => {
   test("a loop doesn't hang or drop anyone", () => {
     const order = stackOrder([pr(1, "a", "b"), pr(2, "b", "a")]).map((p) => p.number);
     expect(order.sort()).toEqual([1, 2]);
+  });
+});
+
+describe("stackChains", () => {
+  const view = (prs: StackPr[]) => stackChains(prs).map((c) => ({ id: c.id, base: c.base, prs: c.prs.map((p) => p.number), branched: c.branched, loop: c.loop }));
+
+  test("a linear stack reads bottom first, whatever order the host listed it in", () => {
+    const prs = [pr(862, "ux67", "ux79"), pr(859, "ux83", "ux76"), pr(858, "ux76", "develop"), pr(857, "ux79", "ux47"), pr(856, "ux47", "ux83"), pr(855, "docs", "develop")];
+    expect(view(prs)).toEqual([
+      { id: 858, base: "develop", prs: [858, 859, 856, 857, 862], branched: false, loop: false },
+      { id: 855, base: "develop", prs: [855], branched: false, loop: false },
+    ]);
+  });
+
+  test("two pull requests on the same one: a stack that branches", () => {
+    const [c] = view([pr(3, "c", "a"), pr(2, "b", "a"), pr(1, "a", "main")]);
+    expect(c).toEqual({ id: 1, base: "main", prs: [1, 3, 2], branched: true, loop: false });
+  });
+
+  test("each branch follows the one it sits on", () => {
+    expect(view([pr(1, "a", "main"), pr(2, "b", "a"), pr(3, "c", "a"), pr(4, "d", "b")])[0]!.prs).toEqual([1, 2, 4, 3]);
+  });
+
+  test("forks stand alone", () => {
+    expect(view([pr(2, "b", "a", true), pr(1, "a", "main")]).map((c) => c.prs)).toEqual([[2], [1]]);
+  });
+
+  test("a loop is one stack, cut where it closes, with nobody dropped", () => {
+    const chains = view([pr(9, "x", "a"), pr(1, "a", "b"), pr(2, "b", "a")]);
+    expect(chains).toHaveLength(1);
+    expect(chains[0]!.loop).toBe(true);
+    expect(chains[0]!.id).toBe(1);
+    expect([...chains[0]!.prs].sort()).toEqual([1, 2, 9]);
+  });
+
+  test("nothing open, nothing to show", () => {
+    expect(stackChains([])).toEqual([]);
+  });
+});
+
+describe("stackPlaces", () => {
+  test("each pull request of a stack knows its place; one on its own has none", () => {
+    const { order, places } = stackPlaces([pr(859, "ux83", "ux76"), pr(855, "docs", "develop"), pr(858, "ux76", "develop")]);
+    expect(order.map((p) => p.number)).toEqual([858, 859, 855]);
+    expect(places.get(858)).toEqual({ id: 858, position: 1, total: 2, base: "develop", branched: false, loop: false });
+    expect(places.get(859)).toEqual({ id: 858, position: 2, total: 2, base: "develop", parent: 858, branched: false, loop: false });
+    expect(places.has(855)).toBe(false);
   });
 });
 

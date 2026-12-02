@@ -874,5 +874,16 @@
   "web.pulls.error.bad-key": "该项无效。",
   "web.pulls.error.other": "没有成功。请稍后再试。",
   "web.pulls.pausedHint": "已暂停：团队不会处理这个仓库。可在“仓库”中重新开启。",
+  "web.pulls.stack.title.one": "{count} 个拉取请求的堆栈",
+  "web.pulls.stack.title.other": "{count} 个拉取请求的堆栈",
+  "web.pulls.stack.hint": "从下往上合并：先把 {first} 合并到 {base}。每合并一个，团队就把下一个更新到它的新基础分支。",
+  "web.pulls.stack.branched": "有分叉",
+  "web.pulls.stack.branchedHint": "有两个拉取请求基于同一个，所以这个堆栈不是一条线。一次合并一个分支，或把其中一个改为基于另一个，保持线性。",
+  "web.pulls.stack.loop": "循环",
+  "web.pulls.stack.loopHint": "这些分支互相作为基础分支，形成了循环。请在托管平台上修正基础分支，使其成为一条线。",
+  "web.pulls.stack.position": "{position}/{total}",
+  "web.pulls.stack.positionHint": "在堆栈中的位置：1 最先合并。",
+  "web.pulls.stack.next": "最先合并",
+  "web.pulls.stack.on": "基于 {parent}",
   "attend.regenerateFailed": "无法完成与基础分支的合并：重新生成文件的命令 `{command}` 失败了。冲突留给作者处理。"
 }

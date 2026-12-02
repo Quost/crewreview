@@ -894,5 +894,16 @@
   "web.pulls.error.bad-key": "That item isn't valid.",
   "web.pulls.error.other": "That didn't work. Try again in a moment.",
   "web.pulls.pausedHint": "Paused: the crew doesn't work on this repository. Turn it back on under Repositories.",
+  "web.pulls.stack.title.one": "Stack of {count} pull request",
+  "web.pulls.stack.title.other": "Stack of {count} pull requests",
+  "web.pulls.stack.hint": "Merges from the bottom up: {first} into {base} first. When one lands, the crew brings the next one up to date with its new base.",
+  "web.pulls.stack.branched": "branches",
+  "web.pulls.stack.branchedHint": "Two pull requests sit on the same one, so this stack isn't a line. Merge one branch at a time, or base one on the other to keep it linear.",
+  "web.pulls.stack.loop": "loop",
+  "web.pulls.stack.loopHint": "These branches use each other as their base, in a circle. Fix the bases on the host to make it a line.",
+  "web.pulls.stack.position": "{position}/{total}",
+  "web.pulls.stack.positionHint": "Its place in the stack: 1 merges first.",
+  "web.pulls.stack.next": "merges first",
+  "web.pulls.stack.on": "on {parent}",
   "attend.regenerateFailed": "I couldn't finish the merge with the base: `{command}`, which rebuilds the generated files, failed. The conflict is left for the owner."
 }

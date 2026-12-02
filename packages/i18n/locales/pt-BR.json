@@ -894,5 +894,16 @@
   "web.pulls.error.bad-key": "Esse item não é válido.",
   "web.pulls.error.other": "Não deu certo. Tente de novo em instantes.",
   "web.pulls.pausedHint": "Pausado: a equipe não trabalha neste repositório. Ligue de novo em Repositórios.",
+  "web.pulls.stack.title.one": "Stack de {count} pull request",
+  "web.pulls.stack.title.other": "Stack de {count} pull requests",
+  "web.pulls.stack.hint": "Merge de baixo para cima: {first} em {base} primeiro. Quando um entra, a equipe atualiza o próximo com a nova base.",
+  "web.pulls.stack.branched": "ramifica",
+  "web.pulls.stack.branchedHint": "Dois pull requests estão sobre o mesmo, então esta stack não é uma linha. Faça o merge de um ramo por vez, ou coloque um sobre o outro para mantê-la linear.",
+  "web.pulls.stack.loop": "laço",
+  "web.pulls.stack.loopHint": "Estas branches usam uma à outra como base, em círculo. Corrija as bases no host para virar uma linha.",
+  "web.pulls.stack.position": "{position}/{total}",
+  "web.pulls.stack.positionHint": "A posição na stack: o 1 entra primeiro.",
+  "web.pulls.stack.next": "entra primeiro",
+  "web.pulls.stack.on": "sobre {parent}",
   "attend.regenerateFailed": "Não consegui concluir o merge com a base: `{command}`, que reconstrói os arquivos gerados, falhou. O conflito fica com o dono do pull request."
 }
