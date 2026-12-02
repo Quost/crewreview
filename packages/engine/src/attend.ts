@@ -1,11 +1,13 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
+  claimWithoutChange,
   extractJson,
   ciLogExcerpt,
   leftForOwner,
   regenerationPlan,
   roundSummary,
+  silentHumanKeys,
   type RegenerateRule,
   type RoundLine,
   linkSpent,
@@ -75,6 +77,10 @@ export interface AttendPayload {
   sync?: AttendSync;
   /** Fixes undone with a merge that couldn't finish: tried again on their own next time, not left for you. */
   retry?: string[];
+  /** Why the `retry` items count as a failed try, in the repository's language. */
+  retryReason?: string;
+  /** The summary spoke of work, but nothing changed and nothing was fixed or answered. */
+  noChange?: boolean;
   /** The round's summary went out: a retry doesn't post it again. */
   summarized?: boolean;
 }
@@ -481,6 +487,17 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       await discardChanges(worktree);
       changed = [];
     }
+    // A needs-human with no reason isn't a verdict, whatever the agent meant: it's a failed try, and comes back at the
+    // next check (given up with a reason after the usual attempts). A conflict undone above is deliberately wordless.
+    let retryReason: string | undefined;
+    const silent = silentHumanKeys(decisions, new Set(items.filter((i) => i.kind === "conflict").map((i) => i.key)));
+    if (silent.length) {
+      retry = [...new Set([...retry, ...silent])];
+      decisions = decisions.filter((x) => !silent.includes(x.key));
+      retryReason = languageFor(repo, d).t.t("attend.silentHuman");
+    }
+    // A summary that talks of work while nothing changed and nothing was fixed or answered: say so on the run.
+    const noChange = !merging && s.fix && claimWithoutChange({ summary: parsed.summary, changed: touched ?? changed, decisions });
     const paths = touched ?? changed;
     // A path rule can't see a symlink or a submodule pointer: git's modes can. During a merge, only what the agent
     // touched counts (a nested repository shows up as "dir/" among the untracked).
@@ -505,7 +522,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       commitSha = await commitAll(worktree, message, { signing: d.signing, identity: d.identity });
     }
 
-    const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}) };
+    const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(noChange ? { noChange } : {}) };
     await writeFile(join(jobDir, "attend.json"), JSON.stringify(payload, null, 2));
     const diff = commitSha ? (await git(["show", "--no-color", "--stat", "--patch", commitSha], worktree)).stdout : "";
     await writeFile(join(jobDir, "diff.patch"), diff);
@@ -514,7 +531,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       await removeWorktree(fetched.mirror, worktree);
       return { kind: "dry-run", payload, diff };
     }
-    d.store.updateAttend(attendId!, { jobDir, worktree, commitSha: commitSha ?? null, payload: JSON.stringify(payload), note: forcedInbox ?? null });
+    d.store.updateAttend(attendId!, { jobDir, worktree, commitSha: commitSha ?? null, payload: JSON.stringify(payload), note: forcedInbox ?? (noChange ? "no-change" : null) });
     if (mode === "inbox" || forcedInbox) {
       d.store.updateAttend(attendId!, { status: "pending" });
       const replies = decisions.filter((x) => x.reply.trim()).length;
@@ -526,7 +543,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     const error = e instanceof Error ? e.message : String(e);
     if (attendId !== undefined) {
       // A login or quota problem isn't the comment's fault: it doesn't use up the item's attempts.
-      if (!/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts);
+      if (!/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
       d.store.updateAttend(attendId, { status: "failed", error: error.slice(0, 2000) });
     }
     if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
@@ -701,7 +718,7 @@ if (!posted.has(dec.key)) {
     d.store.markItems(repo.id, row.number, handled, "handled");
     d.store.markItems(repo.id, row.number, human, "needs-human");
     // Undone with a merge that couldn't finish: an attempt, not a verdict; given up after maxAttempts like a failure.
-    if (payload.retry?.length) d.store.failItems(repo.id, row.number, payload.retry, s.maxAttempts);
+    if (payload.retry?.length) d.store.failItems(repo.id, row.number, payload.retry, s.maxAttempts, Date.now(), payload.retryReason);
 
     let reReview = false;
     if (s.reReview && (row.commitSha || replies > 0)) {

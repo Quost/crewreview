@@ -912,5 +912,7 @@
   "web.pulls.stack.positionHint": "Platz im Stack: 1 wird zuerst gemergt.",
   "web.pulls.stack.next": "wird zuerst gemergt",
   "web.pulls.stack.on": "auf {parent}",
-  "attend.regenerateFailed": "Ich konnte den Merge mit der Basis nicht abschließen: `{command}`, das die generierten Dateien neu erzeugt, ist fehlgeschlagen. Der Konflikt bleibt beim Autor."
+  "attend.regenerateFailed": "Ich konnte den Merge mit der Basis nicht abschließen: `{command}`, das die generierten Dateien neu erzeugt, ist fehlgeschlagen. Der Konflikt bleibt beim Autor.",
+  "attend.silentHuman": "Der Agent hat es einer Person überlassen, ohne zu sagen warum; das zählt als fehlgeschlagener Versuch.",
+  "attend.noChange": "Die Zusammenfassung des Agents beschreibt eine Korrektur, aber keine Datei hat sich geändert und kein Punkt wurde behoben oder beantwortet. Es wurde nichts bearbeitet."
 }

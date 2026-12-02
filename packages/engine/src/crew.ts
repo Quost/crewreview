@@ -836,7 +836,8 @@ export class CrewDaemon {
           const blocked = this.o.store.blockedItems(repo.id, pr.number).map((b) => {
             const k = known.get(b.key);
             const it = k?.item;
-            return { key: b.key, status: b.status, attempts: b.attempts, at: b.updatedAt, kind: it?.kind ?? (b.key.split(":")[0] as AttendItem["kind"]), ...(it?.path ? { path: it.path } : {}), ...(it?.line ? { line: it.line } : {}), ...(it?.author ? { author: it.author } : {}), ...(it?.text ? { text: it.text.slice(0, 600) } : {}), ...(k?.reason ? { reason: k.reason.slice(0, 400) } : {}), ...(!it && b.key.startsWith("ci:") && b.status === "needs-human" ? { ciCapped: repo.attend.maxCiRounds } : {}) };
+            const why = b.reason ?? k?.reason;
+            return { key: b.key, status: b.status, attempts: b.attempts, at: b.updatedAt, kind: it?.kind ?? (b.key.split(":")[0] as AttendItem["kind"]), ...(it?.path ? { path: it.path } : {}), ...(it?.line ? { line: it.line } : {}), ...(it?.author ? { author: it.author } : {}), ...(it?.text ? { text: it.text.slice(0, 600) } : {}), ...(why ? { reason: why.slice(0, 400) } : {}), ...(!it && b.key.startsWith("ci:") && b.status === "needs-human" ? { ciCapped: repo.attend.maxCiRounds } : {}) };
           });
           return {
             number: pr.number,

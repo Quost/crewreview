@@ -912,5 +912,7 @@
   "web.pulls.stack.positionHint": "Its place in the stack: 1 merges first.",
   "web.pulls.stack.next": "merges first",
   "web.pulls.stack.on": "on {parent}",
-  "attend.regenerateFailed": "I couldn't finish the merge with the base: `{command}`, which rebuilds the generated files, failed. The conflict is left for the owner."
+  "attend.regenerateFailed": "I couldn't finish the merge with the base: `{command}`, which rebuilds the generated files, failed. The conflict is left for the owner.",
+  "attend.silentHuman": "The agent left it for a person without saying why, so it counts as a failed try.",
+  "attend.noChange": "The agent's summary describes a fix, but no file changed and no item was fixed or answered. Nothing was edited."
 }

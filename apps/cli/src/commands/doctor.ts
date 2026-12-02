@@ -1,5 +1,5 @@
 import { arch, platform } from "node:os";
-import { behindService } from "@crewreview/core";
+import { behindService, preferredReady } from "@crewreview/core";
 import { readApiInfo, registryFor, reviewable, seatSpec, serviceEnvironment, serviceSpec } from "@crewreview/engine";
 import { signedInHosts } from "@crewreview/hosts";
 import { runConformance, runProcess, which, type SignIn } from "@crewreview/harness";
@@ -42,7 +42,7 @@ export async function doctor(c: Ctx, conformance: boolean): Promise<number> {
   c.out(st.bold(t.t("doctor.harnesses")));
   const rows: string[][] = [];
   const hints: string[] = [];
-  let ready: string | undefined;
+  const readyIds: string[] = [];
   // A login that works in this terminal may not reach the background service, which starts with a bare environment.
   const asService = serviceEnvironment(serviceSpec(c.dirs));
   const day = (iso: string) => new Date(iso).toLocaleDateString(t.locale, { month: "short", day: "numeric" });
@@ -75,7 +75,7 @@ export async function doctor(c: Ctx, conformance: boolean): Promise<number> {
       det.installed ? loginCell(here) : "—",
       det.installed ? loginCell(service) : "—",
     ]);
-    if (!ready && det.installed && here?.state !== "no" && (await reviewable(h, store)) === "ok") ready = h.id;
+    if (det.installed && here?.state !== "no" && (await reviewable(h, store)) === "ok") readyIds.push(h.id);
   }
   table(c, [t.t("doctor.col.harness"), t.t("doctor.col.status"), t.t("doctor.col.version"), t.t("doctor.col.readOnly"), t.t("doctor.col.write"), t.t("doctor.col.cost"), t.t("doctor.col.login"), t.t("doctor.col.service")], rows);
   for (const hint of hints) c.out(`  ${st.yellow("!")} ${hint}`);
@@ -108,6 +108,8 @@ export async function doctor(c: Ctx, conformance: boolean): Promise<number> {
   }
   c.out();
   if (!conformance) c.out(st.dim(t.t("doctor.conformanceHint")));
+  // The configured default first, then the fallbacks, then the registry order.
+  const ready = preferredReady(readyIds, c.config.harness.default, c.config.harness.fallback);
   if (ready) {
     c.out(st.green(t.t("doctor.ready", { name: ready })));
     return 0;

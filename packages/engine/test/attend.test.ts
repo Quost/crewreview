@@ -279,7 +279,10 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     const s2 = await setup(lazy, { mode: "auto" });
     const host3 = new FakeHost(s2.ref, mkPr(3, sha3, "discount-c"), [thread("T1", "bia", "Rename discount.")]);
     const o3 = await attendPullRequest(s2.d, { repo: s2.repo, host: host3, token: "t" }, 3, "auto");
-    expect(o3).toMatchObject({ kind: "done", replies: 0, needsHuman: 1 });
+    // "Fixed" with nothing changed and no word of reason is no verdict: a failed try, back at the next check.
+    expect(o3).toMatchObject({ kind: "done", replies: 0, needsHuman: 0 });
+    expect(s2.d.store.blockedItems(s2.repo.id, 3)).toMatchObject([{ status: "trying", attempts: 1, reason: expect.stringContaining("without saying why") }]);
+    expect(s2.d.store.attendDone(s2.repo.id, 3).size).toBe(0);
     expect(await sh(["rev-parse", "refs/heads/discount-c"], remote)).toBe(sha3); // nothing pushed
   });
 
@@ -730,7 +733,7 @@ describe("protected files a reviewer commented on", () => {
   }
   const answer = writer(async (req, items) => {
     await writeFile(join(req.cwd, "AGENTS.md"), "# Rules\n\n- Every issue gets System = Health; an issue of another system gets its own.\n");
-    return JSON.stringify({ items: items.map((it) => (it.path === "AGENTS.md" ? { key: it.key, action: "fixed", reply: "Added the caveat to AGENTS.md." } : { key: it.key, action: "needs-human", reply: "" })), summary: "Scope the System rule" });
+    return JSON.stringify({ items: items.map((it) => (it.path === "AGENTS.md" ? { key: it.key, action: "fixed", reply: "Added the caveat to AGENTS.md." } : { key: it.key, action: "needs-human", reply: "I cannot check this against twg." })), summary: "Scope the System rule" });
   });
   const threads = () => [
     { ...thread("R1", "bia", "This drops the caveat: an issue of another system gets its own System.", "AGENTS.md"), line: 3 },
@@ -753,7 +756,7 @@ describe("protected files a reviewer commented on", () => {
     const { d, repo, ref } = await setup(answer, { mode: "auto", protectedFiles: "auto" });
     const host = new FakeHost(ref, mkPr(81, sha, "rules-b"), threads());
     const o = await attendPullRequest(d, { repo, host, token: "t" }, 81, "auto");
-    expect(o).toMatchObject({ kind: "done", replies: 1, resolved: 1, left: [{ kind: "thread", path: "src/cart.ts", line: 1 }] });
+    expect(o).toMatchObject({ kind: "done", replies: 2, resolved: 1, needsHuman: 1, left: [{ kind: "thread", path: "src/cart.ts", line: 1 }] });
     expect(answer.prompts.at(-1)).not.toContain("approves such a change");
     const pushed = await sh(["rev-parse", "refs/heads/rules-b"], remote);
     expect(await sh(["show", `${pushed}:AGENTS.md`], remote)).toContain("gets its own");
