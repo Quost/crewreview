@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.29.1 — 2026-12-02
+
 ### Fixed
 
 - **Linux desktop startup without a tray host.** The dashboard now opens when the session cannot create a system tray
