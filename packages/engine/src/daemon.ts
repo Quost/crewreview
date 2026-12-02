@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_RULES, reviewEligibility, stackOrder, stackParents, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
+import { DEFAULT_RULES, reviewEligibility, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
 import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolveToken, type HostAdapter } from "@crewreview/hosts";
 import { posterFor } from "./account.ts";
 import type { Config } from "./config.ts";
@@ -116,11 +116,17 @@ export async function runCycle(
         // Remember what each of your pull requests sits on: once the one below is merged, the link is all that's left.
         if (parent && pr.author.toLowerCase() === me) d.store.setStackLink(repo.id, pr.number, { parent: parent.number, parentRef: parent.headRef, parentSha: parent.headSha });
       }
+      // The pull request that merges first leads its stack: while it holds the stack, the ones above it wait.
+      const held = new Set<number>();
       for (const pr of stackOrder(open)) {
         if (attended >= d.config.attend.maxPerCycle || d.signal?.aborted) break;
         if (pr.author.toLowerCase() !== me || pr.draft) continue;
         const job = { repo: repo.id, number: pr.number, title: pr.title, kind: "attend" as const };
         const parent = parents.get(pr.number);
+        if (repo.attend.stackInOrder && parent && held.has(parent.number)) {
+          held.add(pr.number);
+          continue;
+        }
         const opts = parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha }, authors: repo.attend.authors } : {};
         const outcome = await attendPullRequest({ ...(d as AttendDeps), onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, target, pr.number, repo.attend.mode === "auto" ? "auto" : "inbox", opts);
         // CI left to you after its rounds of fixes is said once: the head is marked, so the next check is quiet.
@@ -137,6 +143,13 @@ export async function runCycle(
         if (outcome.kind !== "waiting") d.skipsSaid?.delete(`attend-harness:${repo.id}`);
         log({ type: "attend-outcome", repo: repo.id, number: pr.number, outcome });
         if (outcome.kind !== "waiting") attended++;
+        const fix = repo.attend.fix;
+        const standing: StackStanding = {
+          outcome,
+          conflicts: fix && repo.attend.conflicts ? pr.conflicts === true : undefined,
+          ci: fix && repo.attend.ci ? (await target.host.getChecks(pr)).state : undefined,
+        };
+        if (holdsStack(standing)) held.add(pr.number);
       }
     } catch (err) {
       failed(repo.id, err);

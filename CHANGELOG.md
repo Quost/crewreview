@@ -10,6 +10,9 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   in the order they merge: the chain from the base branch (`develop ← #858 ← #859 ← …`, each number jumps to its pull
   request), each one's place in the stack (`1/5`), which one merges first and which one it sits on. A stack that
   branches (two pull requests on the same one) or goes round in a circle is flagged, so it can be put back in a line.
+- **A stack waits for the pull request that merges first.** The crew stays on it until it is round (nothing in
+  flight, no conflict, no red CI) before it touches the ones above. Set `attend.stackInOrder` to `false` on a
+  repository to attend the whole stack in each pass.
 
 ### Fixed
 

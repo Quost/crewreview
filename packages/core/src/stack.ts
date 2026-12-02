@@ -210,3 +210,46 @@ export function syncItem(plan: Extract<SyncPlan, { kind: "merge" }>, s: { headSh
       : `#${plan.parent}, the pull request this branch sat on, has been merged, and this branch now targets ${s.baseRef}. ${s.baseRef} has been merged into the working copy, compared from #${plan.parent}'s last head so the commits both shared don't conflict with their squash. If any file still has conflict markers, resolve them keeping this branch's own changes on top of ${s.baseRef}.`;
   return { key, kind: "conflict", author: "", text, createdAt: "", fromCrew: false };
 }
+
+/** What happened to a pull request in a stack when the crew attended it, and what is still open on it. */
+export interface StackStanding {
+  /** The attendant's answer: what it did, or why it didn't. */
+  outcome:
+    | { kind: "nothing"; blocked?: number }
+    | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "busy" }
+    | { kind: "pending" }
+    | { kind: "done"; commit?: string; replies: number; unresolved: number }
+    | { kind: "stale" }
+    | { kind: "failed" }
+    | { kind: "harness" }
+    | { kind: "dry-run" };
+  /** A conflict with the base the repository asks the crew to fix. Leave it out when the repository doesn't. */
+  conflicts?: boolean;
+  /** The CI state, only when the repository asks the crew to fix it. */
+  ci?: "green" | "green-with-warnings" | "running" | "red" | "none" | "unknown";
+}
+
+/**
+ * Whether this pull request keeps the ones above it in the stack waiting. The one that merges first leads: while
+ * it has something the crew can still act on, or something in flight, the crew stays on it and goes up the stack
+ * only when it is round. What waits on a person (a parked proposal, items left to you, a pull request nobody can
+ * change) doesn't hold the stack, or one stuck pull request would stop the whole stack for good.
+ */
+export function holdsStack(s: StackStanding): boolean {
+  const o = s.outcome;
+  switch (o.kind) {
+    case "nothing":
+      if (o.blocked) return false;
+      return s.conflicts === true || s.ci === "red" || s.ci === "running";
+    case "waiting":
+      return o.reason === "settling" || o.reason === "busy";
+    case "done":
+      // A push or a reply starts a new round: CI runs again and the reviewer may answer. Come back to it.
+      return !!o.commit || o.replies > 0 || o.unresolved > 0;
+    case "stale":
+    case "failed":
+      return true;
+    default:
+      return false;
+  }
+}

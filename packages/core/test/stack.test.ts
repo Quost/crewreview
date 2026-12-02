@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { behindService, linkSpent, shouldLinkCommand, stackChains, stackOrder, stackPlaces, stackParents, syncItem, syncPlan, type StackPr } from "../src/index.ts";
+import { behindService, linkSpent, shouldLinkCommand, holdsStack, stackChains, stackOrder, stackPlaces, stackParents, syncItem, syncPlan, type StackPr, type StackStanding } from "../src/index.ts";
 
 const pr = (number: number, headRef: string, baseRef: string, fromFork = false): StackPr => ({ number, headRef, baseRef, headSha: `h${number}`, fromFork });
 
@@ -143,5 +143,25 @@ describe("one crewreview for app and terminal", () => {
     expect(shouldLinkCommand({ kind: "link", target: "/Users/me/Downloads/Crewreview.app/Contents/MacOS/crewreview", exists: true }, app)).toBe(true);
     expect(shouldLinkCommand({ kind: "link", target: "/gone/crewreview", exists: false }, app)).toBe(true);
     expect(shouldLinkCommand({ kind: "link", target: "/opt/homebrew/Cellar/crewreview/0.15.0/bin/crewreview", exists: true }, app)).toBe(false);
+  });
+});
+
+describe("the pull request that merges first leads its stack", () => {
+  const out = (outcome: StackStanding["outcome"], rest: Partial<StackStanding> = {}): StackStanding => ({ outcome, ...rest });
+  test("holds the stack while work is in flight or still actionable", () => {
+    expect(holdsStack(out({ kind: "waiting", reason: "settling" }))).toBe(true);
+    expect(holdsStack(out({ kind: "done", commit: "abc", replies: 0, unresolved: 0 }))).toBe(true);
+    expect(holdsStack(out({ kind: "done", replies: 2, unresolved: 0 }))).toBe(true);
+    expect(holdsStack(out({ kind: "failed" }))).toBe(true);
+    expect(holdsStack(out({ kind: "nothing" }, { ci: "red" }))).toBe(true);
+    expect(holdsStack(out({ kind: "nothing" }, { ci: "running" }))).toBe(true);
+    expect(holdsStack(out({ kind: "nothing" }, { conflicts: true }))).toBe(true);
+  });
+  test("lets the stack go on when the pull request is round or waits on a person", () => {
+    expect(holdsStack(out({ kind: "nothing" }, { ci: "green", conflicts: false }))).toBe(false);
+    expect(holdsStack(out({ kind: "nothing", blocked: 2 }, { ci: "red" }))).toBe(false);
+    expect(holdsStack(out({ kind: "pending" }))).toBe(false);
+    expect(holdsStack(out({ kind: "harness" }))).toBe(false);
+    expect(holdsStack(out({ kind: "waiting", reason: "not-yours" }))).toBe(false);
   });
 });

@@ -61,6 +61,11 @@ const AttendSettings = z
      * take in the pull request below whenever it moves, and the base once it's merged.
      */
     conflicts: z.boolean().default(false),
+    /**
+     * In a stack, stay on the pull request that merges first until it is round (nothing in flight, no conflict, no
+     * red CI) before touching the ones above it. Turn it off to attend every pull request of a stack in each pass.
+     */
+    stackInOrder: z.boolean().default(true),
     /** Also fix what turned CI red on your pull request, from the failing jobs' logs. */
     ci: z.boolean().default(false),
     /**
