@@ -354,5 +354,31 @@ export interface PullsRepo {
   mode: string;
   paused: boolean;
   error?: string;
-  pulls: { number: number; title: string; url: string; draft: boolean; conflicts: boolean; busy: boolean; last?: { status: string; at: number; commit?: string }; blocked: BlockedItem[] }[];
+  /** Stacks bottom first, in the order they merge. */
+  pulls: PullItem[];
+}
+
+/** Where a pull request sits in its stack: 1 is the bottom, the one that merges first. */
+export interface PullStack {
+  id: number;
+  position: number;
+  total: number;
+  base: string;
+  parent?: number;
+  branched: boolean;
+  loop: boolean;
+}
+
+export interface PullItem {
+  number: number;
+  title: string;
+  url: string;
+  headRef: string;
+  baseRef: string;
+  draft: boolean;
+  conflicts: boolean;
+  busy: boolean;
+  stack?: PullStack;
+  last?: { status: string; at: number; commit?: string };
+  blocked: BlockedItem[];
 }

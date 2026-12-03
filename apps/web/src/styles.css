@@ -1400,6 +1400,25 @@ pre.code {
 .pull-head > a { font-weight: 600; flex: 1 1 320px; min-width: 0; }
 .pull-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pull-actions { display: flex; gap: 8px; margin-left: auto; }
+/* A stack: the chain bottom first, then its pull requests in the order they merge, joined by a rail. */
+.stack { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-2); }
+.stack-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.stack-title { font-weight: 700; }
+.stack-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 8px 0 4px; }
+.stack-base { padding: 1px 8px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); }
+.stack-arrow { color: var(--muted-soft); }
+.stack-link {
+  font: inherit;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.stack-link:hover { color: var(--accent-hover); text-decoration: underline; }
+.stack-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-left: 14px; border-left: 2px solid var(--border); }
+.pull.in-stack { background: var(--surface); }
+.stack-pos { font-size: 0.8em; color: var(--muted); padding: 1px 6px; border: 1px solid var(--border); border-radius: 999px; }
 .blocked { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .blocked-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .blocked-main { flex: 1; min-width: 0; }

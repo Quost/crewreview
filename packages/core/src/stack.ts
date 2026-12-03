@@ -47,6 +47,109 @@ export function stackOrder<T extends StackPr>(prs: readonly T[]): T[] {
   return out;
 }
 
+/** One stack of open pull requests, or a pull request on its own, as a person reads it: bottom first. */
+export interface StackChain<T> {
+  /** Stable while the bottom stays open: the bottom pull request's number. */
+  id: number;
+  /** The branch the bottom pull request merges into, where the whole stack lands. */
+  base: string;
+  /** Bottom first. In a stack that branches, each branch follows the one it sits on, depth first. */
+  prs: T[];
+  /** One pull request has two or more sitting on it: the stack isn't a line any more. */
+  branched: boolean;
+  /** The bases go round in a circle (A on B on A): it was cut where it closes. */
+  loop: boolean;
+}
+
+/**
+ * The open pull requests grouped into stacks, each bottom first, and the ones on their own as stacks of one. Stacks
+ * keep the order of the pull request of theirs that came first.
+ */
+export function stackChains<T extends StackPr>(prs: readonly T[]): StackChain<T>[] {
+  const parents = stackParents(prs);
+  const children = new Map<number, T[]>();
+  for (const p of prs) {
+    const parent = parents.get(p.number);
+    if (parent) children.set(parent.number, [...(children.get(parent.number) ?? []), p]);
+  }
+  // The bottom of each pull request's stack; in a loop, the member that came first.
+  const bottomOf = new Map<number, { bottom: T; loop: boolean }>();
+  for (const p of prs) {
+    const seen: T[] = [];
+    let at: T | undefined = p;
+    while (at && !seen.includes(at)) {
+      seen.push(at);
+      at = parents.get(at.number);
+    }
+    const loop = at !== undefined;
+    const bottom = loop ? prs.find((x) => seen.includes(x) && parents.has(x.number) && cycleHas(parents, x))! : seen[seen.length - 1]!;
+    bottomOf.set(p.number, { bottom, loop });
+  }
+  const out: StackChain<T>[] = [];
+  const byBottom = new Map<number, StackChain<T>>();
+  for (const p of prs) {
+    const { bottom, loop } = bottomOf.get(p.number)!;
+    if (byBottom.has(bottom.number)) continue;
+    const chain: StackChain<T> = { id: bottom.number, base: bottom.baseRef, prs: [], branched: false, loop };
+    const placed = new Set<number>();
+    const walk = (q: T) => {
+      if (placed.has(q.number)) return;
+      placed.add(q.number);
+      chain.prs.push(q);
+      const above = (children.get(q.number) ?? []).filter((c) => !placed.has(c.number));
+      if (above.length > 1) chain.branched = true;
+      for (const c of above) walk(c);
+    };
+    walk(bottom);
+    // Anything hanging off the loop that the walk missed still belongs here.
+    for (const q of prs) if (!placed.has(q.number) && bottomOf.get(q.number)!.bottom === bottom) walk(q);
+    byBottom.set(bottom.number, chain);
+    out.push(chain);
+  }
+  return out;
+}
+
+/** Where a pull request sits in its stack, as the pull requests page shows it. */
+export interface StackPlace {
+  /** The bottom pull request's number: the same for the whole stack. */
+  id: number;
+  /** 1 is the bottom, the one that merges first. */
+  position: number;
+  total: number;
+  /** The branch the whole stack lands on. */
+  base: string;
+  /** The open pull request it sits on. */
+  parent?: number;
+  branched: boolean;
+  loop: boolean;
+}
+
+/** The pull requests in reading order (stacks bottom first) and the place of each one that is in a stack. */
+export function stackPlaces<T extends StackPr>(prs: readonly T[]): { order: T[]; places: Map<number, StackPlace> } {
+  const parents = stackParents(prs);
+  const chains = stackChains(prs);
+  const places = new Map<number, StackPlace>();
+  for (const c of chains) {
+    if (c.prs.length < 2) continue;
+    c.prs.forEach((p, i) => {
+      const parent = parents.get(p.number)?.number;
+      places.set(p.number, { id: c.id, position: i + 1, total: c.prs.length, base: c.base, ...(parent !== undefined ? { parent } : {}), branched: c.branched, loop: c.loop });
+    });
+  }
+  return { order: chains.flatMap((c) => c.prs), places };
+}
+
+function cycleHas<T extends StackPr>(parents: Map<number, T>, p: T): boolean {
+  let at = parents.get(p.number);
+  const seen = new Set<number>();
+  while (at && !seen.has(at.number)) {
+    if (at.number === p.number) return true;
+    seen.add(at.number);
+    at = parents.get(at.number);
+  }
+  return false;
+}
+
 /** A pull request's link to the one below it, as last seen while both were open. */
 export interface StackLink {
   parent: number;

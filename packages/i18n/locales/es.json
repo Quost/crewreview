@@ -894,5 +894,16 @@
   "web.pulls.error.bad-key": "Ese elemento no es válido.",
   "web.pulls.error.other": "No funcionó. Inténtalo de nuevo en un momento.",
   "web.pulls.pausedHint": "En pausa: el equipo no trabaja en este repositorio. Vuelve a activarlo en Repositorios.",
+  "web.pulls.stack.title.one": "Stack de {count} pull request",
+  "web.pulls.stack.title.other": "Stack de {count} pull requests",
+  "web.pulls.stack.hint": "Se fusiona de abajo hacia arriba: primero {first} en {base}. Cuando uno entra, el equipo pone al día el siguiente con su nueva base.",
+  "web.pulls.stack.branched": "se ramifica",
+  "web.pulls.stack.branchedHint": "Dos pull requests están sobre el mismo, así que este stack no es una línea. Fusiona una rama a la vez, o pon una sobre la otra para mantenerlo lineal.",
+  "web.pulls.stack.loop": "ciclo",
+  "web.pulls.stack.loopHint": "Estas ramas se usan entre sí como base, en círculo. Corrige las bases en el host para que sea una línea.",
+  "web.pulls.stack.position": "{position}/{total}",
+  "web.pulls.stack.positionHint": "Su lugar en el stack: el 1 entra primero.",
+  "web.pulls.stack.next": "entra primero",
+  "web.pulls.stack.on": "sobre {parent}",
   "attend.regenerateFailed": "No pude terminar el merge con la base: `{command}`, que reconstruye los archivos generados, falló. El conflicto queda para el autor."
 }

@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { normalizeTeam, seatChoices, stackParents, TASK_SKILLS, type AttendItem, type SeatChoices, type Skill } from "@crewreview/core";
+import { normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -145,7 +145,23 @@ export interface PullView {
   mode: string;
   paused: boolean;
   error?: string;
-  pulls: { number: number; title: string; url: string; draft: boolean; conflicts: boolean; busy: boolean; last?: { status: string; at: number; commit?: string }; blocked: BlockedItemView[] }[];
+  /** Stacks bottom first, so the page reads in the order they merge. */
+  pulls: PullItemView[];
+}
+
+export interface PullItemView {
+  number: number;
+  title: string;
+  url: string;
+  headRef: string;
+  baseRef: string;
+  draft: boolean;
+  conflicts: boolean;
+  busy: boolean;
+  /** Where it sits in its stack; absent when it stands on its own. */
+  stack?: StackPlace;
+  last?: { status: string; at: number; commit?: string };
+  blocked: BlockedItemView[];
 }
 
 export class CrewDaemon {
@@ -807,7 +823,8 @@ export class CrewDaemon {
         const listed = (await target.host.listOpenPullRequests()).filter((pr) => (authors === "all" ? true : authors === "mine" ? pr.author.toLowerCase() === me : pr.author.toLowerCase() !== me));
         // A listing doesn't say whether a pull request conflicts with its base (GitHub works it out per pull request).
         const open = await Promise.all(listed.slice(0, 30).map((pr) => (pr.conflicts === undefined ? target.host.getPullRequest(pr.number).catch(() => pr) : pr)));
-        const pulls = open.map((pr) => {
+        const { order, places } = stackPlaces(open);
+        const pulls = order.map((pr): PullItemView => {
           const runs = this.o.store.attendsOf(repo.id, pr.number);
           const last = runs[0];
           const known = new Map<string, { item?: AttendItem; reason?: string }>();
@@ -825,9 +842,12 @@ export class CrewDaemon {
             number: pr.number,
             title: pr.title,
             url: pr.url,
+            headRef: pr.headRef,
+            baseRef: pr.baseRef,
             draft: Boolean(pr.draft),
             conflicts: Boolean(pr.conflicts),
             busy: this.o.store.attending(repo.id, pr.number),
+            ...(places.has(pr.number) ? { stack: places.get(pr.number) } : {}),
             ...(last ? { last: { status: last.status, at: last.updatedAt, commit: last.commitSha ?? undefined } } : {}),
             blocked,
           };

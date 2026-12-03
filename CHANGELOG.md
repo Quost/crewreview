@@ -4,6 +4,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Stacks on the pull requests page.** Your pull requests that sit on each other are shown together, bottom first,
+  in the order they merge: the chain from the base branch (`develop ← #858 ← #859 ← …`, each number jumps to its pull
+  request), each one's place in the stack (`1/5`), which one merges first and which one it sits on. A stack that
+  branches (two pull requests on the same one) or goes round in a circle is flagged, so it can be put back in a line.
+
 ## 0.29.1 — 2026-12-02
 
 ### Fixed

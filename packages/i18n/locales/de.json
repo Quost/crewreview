@@ -894,5 +894,16 @@
   "web.pulls.error.bad-key": "Dieser Punkt ist ungültig.",
   "web.pulls.error.other": "Das hat nicht geklappt. Versuche es gleich noch einmal.",
   "web.pulls.pausedHint": "Pausiert: das Team arbeitet nicht an diesem Repository. Schalte es unter Repositories wieder ein.",
+  "web.pulls.stack.title.one": "Stack mit {count} Pull Request",
+  "web.pulls.stack.title.other": "Stack mit {count} Pull Requests",
+  "web.pulls.stack.hint": "Wird von unten nach oben gemergt: zuerst {first} in {base}. Sobald einer drin ist, bringt das Team den nächsten auf seine neue Basis.",
+  "web.pulls.stack.branched": "verzweigt",
+  "web.pulls.stack.branchedHint": "Zwei Pull Requests bauen auf demselben auf, dieser Stack ist also keine Linie. Merge einen Zweig nach dem anderen oder setze einen auf den anderen, damit er linear bleibt.",
+  "web.pulls.stack.loop": "Kreis",
+  "web.pulls.stack.loopHint": "Diese Branches sind gegenseitig ihre Basis, im Kreis. Korrigiere die Basen beim Host, damit es eine Linie wird.",
+  "web.pulls.stack.position": "{position}/{total}",
+  "web.pulls.stack.positionHint": "Platz im Stack: 1 wird zuerst gemergt.",
+  "web.pulls.stack.next": "wird zuerst gemergt",
+  "web.pulls.stack.on": "auf {parent}",
   "attend.regenerateFailed": "Ich konnte den Merge mit der Basis nicht abschließen: `{command}`, das die generierten Dateien neu erzeugt, ist fehlgeschlagen. Der Konflikt bleibt beim Autor."
 }
