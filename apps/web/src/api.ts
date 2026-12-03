@@ -280,6 +280,7 @@ export interface AttendPayload {
   harness: string;
   forcedInbox?: string;
   links?: string[];
+  noChange?: boolean;
 }
 
 export type InboxDetail = { kind: "review"; row: any; report: ReviewReport } | { kind: "fix"; row: any; payload: AttendPayload; diff: string };

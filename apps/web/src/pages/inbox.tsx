@@ -60,6 +60,7 @@ function FixDetail({ d }: { d: Extract<InboxDetail, { kind: "fix" }> }) {
     <>
       {d.row.error && <p className="notice warn">{t.t("web.inbox.retryHelp", { error: String(d.row.error) })}</p>}
       {p.forcedInbox && <p className="notice warn">{t.t(`attend.forced.${p.forcedInbox}` as never, { files: (p.links ?? []).join(", ") })}</p>}
+      {p.noChange && <p className="notice warn">{t.t("attend.noChange")}</p>}
       <ul className="decisions">
         {p.decisions.map((dec) => {
           const it = p.items.find((i) => i.key === dec.key);

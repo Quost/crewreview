@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS attends (
 CREATE INDEX IF NOT EXISTS attends_pr ON attends (repo, number);
 CREATE TABLE IF NOT EXISTS attend_items (
   repo TEXT NOT NULL, number INTEGER NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-  updated_at INTEGER NOT NULL, PRIMARY KEY (repo, number, key)
+  updated_at INTEGER NOT NULL, reason TEXT, PRIMARY KEY (repo, number, key)
 );
 CREATE TABLE IF NOT EXISTS stack_links (
   repo TEXT NOT NULL, number INTEGER NOT NULL, parent INTEGER NOT NULL, parent_ref TEXT NOT NULL, parent_sha TEXT NOT NULL,
@@ -94,6 +94,9 @@ export class Store {
     this.db = new Database(path, { create: true, strict: true });
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
     this.db.exec(SCHEMA);
+    // A database from before the failure reason was kept: add the column.
+    const cols = this.db.query("PRAGMA table_info(attend_items)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "reason")) this.db.exec("ALTER TABLE attend_items ADD COLUMN reason TEXT");
   }
 
   close(): void {
@@ -205,20 +208,24 @@ export class Store {
 
   markItems(repo: string, number: number, keys: readonly string[], status: ItemStatus, now = Date.now()): void {
     const q = this.db.query(
-      "INSERT INTO attend_items (repo, number, key, status, attempts, updated_at) VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT (repo, number, key) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
+      "INSERT INTO attend_items (repo, number, key, status, attempts, updated_at) VALUES (?, ?, ?, ?, 0, ?) ON CONFLICT (repo, number, key) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at, reason = CASE WHEN excluded.status IN ('gave-up', 'trying') THEN reason ELSE NULL END",
     );
     for (const k of keys) q.run(repo, number, k, status, now);
   }
 
-  /** Count a failed try for each key; the ones that reached the limit are given up. Returns those. */
-  failItems(repo: string, number: number, keys: readonly string[], max: number, now = Date.now()): string[] {
+  /**
+   * Count a failed try for each key; the ones that reached the limit are given up. Returns those. `reason` (why this
+   * try failed) is kept, the last one wins, so a given-up item can say what went wrong.
+   */
+  failItems(repo: string, number: number, keys: readonly string[], max: number, now = Date.now(), reason?: string): string[] {
+    const why = reason?.trim() ? reason.trim().slice(0, 400) : null;
     const up = this.db.query(
-      "INSERT INTO attend_items (repo, number, key, status, attempts, updated_at) VALUES (?, ?, ?, 'trying', 1, ?) ON CONFLICT (repo, number, key) DO UPDATE SET attempts = attempts + 1, updated_at = excluded.updated_at",
+      "INSERT INTO attend_items (repo, number, key, status, attempts, updated_at, reason) VALUES (?, ?, ?, 'trying', 1, ?, ?) ON CONFLICT (repo, number, key) DO UPDATE SET attempts = attempts + 1, updated_at = excluded.updated_at, reason = COALESCE(excluded.reason, reason)",
     );
     const get = this.db.query("SELECT attempts FROM attend_items WHERE repo = ? AND number = ? AND key = ?");
     const gaveUp: string[] = [];
     for (const k of keys) {
-      up.run(repo, number, k, now);
+      up.run(repo, number, k, now, why);
       if ((get.get(repo, number, k) as { attempts: number }).attempts >= max) gaveUp.push(k);
     }
     if (gaveUp.length) this.markItems(repo, number, gaveUp, "gave-up", now);
@@ -226,10 +233,11 @@ export class Store {
   }
 
   /** The items of a pull request that wait on you or stopped: left for you, given up, ignored or half-tried. */
-  blockedItems(repo: string, number: number): { key: string; status: ItemStatus; attempts: number; updatedAt: number }[] {
+  blockedItems(repo: string, number: number): { key: string; status: ItemStatus; attempts: number; updatedAt: number; reason?: string }[] {
     return this.db
-      .query("SELECT key, status, attempts, updated_at AS updatedAt FROM attend_items WHERE repo = ? AND number = ? AND status != 'handled' ORDER BY updated_at")
-      .all(repo, number) as { key: string; status: ItemStatus; attempts: number; updatedAt: number }[];
+      .query("SELECT key, status, attempts, updated_at AS updatedAt, reason FROM attend_items WHERE repo = ? AND number = ? AND status != 'handled' ORDER BY updated_at")
+      .all(repo, number)
+      .map((r) => { const { reason, ...rest } = r as { key: string; status: ItemStatus; attempts: number; updatedAt: number; reason: string | null }; return reason ? { ...rest, reason } : rest; });
   }
 
   /** Give one item another chance, whatever stopped it. Returns whether there was one. */

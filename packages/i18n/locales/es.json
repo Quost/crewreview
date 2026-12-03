@@ -912,5 +912,7 @@
   "web.pulls.stack.positionHint": "Su lugar en el stack: el 1 entra primero.",
   "web.pulls.stack.next": "entra primero",
   "web.pulls.stack.on": "sobre {parent}",
-  "attend.regenerateFailed": "No pude terminar el merge con la base: `{command}`, que reconstruye los archivos generados, falló. El conflicto queda para el autor."
+  "attend.regenerateFailed": "No pude terminar el merge con la base: `{command}`, que reconstruye los archivos generados, falló. El conflicto queda para el autor.",
+  "attend.silentHuman": "El agente lo dejó a una persona sin decir por qué, así que cuenta como un intento fallido.",
+  "attend.noChange": "El resumen del agente describe una corrección, pero ningún archivo cambió y ningún elemento fue corregido ni respondido. No se editó nada."
 }

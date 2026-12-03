@@ -426,3 +426,26 @@ export function regenerationPlan(conflicted: readonly string[], rules: readonly 
   }
   return { runs: runs.filter((r) => r.files.length), rest };
 }
+
+/**
+ * Items the agent "left to a human" without a word of reason. That isn't a verdict: the owner would get silence, so
+ * it counts as a failed try of the item (it comes back at the next check, and is given up after the usual attempts).
+ * `except` holds items whose empty reply is deliberate (a conflict the code itself undid).
+ */
+export function silentHumanKeys(decisions: readonly AttendDecision[], except: ReadonlySet<string> = new Set()): string[] {
+  return decisions.filter((d) => d.action === "needs-human" && !d.reply.trim() && !except.has(d.key)).map((d) => d.key);
+}
+
+/**
+ * The agent's summary talks about work, but nothing changed and no item was fixed or answered: the summary can't be
+ * taken for what happened. The run says so instead of inventing an edit.
+ */
+export function claimWithoutChange(r: { summary: string; changed: readonly string[]; decisions: readonly AttendDecision[] }): boolean {
+  return r.summary.trim() !== "" && r.changed.length === 0 && !r.decisions.some((d) => d.action === "fixed" || d.action === "replied");
+}
+
+/** The harness to announce as ready: the configured default if it's ready, else the first of `fallback`, else the first ready one. */
+export function preferredReady(ready: readonly string[], wanted: string, fallback: readonly string[] = []): string | undefined {
+  if (wanted !== "auto" && ready.includes(wanted)) return wanted;
+  return fallback.find((f) => ready.includes(f)) ?? ready[0];
+}

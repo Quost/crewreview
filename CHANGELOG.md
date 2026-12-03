@@ -18,6 +18,9 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   until the day's runs ran out. Now a repository's `attend.maxCiRounds` (default 3, `--max-ci-rounds` on `crewreview
   repo set`) bounds the rounds in a row; a green CI starts the count over. At the cap the red CI is left to you once,
   with the reason in the activity log and under Pull requests, where Retry gives it another round.
+- **A given-up item says why.** When the attendant stalls, times out or crashes on an item until its attempts run out, the Pull requests page shows the last failure instead of nothing.
+- **"Left for you" with no reason is a failed try.** A `needs-human` answer with an empty reply no longer reaches the owner as silence: the item is tried again at the next check, and when attempts run out it says the agent didn't explain why. A run whose summary claims a fix while nothing changed now says so.
+- **`doctor` announces your default harness.** The closing "ready" line prefers `harness.default` (then the fallbacks) when it's ready, instead of the first harness in the registry.
 
 ## 0.29.1 — 2026-12-02
 

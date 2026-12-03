@@ -912,5 +912,7 @@
   "web.pulls.stack.positionHint": "A posição na stack: o 1 entra primeiro.",
   "web.pulls.stack.next": "entra primeiro",
   "web.pulls.stack.on": "sobre {parent}",
-  "attend.regenerateFailed": "Não consegui concluir o merge com a base: `{command}`, que reconstrói os arquivos gerados, falhou. O conflito fica com o dono do pull request."
+  "attend.regenerateFailed": "Não consegui concluir o merge com a base: `{command}`, que reconstrói os arquivos gerados, falhou. O conflito fica com o dono do pull request.",
+  "attend.silentHuman": "O agente deixou com uma pessoa sem dizer por quê, então conta como tentativa que falhou.",
+  "attend.noChange": "O resumo do agente descreve uma correção, mas nenhum arquivo mudou e nenhum item foi corrigido ou respondido. Nada foi editado."
 }
