@@ -156,7 +156,7 @@ function BlockedRow({ b, disabled, onRetry, onDismiss }: { b: BlockedItem; disab
           <span className="muted small"> · {relative(t, b.at)}</span>
         </div>
         {b.text && <p className="small quote">{b.text.replace(/^[^:\n]{1,60}: /, "").slice(0, 280)}</p>}
-        <p className="small muted">{b.reason ? t.t("web.pulls.reason", { reason: b.reason }) : t.t(`web.pulls.why.${b.status}` as never)}</p>
+        <p className="small muted">{b.reason ? t.t("web.pulls.reason", { reason: b.reason }) : b.ciCapped !== undefined ? t.tp("web.pulls.why.ciCapped", b.ciCapped) : t.t(`web.pulls.why.${b.status}` as never)}</p>
       </div>
       <div className="blocked-actions">
         <button className="btn ghost" disabled={disabled} onClick={onDismiss} title={t.t("web.pulls.dismissHint")}>

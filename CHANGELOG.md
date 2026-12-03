@@ -11,6 +11,14 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   request), each one's place in the stack (`1/5`), which one merges first and which one it sits on. A stack that
   branches (two pull requests on the same one) or goes round in a circle is flagged, so it can be put back in a line.
 
+### Fixed
+
+- **A red CI can't fill your pull request with commits.** Fixing a red CI gave each push one try, and every fix is a
+  new push, so a CI that stayed red (a flaky test, a runner failing, a missing secret) kept the attendant committing
+  until the day's runs ran out. Now a repository's `attend.maxCiRounds` (default 3, `--max-ci-rounds` on `crewreview
+  repo set`) bounds the rounds in a row; a green CI starts the count over. At the cap the red CI is left to you once,
+  with the reason in the activity log and under Pull requests, where Retry gives it another round.
+
 ## 0.29.1 — 2026-12-02
 
 ### Fixed

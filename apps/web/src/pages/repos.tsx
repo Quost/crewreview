@@ -178,7 +178,9 @@ export function ReposPage({ version }: { version: number }) {
             <div className="setting">
               <div>
                 <strong>{t.t("web.repos.ci")}</strong>
-                <p className="muted small">{t.t("web.repos.ciHint")}</p>
+                <p className="muted small">
+                  {t.t("web.repos.ciHint")} {t.tp("web.repos.ciRoundsHint", r.attend.maxCiRounds)}
+                </p>
               </div>
               <Toggle label={r.attend.ci ? t.t("web.on") : t.t("web.off")} checked={r.attend.ci} onChange={(ci) => patch(r.id, { attend: { ci } })} />
             </div>

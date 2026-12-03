@@ -259,6 +259,24 @@ export class Store {
     return rows.filter((r) => (JSON.parse(r.payload) as { items: { fromCrew: boolean }[] }).items.some((i) => i.fromCrew)).length;
   }
 
+  /** Published answers on this pull request, oldest first, and whether each took on a red CI. */
+  ciRounds(repo: string, number: number): { at: number; ci: boolean }[] {
+    const rows = this.db
+      .query("SELECT payload, updated_at AS at FROM attends WHERE repo = ? AND number = ? AND status = 'done' AND commit_sha IS NOT NULL AND payload IS NOT NULL ORDER BY id")
+      .all(repo, number) as { payload: string; at: number }[];
+    return rows.map((r) => ({ at: r.at, ci: (JSON.parse(r.payload) as { items: { kind?: string }[] }).items.some((i) => i.kind === "ci") }));
+  }
+
+  /** When CI was last seen green on this pull request: a run of CI fixes starts over from there. */
+  ciGreenAt(repo: string, number: number): number | undefined {
+    const r = this.db.query("SELECT value FROM meta WHERE key = ?").get(`ci-green:${repo}#${number}`) as { value: string } | null;
+    return r ? Number(r.value) : undefined;
+  }
+
+  markCiGreen(repo: string, number: number, now = Date.now()): void {
+    this.db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(`ci-green:${repo}#${number}`, String(now));
+  }
+
   startAttend(r: { repo: string; number: number; title: string; url: string; headSha: string }, now = Date.now()): number {
     const res = this.db
       .query("INSERT INTO attends (repo, number, title, url, head_sha, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'running', ?, ?)")

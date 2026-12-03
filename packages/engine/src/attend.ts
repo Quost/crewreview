@@ -23,6 +23,9 @@ import {
   specialModePaths,
   settled,
   situationItems,
+  ciCapped,
+  ciIsGreen,
+  ciRoundsInARow,
   syncItem,
   syncPlan,
   type AttendDecision,
@@ -85,7 +88,8 @@ export interface AttendSync {
 
 export type AttendOutcome =
   /** Nothing new to do. `blocked`: items of this pull request that wait on you or stopped trying. */
-  | { kind: "nothing"; blocked?: number }
+  /** `ciCapped`: CI is still red after this many rounds in a row of fixes, so this round left it to you. */
+  | { kind: "nothing"; blocked?: number; ciCapped?: number }
   | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "busy" }
   | { kind: "pending"; attendId: number; fixed: number; replies: number; forced?: AttendPayload["forcedInbox"]; links?: string[]; left?: LeftItem[] }
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[] }
@@ -260,9 +264,18 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
   const done = d.store.attendDone(repo.id, number);
   let candidates = pendingItems({ threads, reviews, rules, done });
   // The pull request's own state, when the repository asks for it: a conflict with its base, a red CI.
+  // A red CI gets a few rounds in a row, then waits for you: each fix is a new push that would get its own try.
+  let ciCappedAt: number | undefined;
   if (s.fix && (s.conflicts || s.ci)) {
-    const failing = s.ci ? await failingJobs(host, pr) : undefined;
-    candidates.push(...situationItems({ headSha: pr.headSha, baseRef: pr.baseRef, conflicts: pr.conflicts, failing }, { conflicts: s.conflicts, ci: s.ci }, done));
+    const ci = s.ci ? await ciState(host, pr) : undefined;
+    if (ci?.green && mode !== "dry-run") d.store.markCiGreen(repo.id, number, now);
+    const cap = { inARow: ciRoundsInARow(d.store.ciRounds(repo.id, number), d.store.ciGreenAt(repo.id, number)), max: s.maxCiRounds };
+    const situation = { headSha: pr.headSha, baseRef: pr.baseRef, conflicts: pr.conflicts, failing: ci?.failing };
+    candidates.push(...situationItems(situation, { conflicts: s.conflicts, ci: s.ci, cap }, done));
+    if (ciCapped(situation, { ci: s.ci, cap }, done)) {
+      ciCappedAt = cap.inARow;
+      if (mode !== "dry-run") d.store.markItems(repo.id, number, [`ci:${pr.headSha}`], "needs-human");
+    }
   }
 
   // A stack moves bottom up: each branch takes in the one below as soon as it moves, and the base once it's merged.
@@ -325,7 +338,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
   if (ignored.length && mode !== "dry-run") d.store.markItems(repo.id, number, ignored, "ignored");
   if (items.length === 0) {
     const blocked = d.store.blockedItems(repo.id, number).filter((b) => b.status === "needs-human" || b.status === "gave-up").length;
-    return blocked ? { kind: "nothing", blocked } : { kind: "nothing" };
+    return { kind: "nothing", ...(blocked ? { blocked } : {}), ...(ciCappedAt !== undefined ? { ciCapped: ciCappedAt } : {}) };
   }
   if (mode !== "dry-run" && !settled(items, now, d.config.attend.quiet)) return { kind: "waiting", reason: "settling" };
 
@@ -557,15 +570,15 @@ async function startMerge(dir: string, base: string, from: string | undefined, w
  * The jobs that turned CI red, at most three, with the part of their logs that says what failed (secrets taken
  * out). Jobs that only gather the others' results go last.
  */
-async function failingJobs(host: HostAdapter, pr: { headSha: string } & Parameters<HostAdapter["getChecks"]>[0]): Promise<{ name: string; log?: string }[] | undefined> {
+async function ciState(host: HostAdapter, pr: { headSha: string } & Parameters<HostAdapter["getChecks"]>[0]): Promise<{ green: boolean; failing?: { name: string; log?: string }[] }> {
   const checks = await host.getChecks(pr);
-  if (checks.state !== "red") return undefined;
+  if (checks.state !== "red") return { green: ciIsGreen(checks.state) };
   const read: { name: string; log?: string }[] = [];
   for (const f of checks.failing.filter((x) => !x.allowedToFail).slice(0, 6)) {
     const raw = f.job && host.ciLog ? await host.ciLog(f.job).catch(() => undefined) : undefined;
     read.push({ name: f.name, log: raw });
   }
-  return pickFailingJobs(read, 3).map((j) => ({ name: j.name, log: j.log ? redactSecrets(ciLogExcerpt(j.log)) : undefined }));
+  return { green: false, failing: pickFailingJobs(read, 3).map((j) => ({ name: j.name, log: j.log ? redactSecrets(ciLogExcerpt(j.log)) : undefined })) };
 }
 
 /** Files the agent changed during a merge: against the merged index, plus new ones. */

@@ -15,6 +15,7 @@ export interface RepoArgs {
   exclude?: string;
   conflicts?: string;
   ci?: string;
+  maxCiRounds?: string;
   protected?: string;
   decide?: string;
   autonomy?: string;
@@ -78,6 +79,9 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
     check(c, "--paused", a.paused, ["on", "off"]) ??
     check(c, "--approve", a.approve, ["on", "off", "default"]);
   if (bad) return (c.err(bad), 2);
+  const maxCiRounds = a.maxCiRounds === undefined ? undefined : Number(a.maxCiRounds);
+  if (maxCiRounds !== undefined && !(Number.isInteger(maxCiRounds) && maxCiRounds >= 0))
+    return (c.err(t.t("error.badValue", { option: "--max-ci-rounds", value: a.maxCiRounds!, list: "0, 1, 2…" })), 2);
   const repos = await loadRepos(file);
   const entries = (): RepoEntry[] => repos.map(({ ref: _ref, ...e }) => e);
 
@@ -185,6 +189,7 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
       fromCrew: a.polish === undefined ? e.attend.fromCrew : a.polish === "on",
       conflicts: onOff(a.conflicts, e.attend.conflicts),
       ci: onOff(a.ci, e.attend.ci),
+      maxCiRounds: maxCiRounds ?? e.attend.maxCiRounds,
       protectedFiles: (a.protected as RepoEntry["attend"]["protectedFiles"] | undefined) ?? e.attend.protectedFiles,
       decide: (a.decide as RepoEntry["attend"]["decide"] | undefined) ?? e.attend.decide,
       autonomy: (a.autonomy as RepoEntry["attend"]["autonomy"] | undefined) ?? e.attend.autonomy,

@@ -663,6 +663,38 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(seen).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123456789");
   });
 
+  test("a CI that stays red gets a few rounds in a row, then is left to you once; green starts over", async () => {
+    const sha = await branchAt("ci-stuck", 23);
+    let seen = "";
+    const h = writer(async (_req, items) => {
+      seen = JSON.stringify(items);
+      return JSON.stringify({ items: items.map((it) => ({ key: it.key, action: "needs-human", reply: "" })), summary: "" });
+    });
+    const { d, repo, ref, store } = await setup(h, { ci: true, maxCiRounds: 2 });
+    class RedHost extends FakeHost {
+      override async getChecks(): Promise<Checks> {
+        return { state: "red", failing: [{ name: "unit tests", allowedToFail: false }] };
+      }
+    }
+    const host = new RedHost(ref, mkPr(23, sha, "ci-stuck"), []);
+    // Two earlier rounds already pushed a fix for a red CI, each on its own head.
+    for (const head of ["c1", "c2"]) {
+      const id = store.startAttend({ repo: repo.id, number: 23, title: "", url: "", headSha: head });
+      store.updateAttend(id, { status: "done", commitSha: `${head}-fix`, payload: JSON.stringify({ items: [{ key: `ci:${head}`, kind: "ci", fromCrew: false }] }) });
+    }
+    const target = { repo, host, token: "t" };
+    expect(await attendPullRequest(d, target, 23, "inbox")).toEqual({ kind: "nothing", blocked: 1, ciCapped: 2 });
+    expect(h.prompts).toEqual([]);
+    expect(store.blockedItems(repo.id, 23)).toMatchObject([{ key: `ci:${sha}`, status: "needs-human" }]);
+    // Said once: the head is marked, so the next check is quiet.
+    expect(await attendPullRequest(d, target, 23, "inbox")).toEqual({ kind: "nothing", blocked: 1 });
+    // CI went green after those rounds: a new red gets its tries again.
+    store.markCiGreen(repo.id, 23, Date.now() + 1);
+    store.retryItem(repo.id, 23, `ci:${sha}`);
+    await attendPullRequest(d, target, 23, "dry-run");
+    expect(seen).toContain(`ci:${sha}`);
+  });
+
   test("an attendant no harness can be is said once per repository and reason, not every cycle", async () => {
     const sha = await branchAt("discount-proof", 1);
     const h = writer(fixCart);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { firstSentence, globRegExp, MAX_REMOVALS, removablePaths, heldPaths, regenerationPlan, leftForOwner, parseMarker, roundSummary, makeMarker, parseAttendOutput, parseRawDiff, pendingItems, protectedFilesToEdit, sensitivePaths, settled, situationItems, specialModePaths, type AttendRules, type AttendThread } from "../src/index.ts";
+import { firstSentence, globRegExp, MAX_REMOVALS, removablePaths, heldPaths, regenerationPlan, leftForOwner, parseMarker, roundSummary, makeMarker, parseAttendOutput, parseRawDiff, pendingItems, protectedFilesToEdit, sensitivePaths, settled, situationItems, ciCapped, ciIsGreen, ciRoundsInARow, specialModePaths, type AttendRules, type AttendThread } from "../src/index.ts";
 
 const rules: AttendRules = { me: "quost", trustedBots: ["copilot"], fromCrew: false };
 const c = (id: string, author: string, body: string, createdAt = "2026-11-19T10:00:00Z", authorIsBot = false) => ({ id, author, authorIsBot, body, createdAt });
@@ -91,6 +91,33 @@ describe("the pull request's own state", () => {
     // Not anyone's comment: never holds up the wait for a review to land.
     expect(settled(items, Date.now(), 45_000)).toBe(true);
     expect(situationItems({ headSha: "abc", baseRef: "main", conflicts: true, failing: [{ name: "t" }] }, { conflicts: false, ci: false }, new Set())).toEqual([]);
+  });
+
+  test("a red CI is taken on a few rounds in a row, then left to you", () => {
+    const red = { headSha: "abc", baseRef: "main", conflicts: true, failing: [{ name: "test" }] };
+    const keys = (cap: { inARow: number; max: number }) => situationItems(red, { ...on, cap }, new Set()).map((i) => i.key);
+    expect(keys({ inARow: 2, max: 3 })).toEqual(["conflict:abc", "ci:abc"]);
+    // At the cap: the conflict is still fixed, the CI isn't.
+    expect(keys({ inARow: 3, max: 3 })).toEqual(["conflict:abc"]);
+    expect(ciCapped(red, { ci: true, cap: { inARow: 3, max: 3 } }, new Set())).toBe(true);
+    expect(ciCapped(red, { ci: true, cap: { inARow: 2, max: 3 } }, new Set())).toBe(false);
+    // 0: a red CI is never taken on.
+    expect(keys({ inARow: 0, max: 0 })).toEqual(["conflict:abc"]);
+    // Nothing to cap: CI off, green, or this head already settled.
+    expect(ciCapped(red, { ci: false, cap: { inARow: 3, max: 3 } }, new Set())).toBe(false);
+    expect(ciCapped({ ...red, failing: [] }, { ci: true, cap: { inARow: 3, max: 3 } }, new Set())).toBe(false);
+    expect(ciCapped(red, { ci: true, cap: { inARow: 3, max: 3 } }, new Set(["ci:abc"]))).toBe(false);
+  });
+
+  test("rounds in a row count CI fixes since CI was last green", () => {
+    const rounds = [{ at: 1, ci: true }, { at: 2, ci: false }, { at: 3, ci: true }, { at: 5, ci: true }];
+    expect(ciRoundsInARow(rounds)).toBe(3);
+    // A round that only answered comments neither counts nor resets; green does.
+    expect(ciRoundsInARow(rounds, 4)).toBe(1);
+    expect(ciRoundsInARow(rounds, 5)).toBe(0);
+    expect(ciRoundsInARow([])).toBe(0);
+    expect(["green", "green-with-warnings"].every(ciIsGreen)).toBe(true);
+    expect(["red", "running", "none", "unknown"].some(ciIsGreen)).toBe(false);
   });
 
   test("unknown or clean stays quiet; a handled head doesn't come back, a new push does", () => {
