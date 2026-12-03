@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.30.0 — 2026-12-03
+
 ### Added
 
 - **Stacks on the pull requests page.** Your pull requests that sit on each other are shown together, bottom first,
