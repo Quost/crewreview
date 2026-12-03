@@ -19,6 +19,16 @@ export function classifyFailure(r: ProcessResult, text = ""): FailureKind | unde
   return undefined;
 }
 
+/** The last `n` lines of a run's output, each repeated line kept once, where it last appeared, so noise doesn't hide the cause. */
 export function lastLines(text: string, n = 12): string {
-  return text.trim().split("\n").slice(-n).join("\n");
+  const lines = text.trim().split("\n");
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (let i = lines.length - 1; i >= 0 && out.length < n; i--) {
+    const key = lines[i]!.replace(/\d+/g, "#").trim();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.unshift(lines[i]!);
+  }
+  return out.join("\n");
 }

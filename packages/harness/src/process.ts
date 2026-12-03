@@ -1,4 +1,4 @@
-import { stallWatch } from "./stall.ts";
+import { newLines, stallWatch } from "./stall.ts";
 export interface ProcessOptions {
   argv: string[];
   cwd: string;
@@ -99,8 +99,10 @@ export async function runProcess(o: ProcessOptions): Promise<ProcessResult> {
       pending = pending.slice(nl + 1);
     }
   });
+  // The same warning over and over on stderr isn't progress; stdout and any new line are.
+  const fresh = newLines();
   const err = pump(proc.stderr as ReadableStream<Uint8Array>, (text) => {
-    watch.activity();
+    if (fresh(text)) watch.activity();
     stderr += text;
     o.onStderr?.(text);
   });

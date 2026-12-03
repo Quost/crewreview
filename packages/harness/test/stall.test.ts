@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { stallWatch } from "../src/stall.ts";
+import { newLines, stallWatch } from "../src/stall.ts";
+import { lastLines } from "../src/failure.ts";
 
 function clock(start = 1_000_000) {
   let t = start;
@@ -38,5 +39,27 @@ describe("stall watch", () => {
     expect(w.check()).toBe(false);
     c.advance(12_000);
     expect(w.check()).toBe(true);
+  });
+});
+
+describe("noise on stderr", () => {
+  const noise = '[observability] Observability upload failed; the payload was persisted offline { error: "getaddrinfo ENOTFOUND" }\n';
+  test("the same warning again isn't progress, a new line is", () => {
+    const fresh = newLines();
+    expect(fresh(noise)).toBe(true);
+    expect(fresh(noise)).toBe(false);
+    expect(fresh(noise.replace("upload", "upload") + "")).toBe(false);
+    expect(fresh("retry 2 of 5\n")).toBe(true);
+    expect(fresh("retry 3 of 5\n")).toBe(false);
+    expect(fresh("editing lib/a.ex\n")).toBe(true);
+  });
+  test("a line split across chunks counts once it ends", () => {
+    const fresh = newLines();
+    expect(fresh("half a ")).toBe(false);
+    expect(fresh("line\n")).toBe(true);
+  });
+  test("the error keeps the cause, not the repeated noise", () => {
+    const out = `${noise.repeat(20)}Error: context window exceeded\n${noise.repeat(5)}`;
+    expect(lastLines(out).split("\n")).toEqual(["Error: context window exceeded", noise.trim()]);
   });
 });
