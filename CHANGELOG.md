@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.30.1 — 2026-12-04
+
 ### Fixed
 
 - **The desktop app installed from a .deb or .rpm updates again.** The update manifest only offered the AppImage, so
