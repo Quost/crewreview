@@ -152,6 +152,12 @@ export const DESKTOP_UPDATE_PACKAGES: Record<string, string> = {
   "windows-x86_64": "Crewreview-windows-x64-setup.exe",
   "linux-x86_64": "Crewreview-linux-x64.AppImage",
   "linux-aarch64": "Crewreview-linux-arm64.AppImage",
+  // An app installed from a Debian or RPM package updates with the same kind of package: the updater looks for
+  // `{os}-{arch}-{installer}` first, and refuses an AppImage when it was installed by dpkg or rpm.
+  "linux-x86_64-deb": "Crewreview-linux-x64.deb",
+  "linux-aarch64-deb": "Crewreview-linux-arm64.deb",
+  "linux-x86_64-rpm": "Crewreview-linux-x64.rpm",
+  "linux-aarch64-rpm": "Crewreview-linux-arm64.rpm",
 };
 
 /**

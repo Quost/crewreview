@@ -276,7 +276,7 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
-          for f in dist/*.app.tar.gz dist/*-setup.exe dist/*.AppImage; do bun scripts/release-key.ts sign "$f"; done
+          for f in dist/*.app.tar.gz dist/*-setup.exe dist/*.AppImage dist/*.deb dist/*.rpm; do bun scripts/release-key.ts sign "$f"; done
           bun scripts/updater-manifest.ts "${GITHUB_REF_NAME#v}" dist notes.md
       - name: Publish
         env:
