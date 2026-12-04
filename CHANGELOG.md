@@ -4,6 +4,12 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **The desktop app installed from a .deb or .rpm updates again.** The update manifest only offered the AppImage, so
+  an app installed with dpkg or rpm refused it with "invalid updater binary format". Releases now sign the .deb and
+  .rpm packages and list them for those installs. Apps on 0.29.1 or 0.30.0 installed this way get 0.30.1 by itself.
+
 ## 0.30.0 — 2026-12-03
 
 ### Added
