@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { accessSync, constants, realpathSync } from "node:fs";
 import { chmod, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { parsePublicKey, verifySignature, type PublicKey } from "./minisign.ts";
@@ -191,4 +192,35 @@ export function managedByDesktop(execPath = process.execPath, env: Record<string
     || /\.app\/Contents\/MacOS\/[^/]+$/.test(execPath)
     // Debian and RPM bundles keep the sidecar here so linuxdeploy doesn't rewrite the Bun executable.
     || /[/\\]libexec[/\\]crewreview[/\\]crewreview(?:\.exe)?$/.test(execPath);
+}
+
+/** Who keeps this copy up to date when `crewreview update` mustn't replace it. */
+export type UpdatedElsewhere = "desktop" | "homebrew" | "scoop" | "read-only";
+
+function writable(dir: string): boolean {
+  try {
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why this binary mustn't replace itself, if it mustn't: the desktop app ships it, a package manager installed it
+ * (replacing its file behind its back breaks its bookkeeping, and the next upgrade puts the old one back), or its
+ * folder isn't writable (a system folder, a container image), where the update would fail half way.
+ */
+export function updatedElsewhere(execPath = process.execPath, env: Record<string, string | undefined> = process.env, canWrite: (dir: string) => boolean = writable): UpdatedElsewhere | undefined {
+  if (managedByDesktop(execPath, env)) return "desktop";
+  let real = execPath;
+  try {
+    real = realpathSync(execPath);
+  } catch {}
+  const path = real.replace(/\\/g, "/");
+  if (/\/Cellar\/[^/]+\//.test(path) || /\/(?:homebrew|\.linuxbrew)\//i.test(path)) return "homebrew";
+  const scoop = env.SCOOP?.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  if (/\/scoop\/apps\//i.test(path) || (scoop && path.toLowerCase().startsWith(`${scoop}/apps/`))) return "scoop";
+  if (!canWrite(dirname(execPath))) return "read-only";
+  return undefined;
 }

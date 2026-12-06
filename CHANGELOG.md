@@ -28,6 +28,9 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   started, so what it had started in turn (a test runner, a dev server) kept running and could hold its output open,
   leaving the daemon waiting. Now the whole tree is stopped (its process group on macOS and Linux, `taskkill /T` on
   Windows), the output is waited for at most 2 seconds after the command ends, and at most 32 MiB of it is kept.
+- **`crewreview update` leaves package managers' copies alone.** A copy installed with Homebrew or Scoop, or one in a
+  folder it can't write (the Docker image), no longer tries to replace itself, from the command or the daemon: it
+  says to run `brew upgrade crewreview`, `scoop update crewreview`, or to update it the way it was installed.
 
 ## 0.30.1 — 2026-12-04
 

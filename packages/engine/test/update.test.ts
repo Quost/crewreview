@@ -20,9 +20,25 @@ import {
   signFile,
   systemdUnit,
   UpdateError,
+  updatedElsewhere,
   verifySignature,
   windowsTaskCommand,
 } from "../src/index.ts";
+
+describe("a copy that mustn't replace itself", () => {
+  const free = () => true;
+  test("the desktop app's, a package manager's and one in a read-only folder are updated elsewhere", () => {
+    expect(updatedElsewhere("/Applications/Crewreview.app/Contents/MacOS/crewreview", {}, free)).toBe("desktop");
+    expect(updatedElsewhere("/opt/homebrew/Cellar/crewreview/0.30.1/bin/crewreview", {}, free)).toBe("homebrew");
+    expect(updatedElsewhere("/home/linuxbrew/.linuxbrew/Cellar/crewreview/0.30.1/bin/crewreview", {}, free)).toBe("homebrew");
+    expect(updatedElsewhere("C:\\Users\\ana\\scoop\\apps\\crewreview\\current\\crewreview.exe", {}, free)).toBe("scoop");
+    expect(updatedElsewhere("D:\\tools\\apps\\crewreview\\current\\crewreview.exe", { SCOOP: "D:\\tools\\" }, free)).toBe("scoop");
+    // The Docker image puts it in a folder its user can't write.
+    expect(updatedElsewhere("/usr/local/bin/crewreview", {}, (dir) => dir !== "/usr/local/bin")).toBe("read-only");
+    expect(updatedElsewhere("/home/ana/.local/bin/crewreview", {}, free)).toBeUndefined();
+    expect(updatedElsewhere("C:\\Users\\ana\\AppData\\Local\\Crewreview\\crewreview.exe", {}, free)).toBeUndefined();
+  });
+});
 
 describe("minisign", () => {
   const { secret, publicKeyText } = generateKeys();

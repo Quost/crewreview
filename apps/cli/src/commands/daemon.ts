@@ -1,4 +1,4 @@
-import { acquireLock, compareVersions, ConformanceStore, CrewDaemon, dashboardUrl, fetchVerified, isCompiledBinary, latestRelease, linkTerminalCommand, LockedError, loadRepos, loginShellEnv, managedByDesktop, readApiInfo, registryFor, replaceBinary, reposFile, startApi, type ApiInfo } from "@crewreview/engine";
+import { acquireLock, compareVersions, ConformanceStore, CrewDaemon, dashboardUrl, fetchVerified, isCompiledBinary, latestRelease, linkTerminalCommand, LockedError, loadRepos, loginShellEnv, managedByDesktop, readApiInfo, registryFor, replaceBinary, reposFile, startApi, updatedElsewhere, type ApiInfo } from "@crewreview/engine";
 import { repoRef, resolveToken } from "@crewreview/hosts";
 import { templates } from "@crewreview/i18n";
 import dashboard from "../../../web/index.html";
@@ -70,7 +70,8 @@ export async function daemon(c: Ctx, a: DaemonArgs): Promise<number> {
   const store = openStore(c);
   store.recoverInterrupted();
   const source = async () => ({ token: (await resolveToken(repoRef("github", "github.com", "Quost/crewreview")))?.token, channel: c.config.updates.channel });
-  const updater = isCompiledBinary() && !a.desktop && !managedByDesktop()
+  // Only a copy that may replace itself: not the desktop app's, a package manager's or one in a read-only folder.
+  const updater = isCompiledBinary() && !a.desktop && !updatedElsewhere()
     ? {
         async check() {
           const r = await latestRelease(await source());
