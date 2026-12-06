@@ -17,7 +17,7 @@ import { renderHostReview, reviewedHeadsOnHost } from "./publish.ts";
 import { renderMarkdown } from "./report.ts";
 import type { LinkedRepo } from "./repos.ts";
 import { ReviewError, runReview, type ReviewEvent, type ReviewReport } from "./review.ts";
-import type { Store } from "./state.ts";
+import type { ReviewRow, Store } from "./state.ts";
 
 export interface PrDeps {
   dirs: AppDirs;
@@ -242,6 +242,22 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
 export async function postReview(d: PrDeps, x: PrTarget, reviewId: number): Promise<PrOutcome> {
   const row = d.store.get(reviewId);
   if (!row?.jobDir) return { kind: "failed", reviewId, error: "no report for this review" };
+  // Two approvals at once (the dashboard and the terminal, a double click) must not post it twice: the first one takes
+  // the row, the other finds it taken.
+  const taken = { kind: "failed", reviewId, error: "this review is already being posted" } as const;
+  if (row.status === "posting") return taken;
+  if (row.status !== "pending" && row.status !== "running") return { kind: "failed", reviewId, error: `this review is ${row.status}` };
+  if (!d.store.claimReview(reviewId, row.status)) return taken;
+  try {
+    return await postClaimed(d, x, row as ReviewRow & { jobDir: string });
+  } finally {
+    // Whatever happened, the row doesn't stay taken: posting set where it went, or it goes back.
+    if (d.store.get(reviewId)?.status === "posting") d.store.update(reviewId, { status: row.status === "pending" ? "pending" : "failed" });
+  }
+}
+
+async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: string }): Promise<PrOutcome> {
+  const reviewId = row.id;
   const report = JSON.parse(await readFile(join(row.jobDir, "report.json"), "utf8")) as ReviewReport;
   const pr = await x.host.getPullRequest(row.number);
   if (pr.headSha !== row.headSha) {

@@ -282,6 +282,7 @@
   "web.status.done": "feito",
   "web.status.pending": "no inbox",
   "web.status.running": "rodando",
+  "web.status.posting": "publicando",
   "web.status.failed": "falhou",
   "web.status.stale": "desatualizado",
   "web.status.discarded": "descartado",

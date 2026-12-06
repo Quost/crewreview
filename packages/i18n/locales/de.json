@@ -282,6 +282,7 @@
   "web.status.done": "erledigt",
   "web.status.pending": "im Inbox",
   "web.status.running": "läuft",
+  "web.status.posting": "wird veröffentlicht",
   "web.status.failed": "fehlgeschlagen",
   "web.status.stale": "veraltet",
   "web.status.discarded": "verworfen",

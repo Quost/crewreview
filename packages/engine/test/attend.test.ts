@@ -376,6 +376,22 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(host.replies[0]!.body).toContain("[REDACTED]");
   });
 
+  test("two approvals at once publish once", async () => {
+    const sha = await branchAt("discount-twice", 62);
+    const { d, repo, ref, store } = await setup(writer(fixCart));
+    const host = new FakeHost(ref, mkPr(62, sha, "discount-twice"), [thread("T1", "bia", "Clamp pct.")]);
+    const target: PrTarget = { repo, host, token: "t" };
+    const { attendId } = (await attendPullRequest(d, target, 62, "inbox")) as { attendId: number };
+    const [first, second] = await Promise.all([publishAttend(d, target, attendId), publishAttend(d, target, attendId)]);
+    expect(first).toMatchObject({ kind: "done", replies: 1 });
+    expect(second).toEqual({ kind: "waiting", reason: "busy" });
+    expect(host.replies).toHaveLength(1);
+    expect(store.getAttend(attendId)?.status).toBe("done");
+    // Done is done: it isn't published again.
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "failed" });
+    expect(host.replies).toHaveLength(1);
+  });
+
   test("commit lines are short and readable", async () => {
     const { commitLine, shorten } = await import("../src/attend.ts");
     expect(shorten("a ".repeat(80), 20).length).toBeLessThanOrEqual(20);

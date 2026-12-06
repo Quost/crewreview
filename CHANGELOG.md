@@ -19,6 +19,12 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   summaries, commit messages and the pull requests crew mode opens go through the same secret redaction as prompts,
   so a token an agent quoted from the checkout or a log doesn't end up on the pull request.
 
+### Fixed
+
+- **Approving twice posts once.** Two approvals of the same review or fix at the same moment (a double click, the
+  dashboard and the terminal) could both post it. The first approval now takes the item, shown as "posting", and the
+  other finds it taken; a failed post puts it back in the inbox.
+
 ## 0.30.1 — 2026-12-04
 
 ### Fixed

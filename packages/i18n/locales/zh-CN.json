@@ -273,6 +273,7 @@
   "web.status.done": "已完成",
   "web.status.pending": "在收件箱",
   "web.status.running": "运行中",
+  "web.status.posting": "正在发布",
   "web.status.failed": "失败",
   "web.status.stale": "已过期",
   "web.status.discarded": "已丢弃",

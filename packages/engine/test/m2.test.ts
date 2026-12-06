@@ -191,8 +191,11 @@ describe("pull request reviews end to end (fake host, real git, fake agents)", (
     expect(await readFile(join(ctx, "pr.md"), "utf8")).toContain("Adds a discount helper.");
     expect(await readFile(join(ctx, "checks.md"), "utf8")).toContain("State: green");
 
-    const posted = await postReview(d, target, row.id);
+    // Two approvals at once (a double click, the dashboard and the terminal): one posts, the other finds it taken.
+    const [posted, twice] = await Promise.all([postReview(d, target, row.id), postReview(d, target, row.id)]);
     expect(posted).toMatchObject({ kind: "posted", event: "comment" });
+    expect(twice).toMatchObject({ kind: "failed", error: "this review is already being posted" });
+    expect(host.posted).toHaveLength(1);
     const sent = host.posted[0]!.input;
     expect(sent.comments).toHaveLength(1);
     expect(sent.comments[0]).toMatchObject({ path: "src/cart.ts", line: 2 });

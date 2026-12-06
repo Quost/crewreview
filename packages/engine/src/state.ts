@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { StackLink } from "@crewreview/core";
 
-export type ReviewStatus = "running" | "pending" | "posted" | "discarded" | "failed" | "skipped" | "stale";
+/** `posting`: an approval took it and is posting it right now. */
+export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale";
 
 export interface ReviewRow {
   id: number;
@@ -57,7 +58,7 @@ CREATE TABLE IF NOT EXISTS stack_links (
 );
 `;
 
-export type AttendStatus = "running" | "pending" | "done" | "discarded" | "failed" | "stale";
+export type AttendStatus = "running" | "pending" | "posting" | "done" | "discarded" | "failed" | "stale";
 /** handled: answered or fixed. needs-human: left for you. ignored: author can't steer the agent. gave-up: too many failures. */
 export type ItemStatus = "handled" | "needs-human" | "ignored" | "gave-up" | "trying";
 
@@ -119,14 +120,14 @@ export class Store {
   /** The latest review that counts as done for its head: posted, waiting, discarded or skipped. */
   lastDone(repo: string, number: number): ReviewRow | undefined {
     return (this.db
-      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','pending','discarded','skipped','stale') ORDER BY id DESC LIMIT 1`)
+      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','posting','pending','discarded','skipped','stale') ORDER BY id DESC LIMIT 1`)
       .get(repo, number) ?? undefined) as ReviewRow | undefined;
   }
 
   /** The latest review that reached the host or the inbox with a real result (for delta and merge-only checks). */
   lastReviewed(repo: string, number: number): ReviewRow | undefined {
     return (this.db
-      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','pending','discarded') ORDER BY id DESC LIMIT 1`)
+      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','posting','pending','discarded') ORDER BY id DESC LIMIT 1`)
       .get(repo, number) ?? undefined) as ReviewRow | undefined;
   }
 
@@ -172,11 +173,29 @@ export class Store {
     return this.db.query(`SELECT ${COLS} FROM reviews ORDER BY id DESC LIMIT ?`).all(limit) as ReviewRow[];
   }
 
-  /** Runs left as 'running' by a crash or a kill become failed, so they can be retried. */
+  /**
+   * Runs left as 'running' by a crash or a kill become failed, so they can be retried. A review cut off while posting
+   * may be on the host already: failed too, never posted twice. A fix cut off while publishing goes back to the inbox:
+   * publishing it again skips what already went out.
+   */
   recoverInterrupted(now = Date.now()): number {
-    const a = this.db.query("UPDATE reviews SET status = 'failed', error = 'interrupted', updated_at = ? WHERE status = 'running'").run(now).changes;
+    const a = this.db.query("UPDATE reviews SET status = 'failed', error = 'interrupted', updated_at = ? WHERE status IN ('running', 'posting')").run(now).changes;
     const b = this.db.query("UPDATE attends SET status = 'failed', error = 'interrupted', updated_at = ? WHERE status = 'running'").run(now).changes;
-    return a + b;
+    const c = this.db.query("UPDATE attends SET status = 'pending', error = 'interrupted', updated_at = ? WHERE status = 'posting'").run(now).changes;
+    return a + b + c;
+  }
+
+  /**
+   * Take a review to post it, if it's still `from`: true for exactly one caller, so two approvals can't both post it.
+   * The row is `posting` until the caller says where it went.
+   */
+  claimReview(id: number, from: ReviewStatus, now = Date.now()): boolean {
+    return this.db.query("UPDATE reviews SET status = 'posting', updated_at = ? WHERE id = ? AND status = ?").run(now, id, from).changes === 1;
+  }
+
+  /** Take a fix to publish it, like `claimReview`. */
+  claimAttend(id: number, from: AttendStatus, now = Date.now()): boolean {
+    return this.db.query("UPDATE attends SET status = 'posting', updated_at = ? WHERE id = ? AND status = ?").run(now, id, from).changes === 1;
   }
 
   // ---- stacks ----
@@ -257,7 +276,7 @@ export class Store {
 
   /** An answer for this pull request is being prepared right now (in this or another process). */
   attending(repo: string, number: number, staleAfterMs = 60 * 60_000, now = Date.now()): boolean {
-    const r = this.db.query("SELECT COUNT(*) AS n FROM attends WHERE repo = ? AND number = ? AND status = 'running' AND updated_at > ?").get(repo, number, now - staleAfterMs) as { n: number };
+    const r = this.db.query("SELECT COUNT(*) AS n FROM attends WHERE repo = ? AND number = ? AND status IN ('running', 'posting') AND updated_at > ?").get(repo, number, now - staleAfterMs) as { n: number };
     return r.n > 0;
   }
 

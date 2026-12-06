@@ -51,6 +51,7 @@ import type { HostAdapter } from "@crewreview/hosts";
 import type { PrDeps, PrTarget } from "./pr.ts";
 import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
+import type { AttendRow } from "./state.ts";
 import { addWorktree, ATTEND_DIR, changedPaths, commitAll, pushHead, removeWorktree, stagedModes } from "./worktree.ts";
 
 export type AttendMode = "inbox" | "auto" | "dry-run";
@@ -658,7 +659,21 @@ async function reviewAccount(x: PrTarget, threads: readonly { comments: readonly
 /** Push the commit (if any), post the replies, resolve fixed threads and ask reviewers to look again. */
 export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number): Promise<AttendOutcome> {
   const row = d.store.getAttend(attendId);
-  if (!row?.payload || !row.worktree) return { kind: "failed", attendId, error: "nothing to publish" };
+  // Two approvals at once (the dashboard and the terminal, a double click) must not push and reply twice: the first
+  // one takes the row, the other finds it taken.
+  if (row?.status === "posting") return { kind: "waiting", reason: "busy" };
+  if (!row?.payload || !row.worktree || (row.status !== "pending" && row.status !== "running")) return { kind: "failed", attendId, error: "nothing to publish" };
+  if (!d.store.claimAttend(attendId, row.status)) return { kind: "waiting", reason: "busy" };
+  try {
+    return await publishClaimed(d, x, row as AttendRow & { payload: string; worktree: string });
+  } finally {
+    // Whatever happened, the row doesn't stay taken: publishing set where it went, or it goes back.
+    if (d.store.getAttend(attendId)?.status === "posting") d.store.updateAttend(attendId, { status: row.status === "pending" ? "pending" : "failed" });
+  }
+}
+
+async function publishClaimed(d: AttendDeps, x: PrTarget, row: AttendRow & { payload: string; worktree: string }): Promise<AttendOutcome> {
+  const attendId = row.id;
   const payload = JSON.parse(row.payload) as AttendPayload;
   const { repo, host } = x;
   const s = repo.attend;
