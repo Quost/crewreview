@@ -44,7 +44,7 @@ docker compose exec crewreview crewreview repo add https://github.com/acme
 
 A whole organization or group, or one repository. Links start in **inbox mode**: reviews wait for someone to approve them. Preview first with `crewreview repo preview <address>` to see what the crew would review right now.
 
-The git host token stays with Crewreview: agents get a filtered environment without it. They run read-only to review.
+Crewreview doesn't hand the git host token to agents: they get a filtered environment without it, and they run read-only to review. They do run as the same user in the same container, though, so an agent that goes looking can read that user's environment and files (the daemon's environment, gh's config). Give the container a fine-grained token limited to the repositories it links. As a safety net, Crewreview redacts the tokens it recognizes from everything it posts: reviews, replies, commit messages.
 
 ## Approve from your laptop
 
