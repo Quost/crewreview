@@ -219,7 +219,8 @@ export function updatedElsewhere(execPath = process.execPath, env: Record<string
   } catch {}
   const path = real.replace(/\\/g, "/");
   if (/\/Cellar\/[^/]+\//.test(path) || /\/(?:homebrew|\.linuxbrew)\//i.test(path)) return "homebrew";
-  const scoop = env.SCOOP?.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  let scoop = env.SCOOP?.replace(/\\/g, "/").toLowerCase() ?? "";
+  while (scoop.endsWith("/")) scoop = scoop.slice(0, -1);
   if (/\/scoop\/apps\//i.test(path) || (scoop && path.toLowerCase().startsWith(`${scoop}/apps/`))) return "scoop";
   if (!canWrite(dirname(execPath))) return "read-only";
   return undefined;
