@@ -35,6 +35,7 @@ export interface Thread {
 export interface Review {
   id: string;
   author: string;
+  authorIsBot?: boolean;
   state: "approved" | "changes_requested" | "commented" | "dismissed" | "pending";
   body: string;
   commitId?: string;

@@ -132,7 +132,7 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
     async listReviews(number) {
       const list = await paginate<any>(t, `${base}/pulls/${number}/reviews`, { per_page: 100 }, nextLink, 500);
       const states: Record<string, Review["state"]> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", COMMENTED: "commented", DISMISSED: "dismissed", PENDING: "pending" };
-      return list.map((r) => ({ id: String(r.id), author: r.user?.login ?? "ghost", state: states[r.state] ?? "commented", body: r.body ?? "", commitId: r.commit_id, submittedAt: r.submitted_at }));
+      return list.map((r) => ({ id: String(r.id), author: r.user?.login ?? "ghost", authorIsBot: r.user?.type === "Bot", state: states[r.state] ?? "commented", body: r.body ?? "", commitId: r.commit_id, submittedAt: r.submitted_at }));
     },
 
     async getChecks(pr) {

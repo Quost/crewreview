@@ -6,6 +6,7 @@ import {
   parseMarker,
   parseUnifiedDiff,
   planPost,
+  redactSecrets,
   splitInline,
   unreviewedFiles,
   type Finding,
@@ -201,9 +202,10 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const comments: InlineComment[] = inline.map((f) => {
     const file = files.get(f.path);
     const oldLine = file?.contextOld.get(f.line);
-    return { path: f.path, line: f.line, body: findingBody(f, t, version, head, ICON), ...(file?.oldPath ? { oldPath: file.oldPath } : {}), ...(oldLine ? { oldLine } : {}) };
+    return { path: f.path, line: f.line, body: redactSecrets(findingBody(f, t, version, head, ICON)), ...(file?.oldPath ? { oldPath: file.oldPath } : {}), ...(oldLine ? { oldLine } : {}) };
   });
-  return { headSha: head, event: report.verdict.event, body: body.join("\n"), comments, fallbackHeading: t.t("post.outsideDiff"), outside };
+  // Findings quote code, and code can hold a secret: what goes to the host carries none that we recognize.
+  return { headSha: head, event: report.verdict.event, body: redactSecrets(body.join("\n")), comments, fallbackHeading: t.t("post.outsideDiff"), outside };
 }
 
 /** The heads Crewreview already reviewed on the host, read from its own hidden markers. */
