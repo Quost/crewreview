@@ -3,7 +3,7 @@ import { api, type HistoryRow } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
-const TONE: Record<string, "ok" | "warn" | "bad" | "neutral" | "live"> = { posted: "ok", done: "ok", pending: "warn", running: "live", failed: "bad", stale: "neutral", discarded: "neutral", skipped: "neutral" };
+const TONE: Record<string, "ok" | "warn" | "bad" | "neutral" | "live"> = { posted: "ok", done: "ok", pending: "warn", running: "live", posting: "live", failed: "bad", stale: "neutral", discarded: "neutral", skipped: "neutral" };
 
 export function HistoryPage({ version }: { version: number }) {
   const t = useT();

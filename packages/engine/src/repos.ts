@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
 import { globMatch, parseOwnerUrl, parseRepoUrl, repoRef, type RepoRef } from "@crewreview/hosts";
 import { z } from "zod";
 import { ConfigError, parseDuration } from "./config.ts";
@@ -54,8 +54,11 @@ const AttendSettings = z
     fromCrew: z.boolean().default(false),
     /** How many published polish rounds per pull request before the loop stops. */
     maxPolishRounds: z.number().int().min(0).default(3),
-    /** Bots whose comments count (substring of the login). */
-    trustedBots: z.array(z.string()).default(["copilot"]),
+    /**
+     * Bots whose comments count: the host must say the author is a bot, and its login must be one of these exactly
+     * (any case, `[bot]` optional). `copilot`, the old default, still names GitHub's Copilot reviewer.
+     */
+    trustedBots: z.array(z.string()).default([...COPILOT_REVIEWER_LOGINS]),
     /**
      * Also fix a conflict with the base: merge it (never rebase) and resolve the conflict markers. In a stack, also
      * take in the pull request below whenever it moves, and the base once it's merged.

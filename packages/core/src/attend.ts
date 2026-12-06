@@ -15,6 +15,7 @@ export interface AttendThread {
 export interface AttendReview {
   id: string;
   author: string;
+  authorIsBot?: boolean;
   state: string;
   body: string;
   submittedAt?: string;
@@ -38,14 +39,27 @@ export interface AttendItem {
   createdAt: string;
   /** Raised by Crewreview's own reviewer (the polish loop). */
   fromCrew: boolean;
+  /**
+   * Everyone whose words are in `text`, besides you and Crewreview's own reviewer: each one must be allowed to steer
+   * the agent (a listed bot, or someone who can push), or their words are left out.
+   */
+  voices?: Voice[];
+}
+
+/** Who wrote something, as the host tells it. */
+export interface Voice {
+  author: string;
+  authorIsBot: boolean;
 }
 
 export interface AttendRules {
   me: string;
-  /** Bot logins (substring match) whose comments count, e.g. "copilot". */
+  /** Bots whose comments count, by exact login (see `isTrustedBot`). */
   trustedBots: string[];
   /** Also act on findings Crewreview's reviewer posted on your pull request. */
   fromCrew: boolean;
+  /** Other logins Crewreview posts its reviews as (a repository's review account), besides `me`. */
+  crew?: readonly string[];
 }
 
 export interface PendingInput {
@@ -54,15 +68,44 @@ export interface PendingInput {
   rules: AttendRules;
   /** Keys already handled or given up on. */
   done: ReadonlySet<string>;
+  /**
+   * Who may steer the agent, once the engine asked the host. With it, an item whose author isn't allowed is left out
+   * (unless it's Crewreview's own finding), and the words of anyone else not allowed are left out of `text`.
+   */
+  allowed?: (v: Voice) => boolean;
 }
 
 const isMine = (author: string, me: string) => author.toLowerCase() === me.toLowerCase();
 
-function trusted(c: { author: string; authorIsBot: boolean }, r: AttendRules): boolean {
+/** GitHub's Copilot code review, under the logins its APIs show: REST adds `[bot]`, GraphQL doesn't. */
+export const COPILOT_REVIEWER_LOGINS = ["copilot-pull-request-reviewer[bot]", "Copilot"] as const;
+
+const botLogin = (login: string) => login.trim().toLowerCase().replace(/\[bot\]$/, "");
+
+/**
+ * Is this comment from one of the listed bots? Only if the host says its author is a bot and its login is one of the
+ * list, exactly (any case, with or without `[bot]`): a person named `copilot-fan` is no bot. The entry `copilot`, the
+ * old default, names GitHub's Copilot reviewer under every login it posts as.
+ */
+export function isTrustedBot(v: Voice, trustedBots: readonly string[]): boolean {
+  if (!v.authorIsBot) return false;
+  const login = botLogin(v.author);
+  return trustedBots.some((b) => {
+    const entry = botLogin(b);
+    if (!entry) return false;
+    if (entry === login) return true;
+    return entry === "copilot" && COPILOT_REVIEWER_LOGINS.some((c) => botLogin(c) === login);
+  });
+}
+
+function trusted(c: Voice, r: AttendRules): boolean {
   if (isMine(c.author, r.me)) return false;
-  if (c.authorIsBot) return r.trustedBots.some((b) => c.author.toLowerCase().includes(b.toLowerCase()));
+  if (c.authorIsBot) return isTrustedBot(c, r.trustedBots);
   return true;
 }
+
+/** Logins Crewreview's own comments come from: yours (the token's), and the repository's review account. */
+const ours = (author: string, r: AttendRules) => isMine(author, r.me) || (r.crew ?? []).some((c) => isMine(author, c));
 
 /**
  * What still needs an answer on your pull request. Pure: whether the authors may steer the agent (write access)
@@ -72,25 +115,36 @@ function trusted(c: { author: string; authorIsBot: boolean }, r: AttendRules): b
  */
 export function pendingItems(i: PendingInput): AttendItem[] {
   const out: AttendItem[] = [];
+  const r = i.rules;
   for (const th of i.threads) {
     const last = th.comments.at(-1);
     if (!last) continue;
     const lastMarker = parseMarker(last.body);
-    if (lastMarker?.kind === "reply") continue; // we answered last
-    if (isMine(last.author, i.rules.me) && lastMarker?.kind !== "finding") continue; // you answered last
+    // Markers are only ours on comments we wrote: anyone can paste one into theirs.
+    if (lastMarker?.kind === "reply" && ours(last.author, r)) continue; // we answered last
+    if (isMine(last.author, r.me) && lastMarker?.kind !== "finding") continue; // you answered last
     const first = th.comments[0]!;
-    const crew = parseMarker(first.body)?.kind === "finding";
+    const crew = parseMarker(first.body)?.kind === "finding" && ours(first.author, r);
     if (th.resolvable) {
       if (th.resolved) continue;
       // Who started it decides whether it's an item: someone else, or (opt-in) our own reviewer.
-      if (crew ? !i.rules.fromCrew : !trusted(first, i.rules) && !th.comments.some((c) => trusted(c, i.rules))) continue;
+      if (crew ? !r.fromCrew : !trusted(first, r) && !th.comments.some((c) => trusted(c, r))) continue;
     } else {
       // A conversation comment: one comment, from someone else, that isn't ours.
       if (parseMarker(first.body)) continue;
-      if (!trusted(first, i.rules) || first.body.trim() === "") continue;
+      if (!trusted(first, r) || first.body.trim() === "") continue;
     }
+    // Only people (and listed bots) who may steer the agent: the author of the newest comment decides, except on our
+    // own finding, which is ours to act on whoever answered it.
+    if (i.allowed && !crew && !ours(last.author, r) && !i.allowed(last)) continue;
     const key = `${th.resolvable ? "thread" : "comment"}:${th.id}:${last.id}`;
     if (i.done.has(key)) continue;
+    const voices: Voice[] = [];
+    for (const c of th.comments) {
+      if (ours(c.author, r) || voices.some((v) => isMine(v.author, c.author))) continue;
+      voices.push({ author: c.author, authorIsBot: c.authorIsBot });
+    }
+    const heard = (c: Voice) => ours(c.author, r) || !i.allowed || i.allowed(c);
     out.push({
       key,
       kind: th.resolvable ? "thread" : "comment",
@@ -98,20 +152,26 @@ export function pendingItems(i: PendingInput): AttendItem[] {
       path: th.path,
       line: th.line,
       author: last.author,
-      text: th.comments.map((c) => `${c.author}: ${c.body}`).join("\n\n"),
+      text: th.comments.map((c) => (heard(c) ? `${c.author}: ${c.body}` : `${c.author}: ${LEFT_OUT}`)).join("\n\n"),
       createdAt: last.createdAt,
       fromCrew: crew,
+      voices,
     });
   }
-  for (const r of i.reviews) {
-    if (!r.body.trim() || isMine(r.author, i.rules.me) || parseMarker(r.body)) continue;
-    if (r.state !== "changes_requested" && r.state !== "commented") continue;
-    const key = `review:${r.id}`;
+  for (const rv of i.reviews) {
+    if (!rv.body.trim() || ours(rv.author, r) || parseMarker(rv.body)) continue;
+    if (rv.state !== "changes_requested" && rv.state !== "commented") continue;
+    const voice = { author: rv.author, authorIsBot: rv.authorIsBot ?? false };
+    if (i.allowed && !i.allowed(voice)) continue;
+    const key = `review:${rv.id}`;
     if (i.done.has(key)) continue;
-    out.push({ key, kind: "review", author: r.author, text: r.body, createdAt: r.submittedAt ?? "", fromCrew: false });
+    out.push({ key, kind: "review", author: rv.author, text: rv.body, createdAt: rv.submittedAt ?? "", fromCrew: false, voices: [voice] });
   }
   return out;
 }
+
+/** What stands in the item's text for a comment from someone who may not steer the agent. */
+export const LEFT_OUT = "(comment left out: its author can't push to this repository)";
 
 /** The state of your pull request that can ask for work too: a conflict with its base, a red CI. */
 export interface Situation {

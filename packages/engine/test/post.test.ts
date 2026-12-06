@@ -90,6 +90,18 @@ async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, ma
   }
 }
 
+test("nothing posted carries a secret we recognize, and the markers still parse", async () => {
+  const leak = `ghp_${"a1B2".repeat(9)}`;
+  const inline: Finding = { ...f("F1", "major", 2), body: `The test logs in with ${leak}.`, evidence: `const token = "${leak}";` };
+  const outside: Finding = { ...f("F2", "minor", 99), title: `The fixture holds ${leak}` };
+  const r = await render([inline, outside]);
+  for (const text of [r.body, ...r.comments.map((c) => c.body)]) expect(text).not.toContain(leak);
+  expect(r.comments[0]!.body).toContain("[REDACTED]");
+  expect(r.body).toContain("[REDACTED]");
+  expect(parseMarker(r.comments[0]!.body)?.kind).toBe("finding");
+  expect(parseMarker(r.body)?.kind).toBe("review");
+});
+
 test("an inline comment keeps the statement on top and folds why it was flagged below", async () => {
   const finding: Finding = {
     ...f("F1", "major", 2),

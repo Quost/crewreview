@@ -110,7 +110,7 @@ export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
 
     async listReviews(number) {
       const a = (await t.request("GET", `${project}/merge_requests/${number}/approvals`)).data;
-      return (a?.approved_by ?? []).map((x: any, i: number) => ({ id: `approval-${i}`, author: x.user?.username ?? "", state: "approved" as const, body: "" }));
+      return (a?.approved_by ?? []).map((x: any, i: number) => ({ id: `approval-${i}`, author: x.user?.username ?? "", authorIsBot: Boolean(x.user?.bot) || BOT.test(x.user?.username ?? ""), state: "approved" as const, body: "" }));
     },
 
     async getChecks(pr) {

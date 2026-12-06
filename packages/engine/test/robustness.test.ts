@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { acquireLock, LockedError, treeOracle } from "../src/index.ts";
+import { acquireLock, LockedError, Store, treeOracle } from "../src/index.ts";
 
 let dir: string;
 
@@ -52,5 +52,25 @@ describe("acquireLock", () => {
     const again = await acquireLock(state);
     expect(readFileSync(file, "utf8")).toBe(String(process.pid));
     await again();
+  });
+});
+
+describe("claiming a row to post it", () => {
+  test("one caller takes it; a crash while posting fails a review and puts a fix back in the inbox", () => {
+    const store = new Store(":memory:");
+    const pr = { repo: "acme-shop", number: 1, title: "t", url: "u", headSha: "abc" };
+    const review = store.start(pr);
+    store.update(review, { status: "pending" });
+    expect(store.claimReview(review, "pending")).toBe(true);
+    expect(store.claimReview(review, "pending")).toBe(false);
+    const fix = store.startAttend(pr);
+    store.updateAttend(fix, { status: "pending" });
+    expect(store.claimAttend(fix, "pending")).toBe(true);
+    expect(store.attending("acme-shop", 1)).toBe(true);
+    expect(store.claimAttend(fix, "pending")).toBe(false);
+    expect(store.recoverInterrupted()).toBe(2);
+    expect(store.get(review)).toMatchObject({ status: "failed", error: "interrupted" });
+    expect(store.getAttend(fix)).toMatchObject({ status: "pending", error: "interrupted" });
+    store.close();
   });
 });

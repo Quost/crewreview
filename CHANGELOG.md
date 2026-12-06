@@ -4,6 +4,34 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Security
+
+- **A trusted bot is a bot, by its exact login.** `attend.trustedBots` matched any login that contained an entry, so
+  a person named `copilot-fan` skipped the check that only people who can push steer the attendant. Now a comment
+  counts as a listed bot's only when the host says its author is a bot and its login is one of the list exactly (any
+  case, `[bot]` optional). The default names GitHub's Copilot reviewer (`copilot-pull-request-reviewer[bot]`,
+  `Copilot`); an existing `copilot` entry keeps meaning that reviewer and nobody else.
+- **Only Crewreview's own comments count as Crewreview's.** A thread counted as the crew's finding (and skipped the
+  permission check) when its first comment carried the hidden marker, whoever wrote it. Now the marker counts only on
+  a comment from your account or the repository's review account. Everyone whose words reach the attendant is asked
+  about now, not only the last commenter: in a thread that stays, the words of someone who can't push are left out.
+- **What Crewreview posts is redacted.** Review summaries, inline comments, the attendant's replies and round
+  summaries, commit messages and the pull requests crew mode opens go through the same secret redaction as prompts,
+  so a token an agent quoted from the checkout or a log doesn't end up on the pull request.
+
+### Fixed
+
+- **Approving twice posts once.** Two approvals of the same review or fix at the same moment (a double click, the
+  dashboard and the terminal) could both post it. The first approval now takes the item, shown as "posting", and the
+  other finds it taken; a failed post from the inbox goes back to the inbox.
+- **A timeout stops everything the agent started.** Stopping a harness or a check ended only the process Crewreview
+  started, so what it had started in turn (a test runner, a dev server) kept running and could hold its output open,
+  leaving the daemon waiting. Now the whole tree is stopped (its process group on macOS and Linux, `taskkill /T` on
+  Windows), the output is waited for at most 2 seconds after the command ends, and at most 32 MiB of it is kept.
+- **`crewreview update` leaves package managers' copies alone.** A copy installed with Homebrew or Scoop, or one in a
+  folder it can't write (the Docker image), no longer tries to replace itself, from the command or the daemon: it
+  says to run `brew upgrade crewreview`, `scoop update crewreview`, or to update it the way it was installed.
+
 ## 0.30.1 — 2026-12-04
 
 ### Fixed

@@ -16,6 +16,7 @@ import {
   parseAttendOutput,
   removablePaths,
   pendingItems,
+  isTrustedBot,
   pickFailingJobs,
   redactSecrets,
   heldPaths,
@@ -32,8 +33,10 @@ import {
   syncPlan,
   type AttendDecision,
   type AttendItem,
+  type AttendRules,
   type LeftItem,
   type SyncPlan,
+  type Voice,
 } from "@crewreview/core";
 import { allowableCommand, lastLines, runProcess, scrubEnv, type Harness } from "@crewreview/harness";
 import { gitAuthEnv, type Permission } from "@crewreview/hosts";
@@ -48,6 +51,7 @@ import type { HostAdapter } from "@crewreview/hosts";
 import type { PrDeps, PrTarget } from "./pr.ts";
 import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
+import type { AttendRow } from "./state.ts";
 import { addWorktree, ATTEND_DIR, changedPaths, commitAll, pushHead, removeWorktree, stagedModes } from "./worktree.ts";
 
 export type AttendMode = "inbox" | "auto" | "dry-run";
@@ -266,7 +270,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
   const [threads, reviews] = await Promise.all([host.listThreads(number), host.listReviews(number)]);
   // The polish loop stops after a few rounds: a reviewer can always find one more nit.
   const polish = s.fromCrew && d.store.polishRounds(repo.id, number) < s.maxPolishRounds;
-  const rules = { me, trustedBots: s.trustedBots, fromCrew: polish };
+  const rules: AttendRules = { me, trustedBots: s.trustedBots, fromCrew: polish, crew: await reviewAccount(x, threads, me) };
   const done = d.store.attendDone(repo.id, number);
   let candidates = pendingItems({ threads, reviews, rules, done });
   // The pull request's own state, when the repository asks for it: a conflict with its base, a red CI.
@@ -319,23 +323,28 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     }
   }
 
-  // Only people who can push to the repository may steer the agent; listed bots and our own reviewer aside.
-  const perms = new Map<string, Permission>();
+  // Only people who can push to the repository may steer the agent, and the bots you listed (a bot by the host's
+  // word, with exactly that login). Everyone whose words would reach the agent is asked about, not just the last one:
+  // an item from someone else is dropped, and in one that stays (our own finding included) their words are left out.
+  const steer = new Map<string, boolean>();
+  for (const v of candidates.flatMap((it) => it.voices ?? [])) {
+    const who = v.author.toLowerCase();
+    if (steer.has(who)) continue;
+    if (isTrustedBot(v, s.trustedBots)) steer.set(who, true);
+    else steer.set(who, isWriter(await host.permission(v.author)));
+  }
+  const allowed = (v: Voice) => steer.get(v.author.toLowerCase()) ?? false;
+  const screened = new Map(pendingItems({ threads, reviews, rules, done, allowed }).map((it) => [it.key, it]));
   let items: AttendItem[] = [];
   const ignored: string[] = [];
   for (const it of candidates) {
-    if (it.kind === "conflict" || it.kind === "ci") {
+    // A conflict, a red CI or a sync: nobody's words.
+    if (!it.voices) {
       items.push(it);
       continue;
     }
-    const bot = s.trustedBots.some((b) => it.author.toLowerCase().includes(b.toLowerCase()));
-    if (it.fromCrew || bot) {
-      items.push(it);
-      continue;
-    }
-    if (!perms.has(it.author)) perms.set(it.author, await host.permission(it.author));
-    const p = perms.get(it.author);
-    if (p === "write" || p === "admin") items.push(it);
+    const kept = screened.get(it.key);
+    if (kept) items.push(kept);
     else {
       ignored.push(it.key);
       console.warn(`attend: ignoring item ${it.key} on PR #${number}: author "${it.author}" has no write access`);
@@ -519,7 +528,8 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       const lines = [...new Set(fixed.map((f) => commitLine(items.find((i) => i.key === f.key), f.reply)))];
       const title = merging ? `Merge ${pr.baseRef} into ${pr.headRef}` : shorten(parsed.summary || "Address review feedback", 100);
       const message = [title, "", ...(lines.length ? [...lines, ""] : []), `Assisted-by: Crewreview ${d.version}${seat ? ` (${harnessId})` : ""}`].join("\n");
-      commitSha = await commitAll(worktree, message, { signing: d.signing, identity: d.identity });
+      // The message goes to the host with the push: no secret the agent quoted goes with it.
+      commitSha = await commitAll(worktree, redactSecrets(message), { signing: d.signing, identity: d.identity });
     }
 
     const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(noChange ? { noChange } : {}) };
@@ -628,10 +638,42 @@ function roundBody(t: Translator, lines: readonly RoundLine[], owner: string, co
   return out.join("\n");
 }
 
+const isWriter = (p: Permission) => p === "write" || p === "admin";
+
+/**
+ * The login the repository's review account posts as, when one posts our findings and a thread starts with what looks
+ * like one of them that isn't yours: a finding marker counts only on a comment Crewreview wrote.
+ */
+async function reviewAccount(x: PrTarget, threads: readonly { comments: readonly { author: string; body: string }[] }[], me: string): Promise<string[]> {
+  const poster = x.poster;
+  if (!poster || "error" in poster) return [];
+  const other = threads.some((th) => {
+    const first = th.comments[0];
+    return first && first.author.toLowerCase() !== me.toLowerCase() && parseMarker(first.body)?.kind === "finding";
+  });
+  if (!other) return [];
+  const login = await poster.whoami().catch(() => undefined);
+  return login ? [login] : [];
+}
+
 /** Push the commit (if any), post the replies, resolve fixed threads and ask reviewers to look again. */
 export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number): Promise<AttendOutcome> {
   const row = d.store.getAttend(attendId);
-  if (!row?.payload || !row.worktree) return { kind: "failed", attendId, error: "nothing to publish" };
+  // Two approvals at once (the dashboard and the terminal, a double click) must not push and reply twice: the first
+  // one takes the row, the other finds it taken.
+  if (row?.status === "posting") return { kind: "waiting", reason: "busy" };
+  if (!row?.payload || !row.worktree || (row.status !== "pending" && row.status !== "running")) return { kind: "failed", attendId, error: "nothing to publish" };
+  if (!d.store.claimAttend(attendId, row.status)) return { kind: "waiting", reason: "busy" };
+  try {
+    return await publishClaimed(d, x, row as AttendRow & { payload: string; worktree: string });
+  } finally {
+    // Whatever happened, the row doesn't stay taken: publishing set where it went, or it goes back.
+    if (d.store.getAttend(attendId)?.status === "posting") d.store.updateAttend(attendId, { status: row.status === "pending" ? "pending" : "failed" });
+  }
+}
+
+async function publishClaimed(d: AttendDeps, x: PrTarget, row: AttendRow & { payload: string; worktree: string }): Promise<AttendOutcome> {
+  const attendId = row.id;
   const payload = JSON.parse(row.payload) as AttendPayload;
   const { repo, host } = x;
   const s = repo.attend;
@@ -665,7 +707,8 @@ export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number
       if (thread.resolved) alreadyResolved.add(thread.id);
       for (const comment of thread.comments) {
         const marker = parseMarker(comment.body);
-        if (marker?.kind === "reply" && marker.ref) posted.add(marker.ref);
+        // Only our own replies: anyone can paste a marker into a comment to keep a reply from going out.
+        if (marker?.kind === "reply" && marker.ref && comment.author.toLowerCase() === me) posted.add(marker.ref);
         // The summary this account left on an earlier round: updated in place, not posted again.
         if (marker?.kind === "round" && !thread.resolvable && comment.author.toLowerCase() === me) roundComment = comment.id;
       }
@@ -681,7 +724,8 @@ export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number
 if (!posted.has(dec.key)) {
         const fixedIn = dec.action === "fixed" && row.commitSha ? ` · ${t.t("attend.fixedIn", { sha: row.commitSha.slice(0, 7) })}` : "";
         const crewreview = crewreviewLink("comment");
-        const body = `${dec.reply.trim()}\n\n<sub>🤖 ${t.t("attend.footer", { crewreview })}${fixedIn}</sub>\n${makeMarker({ kind: "reply", ref: dec.key, version: d.version })}`;
+        // Redacted like what goes into prompts: an agent can quote a secret it read in the checkout.
+        const body = `${redactSecrets(dec.reply.trim())}\n\n<sub>🤖 ${t.t("attend.footer", { crewreview })}${fixedIn}</sub>\n${makeMarker({ kind: "reply", ref: dec.key, version: d.version })}`;
         if (item.threadId) await host.reply(pr, item.threadId, body);
         else if (host.comment) await host.comment(pr, body);
         else continue;
@@ -702,7 +746,7 @@ if (!posted.has(dec.key)) {
       const lines = roundSummary(payload.items, payload.decisions);
       if (lines) {
         // A courtesy, like resolving: a failure is reported, not fatal.
-        const body = roundBody(t, lines, login, row.commitSha ?? undefined, d.version, row.number);
+        const body = redactSecrets(roundBody(t, lines, login, row.commitSha ?? undefined, d.version, row.number));
         const sent = roundComment && host.editComment ? host.editComment(pr, roundComment, body) : host.comment?.(pr, body);
         await Promise.resolve(sent).then(
           () => {

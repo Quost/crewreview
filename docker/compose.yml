@@ -11,7 +11,9 @@ services:
     # port to the network.
     network_mode: host
     environment:
-      # The git host token, for the orchestrator only: agents never receive it.
+      # The git host token, for the orchestrator: agents get a filtered environment without it. They run as the same
+      # user in this container, though, so an agent that goes looking can read it (the daemon's environment, gh's
+      # config): use a fine-grained token limited to the linked repositories. What Crewreview posts is redacted.
       GH_TOKEN: ${GH_TOKEN:-}
       GITLAB_TOKEN: ${GITLAB_TOKEN:-}
       # The agents' logins. Leave them empty to sign in inside the container instead (kept in the volume).

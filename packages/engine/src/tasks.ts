@@ -10,6 +10,7 @@ import {
   parseHandoff,
   parsePlan,
   planMarkdown,
+  redactSecrets,
   type Handoff,
   type TaskAction,
   type TaskState,
@@ -420,7 +421,7 @@ async function build(d: TaskDeps, x: PrTarget, rec0: TaskRecord, stepId: string,
     const detail = steps.map((s) => s.detail).filter(Boolean).join("\n\n");
     const message = [subject, ...(detail ? ["", detail] : []), "", `Task: ${rec.text.split("\n")[0]!.slice(0, 200)}`, "", `Assisted-by: Crewreview ${d.version} (${c.seat})`].join("\n");
     const actor = await actorFor(d, x, rec);
-    const commit = await commitAll(dir, message, { signing: actor.signing, identity: actor.identity });
+    const commit = await commitAll(dir, redactSecrets(message), { signing: actor.signing, identity: actor.identity });
     await saveProgress(mirror, dir, rec.id);
     for (const s of done) d.onTask?.({ type: "step-done", task: rec.id, step: s, commit });
     if (fix) next = { ...next, reviewRounds: next.reviewRounds + 1 };
@@ -482,7 +483,7 @@ async function open(d: TaskDeps, x: PrTarget, rec0: TaskRecord): Promise<TaskRec
   const pushed = await pushHead(dir, rec.branch, gitAuthEnv(x.repo.ref, actor.token));
   if (!pushed.ok) return { ...rec, stage: "failed", error: `push: ${pushed.error}` };
   const title = rec.plan?.title ?? shorten(rec.text.split("\n")[0]!, 72);
-  const pr = await actor.host.openPullRequest({ head: rec.branch, base: rec.base, title, body: pullRequestBody(rec, d.version) });
+  const pr = await actor.host.openPullRequest({ head: rec.branch, base: rec.base, title: redactSecrets(title), body: redactSecrets(pullRequestBody(rec, d.version)) });
   d.onTask?.({ type: "opened", task: rec.id, url: pr.url });
   await logTask(d, rec.id, { type: "opened", url: pr.url, number: pr.number });
   await removeWorktree(mirror, dir).catch(() => {});
