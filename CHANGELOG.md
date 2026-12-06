@@ -23,7 +23,11 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 - **Approving twice posts once.** Two approvals of the same review or fix at the same moment (a double click, the
   dashboard and the terminal) could both post it. The first approval now takes the item, shown as "posting", and the
-  other finds it taken; a failed post puts it back in the inbox.
+  other finds it taken; a failed post from the inbox goes back to the inbox.
+- **A timeout stops everything the agent started.** Stopping a harness or a check ended only the process Crewreview
+  started, so what it had started in turn (a test runner, a dev server) kept running and could hold its output open,
+  leaving the daemon waiting. Now the whole tree is stopped (its process group on macOS and Linux, `taskkill /T` on
+  Windows), the output is waited for at most 2 seconds after the command ends, and at most 32 MiB of it is kept.
 
 ## 0.30.1 — 2026-12-04
 
