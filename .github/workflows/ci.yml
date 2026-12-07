@@ -1,7 +1,10 @@
 name: CI
 
 # Every pull request and every push to main: typecheck, tests, translations and changelog on the three systems,
-# then a compiled binary that has to start.
+# then a compiled binary that has to start. The desktop and Docker jobs run on every push to main, and on a pull
+# request only when it touches what they build: macOS runners are scarce, and a queued macOS job is what made
+# "Check (macos-latest)" time out before (no runner ever picked it up). The three Check jobs always run: they are
+# required checks.
 on:
   push:
     branches: [main]
@@ -15,6 +18,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Which of the optional jobs a pull request needs. Anything unclear (a push, an API error) means all of them.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      desktop: ${{ steps.filter.outputs.desktop }}
+      docker: ${{ steps.filter.outputs.docker }}
+    steps:
+      - id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          desktop=true docker=true
+          if [ "$EVENT" = pull_request ] && files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')"; then
+            echo "$files"
+            desktop=false docker=false
+            echo "$files" | grep -Eq '^(apps/desktop/|assets/|packaging/|bun\.lock$|package\.json$|\.bun-version$|\.github/workflows/ci\.yml$)' && desktop=true
+            echo "$files" | grep -Eq '^(docker/|\.github/workflows/ci\.yml$)' && docker=true
+          fi
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "docker=$docker" >> "$GITHUB_OUTPUT"
+
   check:
     name: Check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -29,12 +60,18 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+        timeout-minutes: 5
       - run: bun run typecheck
-      - run: bun test --timeout 60000
+        timeout-minutes: 5
+      # The suite takes about a minute on the slowest system. A hang fails here in 10 minutes, and the per-test
+      # timeout names the test that was running.
+      - run: bun run test
+        timeout-minutes: 10
       - run: bun run check:l10n
       - run: bun run check:changelog
       - run: bun run check:versions
       - name: Build and start the binary
+        timeout-minutes: 5
         shell: bash
         run: |
           bun run build
@@ -42,8 +79,10 @@ jobs:
 
   desktop:
     name: Desktop app (macos-latest)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -72,8 +111,10 @@ jobs:
   # The release builds these packages for each system; this catches a packaging break before a tag does.
   linux-packages:
     name: Desktop packages (ubuntu-22.04)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -97,6 +138,8 @@ jobs:
 
   docker:
     name: Team machine image (ubuntu-latest)
+    needs: changes
+    if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
