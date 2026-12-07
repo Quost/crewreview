@@ -16,7 +16,7 @@ interface Field {
   key: string;
   kind: Kind;
   label: string;
-  hint?: string;
+  help?: string;
 }
 
 export function SettingsCard({ version }: { version: number }) {
@@ -46,39 +46,38 @@ export function SettingsCard({ version }: { version: number }) {
     );
   }
 
-  const duration = t.t("web.settings.durationHint");
   const sections: { title: string; fields: Field[] }[] = [
     {
       title: t.t("web.settings.schedule"),
       fields: [
-        { key: "schedule.interval", kind: "duration", label: t.t("web.settings.interval"), hint: duration },
-        { key: "schedule.offHoursInterval", kind: "duration", label: t.t("web.settings.offHours"), hint: duration },
-        { key: "schedule.peakHours", kind: "hours", label: t.t("web.limits.peak"), hint: t.t("web.settings.peakHint") },
-        { key: "schedule.maxReviewsPerCycle", kind: "count", label: t.t("web.settings.reviewsPerCycle") },
-        { key: "attend.maxPerCycle", kind: "count", label: t.t("web.settings.answersPerCycle") },
-        { key: "schedule.keepAwake", kind: "flag", label: t.t("web.settings.keepAwake") },
+        { key: "schedule.interval", kind: "duration", label: t.t("web.settings.interval"), help: t.t("web.settings.help.interval") },
+        { key: "schedule.offHoursInterval", kind: "duration", label: t.t("web.settings.offHours"), help: t.t("web.settings.help.offHours") },
+        { key: "schedule.peakHours", kind: "hours", label: t.t("web.limits.peak"), help: t.t("web.settings.help.peak") },
+        { key: "schedule.maxReviewsPerCycle", kind: "count", label: t.t("web.settings.reviewsPerCycle"), help: t.t("web.settings.help.reviewsPerCycle") },
+        { key: "attend.maxPerCycle", kind: "count", label: t.t("web.settings.answersPerCycle"), help: t.t("web.settings.help.answersPerCycle") },
+        { key: "schedule.keepAwake", kind: "flag", label: t.t("web.settings.keepAwake"), help: t.t("web.settings.help.keepAwake") },
       ],
     },
     {
       title: t.t("web.settings.limits"),
       fields: [
-        { key: "limits.maxConcurrentAgents", kind: "count?", label: t.t("web.limits.agents"), hint: t.t("web.settings.emptyAuto") },
-        { key: "limits.dailyRuns", kind: "count?", label: t.t("web.settings.dailyRuns"), hint: t.t("web.settings.emptyNone") },
-        { key: "limits.agentTimeout", kind: "duration", label: t.t("web.limits.agentTimeout"), hint: duration },
-        { key: "limits.stallTimeout", kind: "duration", label: t.t("web.limits.stall"), hint: duration },
-        { key: "limits.fullTimeout", kind: "duration", label: t.t("web.limits.full"), hint: duration },
-        { key: "limits.maxDiffLines", kind: "count", label: t.t("web.limits.maxDiff") },
+        { key: "limits.maxConcurrentAgents", kind: "count?", label: t.t("web.limits.agents"), help: t.t("web.settings.help.agents") },
+        { key: "limits.dailyRuns", kind: "count?", label: t.t("web.settings.dailyRuns"), help: t.t("web.settings.help.dailyRuns") },
+        { key: "limits.agentTimeout", kind: "duration", label: t.t("web.limits.agentTimeout"), help: t.t("web.settings.help.agentTimeout") },
+        { key: "limits.stallTimeout", kind: "duration", label: t.t("web.limits.stall"), help: t.t("web.settings.help.stall") },
+        { key: "limits.fullTimeout", kind: "duration", label: t.t("web.limits.full"), help: t.t("web.settings.help.full") },
+        { key: "limits.maxDiffLines", kind: "count", label: t.t("web.limits.maxDiff"), help: t.t("web.settings.help.maxDiff") },
       ],
     },
     {
       title: t.t("web.settings.reviews"),
       fields: [
-        { key: "harness.default", kind: "harness", label: t.t("web.settings.reviewer") },
-        { key: "harness.verifier", kind: "harness?", label: t.t("web.settings.verifier") },
-        { key: "review.settle", kind: "duration", label: t.t("web.settings.settle"), hint: duration },
-        { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), hint: duration },
-        { key: "review.ciMaxWait", kind: "duration", label: t.t("web.limits.ciWait"), hint: duration },
-        { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve") },
+        { key: "harness.default", kind: "harness", label: t.t("web.settings.reviewer"), help: t.t("web.settings.help.reviewer") },
+        { key: "harness.verifier", kind: "harness?", label: t.t("web.settings.verifier"), help: t.t("web.settings.help.verifier") },
+        { key: "review.settle", kind: "duration", label: t.t("web.settings.settle"), help: t.t("web.settings.help.settle") },
+        { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), help: t.t("web.settings.help.quiet") },
+        { key: "review.ciMaxWait", kind: "duration", label: t.t("web.limits.ciWait"), help: t.t("web.settings.help.ciWait") },
+        { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
       ],
     },
   ];
@@ -109,12 +108,14 @@ export function SettingsCard({ version }: { version: number }) {
   };
   const set = (key: string, v: string | number | boolean | null) => setDraft((d) => ({ ...d, [key]: v }));
 
+  // Durations also point at the note on how to write them.
+  const hintId = (f: Field) => [f.help ? `help-${f.key}` : "", f.kind === "duration" ? "help-duration" : ""].filter(Boolean).join(" ") || undefined;
   const input = (f: Field): ReactNode => {
     const v = draft[f.key];
-    if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} />;
+    if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
     if (f.kind === "harness" || f.kind === "harness?")
       return (
-        <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label}>
+        <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
           {f.kind === "harness?" && <option value="">{t.t("web.settings.sameAsReviewer")}</option>}
           {s.harnesses.map((h) => (
             <option key={h} value={h}>
@@ -131,6 +132,7 @@ export function SettingsCard({ version }: { version: number }) {
         placeholder={f.kind === "count?" ? (f.key === "limits.dailyRuns" ? t.t("web.settings.none") : t.t("web.limits.auto")) : undefined}
         onChange={(e) => set(f.key, f.kind.startsWith("count") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
         aria-label={f.label}
+        aria-describedby={hintId(f)}
         spellCheck={false}
       />
     );
@@ -141,17 +143,22 @@ export function SettingsCard({ version }: { version: number }) {
       <SectionHead title={t.t("web.settings.title")} />
       <Card>
         <form className="settings-form" onSubmit={save}>
+          <p className="muted small" id="help-duration">{t.t("web.settings.durationHint")}</p>
           {sections.map((sec) => (
             <fieldset key={sec.title}>
               <legend>{sec.title}</legend>
               {sec.fields.map((f) => (
-                <label key={f.key} className="field">
-                  <span>
-                    {f.label}
-                    {f.hint && <small className="muted"> {f.hint}</small>}
-                  </span>
-                  {input(f)}
-                </label>
+                <div key={f.key} className="field-wrap">
+                  <label className="field">
+                    <span>{f.label}</span>
+                    {input(f)}
+                  </label>
+                  {f.help && (
+                    <p id={hintId(f)} className="muted small field-help">
+                      {f.help}
+                    </p>
+                  )}
+                </div>
               ))}
             </fieldset>
           ))}
