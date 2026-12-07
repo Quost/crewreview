@@ -141,10 +141,10 @@ function mkPr(n: number, sha: string, branch: string, p: Partial<PullRequest> = 
   return { number: n, title: "Discount", body: "", author: "quost", authorIsBot: false, draft: false, state: "open", headSha: sha, headRef: branch, baseRef: "main", labels: [], updatedAt: "", url: `https://example.test/pull/${n}`, fromFork: false, ...p };
 }
 
-async function setup(harness: Harness, attend: Partial<LinkedRepo["attend"]> = {}) {
+async function setup(harness: Harness, attend: Partial<LinkedRepo["attend"]> = {}, kind: "github" | "gitlab" = "github") {
   const home = await mkdtemp(join(root, "home-"));
   const dirs = appDirs({ CREWREVIEW_HOME: home });
-  const ref: RepoRef = { ...repoRef("github", "example.test", "acme/shop"), cloneUrl: remote };
+  const ref: RepoRef = { ...repoRef(kind, "example.test", "acme/shop"), cloneUrl: remote };
   const repo: LinkedRepo = { ...newRepoEntry(ref, { attend: { mode: "inbox", ...attend } }), ref };
   const conformance = ConformanceStore.in(dirs.state);
   await conformance.put({ harness: "claude", version: "test", at: "", structured: "pass", readOnly: "pass", writeScope: "pass", durationMs: 1 });
@@ -980,19 +980,35 @@ describe("a title the attendant proposes", () => {
     async ciLog() {
       return 'The subject "LiveView exception telemetry" found in the pull request title must not start with an uppercase letter.';
     }
+    titleError?: string;
+    titleCalls = 0;
+    commentFailures = 0;
     async updateTitle(_pr: PullRequest, title: string) {
+      this.titleCalls++;
+      if (this.titleError) throw new Error(this.titleError);
       this.order.push("title");
       this.titles.push(title);
       this.pr = { ...this.pr, title };
     }
     override async comment(_pr: PullRequest, body: string) {
+      if (this.commentFailures > 0) {
+        this.commentFailures--;
+        throw new Error("comment failed");
+      }
       this.order.push("comment");
       this.comments.push(body);
     }
   }
 
-  const proposing = (title: string | undefined, action = "fixed", reply = "Lowercased the subject of the title.") =>
-    writer(async (_req, items) => JSON.stringify({ items: items.map((it) => ({ key: it.key, action, reply })), ...(title !== undefined ? { title } : {}), summary: "Lowercase the title subject" }));
+  /** The CI item is fixed and the title is for it, unless `forKey` names another item. */
+  const proposing = (title: string | undefined, action = "fixed", reply = "Lowercased the subject of the title.", forKey = (items: { key: string }[]) => items.find((i) => i.key.startsWith("ci:"))!.key) =>
+    writer(async (_req, items) =>
+      JSON.stringify({
+        items: items.map((it) => ({ key: it.key, action, reply })),
+        ...(title !== undefined ? { title: { for: forKey(items), value: title } } : {}),
+        summary: "Lowercase the title subject",
+      }),
+    );
 
   test("auto: a red title check is fixed by setting the title, with no commit and no push", async () => {
     const sha = await branchAt("title-auto", 80);
@@ -1010,7 +1026,7 @@ describe("a title the attendant proposes", () => {
     const row = store.getAttend((o as { attendId: number }).attendId)!;
     const payload = JSON.parse(row.payload!);
     expect(row.commitSha).toBeNull();
-    expect(payload.title).toEqual({ from: TITLE, to: LOWER });
+    expect(payload.title).toEqual({ from: TITLE, to: LOWER, for: `ci:${sha}` });
     expect(payload.titled).toBe(true);
     expect(payload.noChange).toBeUndefined();
     expect(payload.decisions[0]).toMatchObject({ key: `ci:${sha}`, action: "fixed" });
@@ -1071,5 +1087,187 @@ describe("a title the attendant proposes", () => {
     expect(h.prompts[0]).not.toContain('"title"');
     expect(plain.titles).toEqual([]);
     expect(plain.comments[0]).toContain("can't change it from here");
+  });
+
+  /** The answer: the CI item and every thread fixed or not as `fixed` says, the title for `forKey`; writes src/cart.ts when `code`. */
+  const scripted = (opts: { title: string; forKey: (items: { key: string }[]) => string; fixed: (key: string) => boolean; code?: boolean }) =>
+    writer(async (req, items) => {
+      if (opts.code) await writeFile(join(req.cwd, "src", "cart.ts"), "export const discount = (t: number, pct: number) => t - t * Math.min(Math.max(pct, 0), 1);\n");
+      return JSON.stringify({
+        items: items.map((it) => ({ key: it.key, action: opts.fixed(it.key) ? "fixed" : "replied", reply: `Reply for ${it.key}.` })),
+        title: { for: opts.forKey(items), value: opts.title },
+        summary: "Lowercase the title subject",
+      });
+    });
+  const ciKey = (items: { key: string }[]) => items.find((i) => i.key.startsWith("ci:"))!.key;
+  const threadKey = (items: { key: string }[]) => items.find((i) => i.key.startsWith("thread:"))!.key;
+
+  test("an accepted title fixes only its item: the others still need a change to count", async () => {
+    const sha = await branchAt("title-others", 86);
+    const h = scripted({ title: LOWER, forKey: ciKey, fixed: () => true });
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(86, sha, "title-others", { title: TITLE }), [thread("T1", "bia", "Clamp pct.")]);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 86, "auto");
+    expect(o).toMatchObject({ kind: "done", title: LOWER });
+    expect(host.titles).toEqual([LOWER]);
+    const payload = JSON.parse(store.getAttend((o as { attendId: number }).attendId)!.payload!);
+    // The thread said "fixed" with nothing changed: it's no fix, and it goes back to be tried again with no reply.
+    expect(payload.decisions.map((x: { key: string; action: string }) => [x.key.split(":")[0], x.action])).toEqual([["ci", "fixed"]]);
+    expect(payload.retry).toEqual(["thread:T1:T1-c1"]);
+    expect(host.replies).toHaveLength(0);
+    expect(host.resolved).toEqual([]);
+  });
+
+  test("a title for a thread from someone who can push fixes that thread, and the CI item is the one demoted", async () => {
+    const sha = await branchAt("title-thread", 87);
+    const h = scripted({ title: LOWER, forKey: threadKey, fixed: () => true });
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(87, sha, "title-thread", { title: TITLE }), [thread("T1", "bia", "Please lowercase the title subject.")]);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 87, "auto");
+    expect(o).toMatchObject({ kind: "done", title: LOWER, resolved: 1 });
+    const payload = JSON.parse(store.getAttend((o as { attendId: number }).attendId)!.payload!);
+    expect(payload.title).toEqual({ from: TITLE, to: LOWER, for: "thread:T1:T1-c1" });
+    expect(payload.retry).toEqual([`ci:${sha}`]);
+    expect(host.replies).toHaveLength(1);
+    expect(host.resolved).toEqual(["T1"]);
+  });
+
+  test("a title tied to an item that may not ask for one is refused, and the other items are untouched", async () => {
+    const sha = await branchAt("title-untrusted", 88);
+    // Our own reviewer's finding is about code. The CI item, fixed by a real change, stays fixed.
+    const finding = thread("T9", "quost", `🟠 discount accepts pct above 1\n${makeMarker({ kind: "finding", ref: "F1@x", version: "test" })}`);
+    const h = scripted({ title: LOWER, forKey: threadKey, fixed: () => true, code: true });
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", ci: true, fromCrew: true });
+    const host = new TitleHost(ref, mkPr(88, sha, "title-untrusted", { title: TITLE }), [finding]);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 88, "auto");
+    expect(host.titles).toEqual([]);
+    expect(host.titleCalls).toBe(0);
+    const payload = JSON.parse(store.getAttend((o as { attendId: number }).attendId)!.payload!);
+    const by = (p: string) => payload.decisions.find((x: { key: string }) => x.key.startsWith(p));
+    expect(by("ci:")).toMatchObject({ action: "fixed", reply: `Reply for ${by("ci:").key}.` });
+    expect(by("thread:")).toMatchObject({ action: "needs-human" });
+    expect(by("thread:").reply).toContain("may ask for a title change");
+    expect(payload.title).toBeUndefined();
+  });
+
+  test("a title for an item the agent didn't fix is ignored", async () => {
+    const sha = await branchAt("title-notfixed", 89);
+    const h = scripted({ title: LOWER, forKey: ciKey, fixed: (k) => !k.startsWith("ci:"), code: true });
+    const { d, repo, ref } = await setup(h, { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(89, sha, "title-notfixed", { title: TITLE }), [thread("T1", "bia", "Clamp pct.")]);
+    await attendPullRequest(d, { repo, host, token: "t" }, 89, "auto");
+    expect(host.titles).toEqual([]);
+    expect(host.titleCalls).toBe(0);
+  });
+
+  test("a refused title in a round that changed code: only its item goes to a person, with the reason on the host", async () => {
+    const sha = await branchAt("title-refused-code", 90);
+    const h = scripted({ title: "feat(usage): exception telemetry", forKey: ciKey, fixed: () => true, code: true });
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(90, sha, "title-refused-code", { title: TITLE }), [thread("T1", "bia", "Clamp pct.")]);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 90, "auto");
+    expect(o).toMatchObject({ kind: "done", needsHuman: 1, resolved: 1 });
+    expect((o as { commit?: string }).commit).toBeTruthy();
+    expect(host.titles).toEqual([]);
+    const refusal = host.comments.filter((c) => c.includes("I didn't change the title") && parseMarker(c)?.kind === "reply");
+    expect(refusal).toHaveLength(1);
+    expect(refusal[0]).toContain("WEMOB-1605");
+    expect(host.replies).toHaveLength(1);
+    expect(host.resolved).toEqual(["T1"]);
+    expect(store.blockedItems(repo.id, 90)).toMatchObject([{ key: `ci:${sha}`, status: "needs-human" }]);
+  });
+
+  test("a proposal that holds a secret is refused", async () => {
+    const sha = await branchAt("title-secret", 91);
+    const h = proposing(`${LOWER} ghp_abcdefghijklmnopqrstuvwxyz0123456789`);
+    const { d, repo, ref } = await setup(h, { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(91, sha, "title-secret", { title: TITLE }), []);
+    await attendPullRequest(d, { repo, host, token: "t" }, 91, "auto");
+    expect(host.titles).toEqual([]);
+    expect(host.comments[0]).toContain("looks like a secret");
+    expect(host.comments[0]).not.toContain("ghp_");
+  });
+
+  test("a refusal reason is in the repository's language, with the full-width colon in zh-CN", async () => {
+    const sha = await branchAt("title-zh", 92);
+    const { d, repo, ref } = await setup(proposing(`${LOWER} @octocat`), { mode: "auto", ci: true, commentLanguage: "zh-CN" });
+    const host = new TitleHost(ref, mkPr(92, sha, "title-zh", { title: TITLE }), []);
+    await attendPullRequest(d, { repo, host, token: "t" }, 92, "auto");
+    expect(host.titles).toEqual([]);
+    expect(host.comments[0]).toContain("我没有修改标题：");
+  });
+
+  test("GitLab: a draft stays a draft when the proposal drops the marker", async () => {
+    const sha = await branchAt("title-draft", 93);
+    const { d, repo, ref } = await setup(proposing(LOWER), { mode: "auto", ci: true }, "gitlab");
+    const host = new TitleHost(ref, mkPr(93, sha, "title-draft", { title: `Draft: ${TITLE}` }), []);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 93, "auto");
+    expect(host.titles).toEqual([`Draft: ${LOWER}`]);
+    expect(o).toMatchObject({ kind: "done", title: `Draft: ${LOWER}` });
+  });
+
+  test("a title changed on the host since the answer was prepared makes the answer stale", async () => {
+    const sha = await branchAt("title-stale", 94);
+    const { d, repo, ref, store } = await setup(proposing(LOWER), { mode: "inbox", ci: true });
+    const host = new TitleHost(ref, mkPr(94, sha, "title-stale", { title: TITLE }), []);
+    const target = { repo, host, token: "t" };
+    const pending = await attendPullRequest(d, target, 94, "inbox");
+    host.pr = { ...host.pr, title: "chore: someone retitled it (WEMOB-1605)" };
+    expect(await publishAttend(d, target, (pending as { attendId: number }).attendId)).toMatchObject({ kind: "stale" });
+    expect(host.titles).toEqual([]);
+    expect(store.getAttend((pending as { attendId: number }).attendId)?.status).toBe("stale");
+  });
+
+  test("a retry after the title was set doesn't set it again", async () => {
+    const sha = await branchAt("title-retry", 95);
+    const { d, repo, ref, store } = await setup(proposing(LOWER), { mode: "inbox", ci: true });
+    const host = new TitleHost(ref, mkPr(95, sha, "title-retry", { title: TITLE }), []);
+    const target = { repo, host, token: "t" };
+    const pending = await attendPullRequest(d, target, 95, "inbox");
+    const attendId = (pending as { attendId: number }).attendId;
+    host.commentFailures = 1;
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "failed" });
+    expect(JSON.parse(store.getAttend(attendId)!.payload!).titled).toBe(true);
+    // Someone edits it again meanwhile: the saved "titled" is what keeps this retry from stale-ing or setting it twice.
+    host.pr = { ...host.pr, title: "chore: edited by hand (WEMOB-1605)" };
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "done", title: LOWER });
+    expect(host.titleCalls).toBe(1);
+    expect(host.titles).toEqual([LOWER]);
+  });
+
+  test("a host that refuses the title doesn't block the replies: its item goes to a person, and a retry doesn't ask again", async () => {
+    const sha = await branchAt("title-403", 96);
+    const h = scripted({ title: LOWER, forKey: ciKey, fixed: () => true, code: true });
+    const { d, repo, ref, store } = await setup(h, { mode: "inbox", ci: true });
+    const host = new TitleHost(ref, mkPr(96, sha, "title-403", { title: TITLE }), [thread("T1", "bia", "Clamp pct.")]);
+    host.titleError = "403 Forbidden";
+    const target = { repo, host, token: "t" };
+    const pending = await attendPullRequest(d, target, 96, "inbox");
+    const attendId = (pending as { attendId: number }).attendId;
+    host.commentFailures = 1;
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "failed", error: "comment failed" });
+    expect(host.titleCalls).toBe(1);
+    const done = await publishAttend(d, target, attendId);
+    // The thread's reply and resolve went out on the first try (before the failing comment); the retry posts the rest.
+    expect(done).toMatchObject({ kind: "done", needsHuman: 1, replies: 1, resolved: 0 });
+    expect((done as { title?: string }).title).toBeUndefined();
+    expect(host.titleCalls).toBe(1);
+    expect(host.replies).toHaveLength(1);
+    expect(host.resolved).toEqual(["T1"]);
+    const why = host.comments.filter((c) => c.includes("the host refused the change") && parseMarker(c)?.kind === "reply");
+    expect(why).toHaveLength(1);
+    expect(why[0]).toContain("403 Forbidden");
+    expect(store.blockedItems(repo.id, 96)).toMatchObject([{ key: `ci:${sha}`, status: "needs-human" }]);
+    // No re-review is asked for because of a title that wasn't set: the commit and the replies are what count here.
+    expect(JSON.parse(store.getAttend(attendId)!.payload!).titleFailed).toBe(true);
+  });
+
+  test("a title alone doesn't ask for a re-review when no reply goes out", async () => {
+    const sha = await branchAt("title-rereview", 97);
+    const { d, repo, ref } = await setup(proposing(LOWER, "fixed", ""), { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(97, sha, "title-rereview", { title: TITLE }), []);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 97, "auto");
+    expect(o).toMatchObject({ kind: "done", replies: 0, title: LOWER, reReview: false });
+    expect(host.reReviews).toHaveLength(0);
   });
 });

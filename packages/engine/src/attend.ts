@@ -6,10 +6,12 @@ import {
   extractJson,
   ciLogExcerpt,
   leftForOwner,
+  mayAskForTitle,
   regenerationPlan,
   roundSummary,
   silentHumanKeys,
   type RegenerateRule,
+  type TitleVerdict,
   type RoundLine,
   linkSpent,
   makeMarker,
@@ -85,10 +87,12 @@ export interface AttendPayload {
   retry?: string[];
   /** Why the `retry` items count as a failed try, in the repository's language. */
   retryReason?: string;
-  /** The new pull request title, accepted by `acceptTitle`: set on the host when the answer is published. */
-  title?: { from: string; to: string };
+  /** The new pull request title, accepted by `acceptTitle` for one item: set on the host when the answer is published. */
+  title?: { from: string; to: string; for: string };
   /** The title is already set on the host: a retry doesn't set it again. */
   titled?: boolean;
+  /** The host refused to set the title: its item went to a person, and a retry doesn't try again. */
+  titleFailed?: boolean;
   /** Why the agent's proposed title was refused, in the repository's language. */
   titleRefused?: string;
   /** The summary spoke of work, but nothing changed and nothing was fixed or answered. */
@@ -460,7 +464,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
         const second = await runAgent(seat, routed, d, worktree, access, attendPrompt({ ...base, failedCheck: `$ ${failed.command}\n${failed.output}` }), extra);
         const next = second.ok ? parseAttendOutput(extractJson(second.text), items) : undefined;
         // The title proposed on the first try stands unless the second one proposes another.
-        if (next) parsed = { ...next, ...(next.title ?? parsed.title ? { title: next.title ?? parsed.title } : {}) };
+        if (next) parsed = { ...next, ...((next.title ?? parsed.title) ? { title: (next.title ?? parsed.title)! } : {}) };
         if (second.ok && full) removed = [...new Set([...removed, ...(await removeRequested(worktree, parsed.remove))])];
         changed = await changedPaths(worktree);
         validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout);
@@ -492,15 +496,28 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
         decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "fixed" as const } : x));
       }
     }
-    // The title is the agent's proposal: code decides. Only with a fix claimed (an item asked for it) and a host that
-    // can set it; what the rules refuse is said in the user's language, and the item goes to a person.
+    // The title is the agent's proposal for one item: code decides. Only with that item fixed, asking for it as it may
+    // (a red CI, or someone who can steer the agent), and a host that can set it. What the rules refuse is said in the
+    // user's language, and only that item goes to a person.
     let title: AttendPayload["title"];
     let titleRefused: string | undefined;
-    if (s.fix && parsed.title !== undefined && decisions.some((x) => x.action === "fixed")) {
+    const proposal = s.fix ? parsed.title : undefined;
+    const titleItem = proposal && decisions.find((x) => x.key === proposal.for && x.action === "fixed") ? items.find((i) => i.key === proposal.for) : undefined;
+    if (proposal && titleItem) {
       const { t } = languageFor(repo, d);
-      const verdict = host.updateTitle ? acceptTitle(pr.title, redactSecrets(parsed.title)) : undefined;
-      if (verdict?.ok) title = { from: pr.title, to: verdict.title };
-      else titleRefused = verdict ? t.t(`attend.titleRefused.${verdict.reason}`, { missing: (verdict.missing ?? []).join(", ") }) : t.t("attend.titleRefused.unsupported");
+      const verdict: TitleVerdict = !host.updateTitle
+        ? { ok: false, reason: "unsupported" }
+        : !mayAskForTitle(titleItem, allowed)
+          ? { ok: false, reason: "item" }
+          : redactSecrets(proposal.value) !== proposal.value
+            ? { ok: false, reason: "secret" }
+            : acceptTitle(pr.title, proposal.value, { keepDraft: repo.ref.kind === "gitlab" });
+      if (verdict.ok) title = { from: pr.title, to: verdict.title, for: proposal.for };
+      else {
+        titleRefused = t.t(`attend.titleRefused.${verdict.reason}`, { missing: (verdict.missing ?? []).join(", ") });
+        // Only this item: the reason replaces its reply (which says what the title is now), even if code changed too.
+        decisions = decisions.map((x) => (x.key === proposal.for ? { ...x, action: "needs-human" as const, reply: titleRefused! } : x));
+      }
     }
     // During a merge, what the agent changed: not what came from the base.
     const touched = merging ? await agentTouched(worktree) : undefined;
@@ -508,10 +525,10 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     const claimsFix = decisions.some((x) => x.action === "fixed");
     if (merging) {
       // The merge itself is the fix for the conflict, whatever else changed.
-    } else if (claimsFix && changed.length === 0 && !title) {
-      // "Fixed" with nothing changed isn't fixed, unless the fix is the title.
-      // Its reply says what changed, which isn't true: it goes out with no reply, or with why the title was refused.
-      decisions = decisions.map((x) => (x.action === "fixed" ? { ...x, action: "needs-human" as const, reply: titleRefused ?? "" } : x));
+    } else if (claimsFix && changed.length === 0) {
+      // "Fixed" with nothing changed isn't fixed, unless the fix is the title: only the item the title was accepted for.
+      // The reply of the others says what changed, which isn't true: they go out with no reply.
+      decisions = decisions.map((x) => (x.action === "fixed" && x.key !== title?.for ? { ...x, action: "needs-human" as const, reply: "" } : x));
     } else if (!claimsFix && changed.length > 0) {
       await discardChanges(worktree);
       changed = [];
@@ -707,7 +724,7 @@ async function publishClaimed(d: AttendDeps, x: PrTarget, row: AttendRow & { pay
     return { kind: "stale", attendId };
   }
   // The title was proposed for the one the pull request had then: someone changed it since, so the answer is redone.
-  if (payload.title && !payload.titled && pr.title !== payload.title.from && pr.title !== payload.title.to) {
+  if (payload.title && !payload.titled && !payload.titleFailed && pr.title !== payload.title.from && pr.title !== payload.title.to) {
     d.store.updateAttend(attendId, { status: "stale" });
     await finish();
     return { kind: "stale", attendId };
@@ -722,12 +739,20 @@ async function publishClaimed(d: AttendDeps, x: PrTarget, row: AttendRow & { pay
       }
     }
     // The title first, so the replies and the new CI run already see it. A run that only changes the title has no push.
-    if (payload.title && !payload.titled) {
+    if (payload.title && !payload.titled && !payload.titleFailed) {
       if (pr.title !== payload.title.to) {
         if (!host.updateTitle) throw new Error("this host can't change the title of a pull request");
-        await host.updateTitle(pr, redactSecrets(payload.title.to));
-      }
-      payload.titled = true;
+        try {
+          await host.updateTitle(pr, redactSecrets(payload.title.to));
+          payload.titled = true;
+        } catch (e) {
+          // A host that says no (no permission, a locked pull request) is no reason to hold the replies back: only the
+          // item the title was for goes to a person, with why, and a retry doesn't ask the host again.
+          const why = languageFor(repo, d).t.t("attend.titleRefused.failed", { error: (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 200) });
+          payload.titleFailed = true;
+          payload.decisions = payload.decisions.map((x) => (x.key === payload.title!.for ? { ...x, action: "needs-human" as const, reply: why } : x));
+        }
+      } else payload.titled = true;
       d.store.updateAttend(attendId, { payload: JSON.stringify(payload) });
     }
     const { t } = languageFor(repo, d);
@@ -800,7 +825,7 @@ if (!posted.has(dec.key)) {
     if (payload.retry?.length) d.store.failItems(repo.id, row.number, payload.retry, s.maxAttempts, Date.now(), payload.retryReason);
 
     let reReview = false;
-    if (s.reReview && (row.commitSha || payload.title || replies > 0)) {
+    if (s.reReview && (row.commitSha || replies > 0)) {
       const reviewers = (await host.listReviews(row.number)).filter((r) => r.state === "changes_requested").map((r) => r.author);
       const askers = payload.items.filter((i) => !i.fromCrew && i.author).map((i) => i.author);
       reReview = await host.requestReReview(pr, [...reviewers, ...askers]).catch(() => false);
@@ -812,7 +837,7 @@ if (!posted.has(dec.key)) {
     const synced = payload.sync && row.commitSha ? { synced: payload.sync } : {};
     // Which items are yours now, so you don't have to work out which threads were skipped.
     const left = leftForOwner(payload.items, payload.decisions);
-    return { kind: "done", attendId, commit: row.commitSha ?? undefined, replies, resolved, unresolved: unresolved.length, resolveError: unresolved[0], reReview, needsHuman: human.length, ...synced, ...(left.length ? { left } : {}), ...(payload.title ? { title: payload.title.to } : {}) };
+    return { kind: "done", attendId, commit: row.commitSha ?? undefined, replies, resolved, unresolved: unresolved.length, resolveError: unresolved[0], reReview, needsHuman: human.length, ...synced, ...(left.length ? { left } : {}), ...(payload.title && payload.titled ? { title: payload.title.to } : {}) };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     d.store.updateAttend(attendId, { error: error.slice(0, 2000), status: row.status === "pending" ? "pending" : "failed" });

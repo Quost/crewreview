@@ -962,8 +962,16 @@
   "attend.titleRefused.empty": "No cambié el título: el propuesto estaba vacío.",
   "attend.titleRefused.multiline": "No cambié el título: el propuesto tiene más de una línea.",
   "attend.titleRefused.control": "No cambié el título: el propuesto tiene caracteres de control.",
-  "attend.titleRefused.length": "No cambié el título: debe tener entre 1 y 256 caracteres.",
+  "attend.titleRefused.length": "No cambié el título: debe tener entre 1 y 255 caracteres.",
   "attend.titleRefused.same": "No cambié el título: el propuesto es igual al actual.",
   "attend.titleRefused.refs": "No cambié el título: el propuesto quita {missing}, que el título actual tiene.",
+  "attend.titleRefused.edit": "No cambié el título: el propuesto cambia demasiado el actual (unas pocas palabras como máximo, además de mayúsculas y puntuación).",
+  "attend.titleRefused.breaking": "No cambié el título: el propuesto añade una marca de cambio incompatible que el actual no tiene.",
+  "attend.titleRefused.skip": "No cambié el título: el propuesto añade una marca que omite el CI y que el actual no tiene.",
+  "attend.titleRefused.link": "No cambié el título: el propuesto añade un enlace que el actual no tiene.",
+  "attend.titleRefused.mention": "No cambié el título: el propuesto añade una @mención que el actual no tiene.",
+  "attend.titleRefused.secret": "No cambié el título: el propuesto contiene algo que parece un secreto.",
+  "attend.titleRefused.item": "No cambié el título: el elemento que lo pidió no puede pedir un cambio de título.",
+  "attend.titleRefused.failed": "No cambié el título: el host rechazó el cambio ({error}). Edítalo allí.",
   "attend.titleRefused.unsupported": "No cambié el título: este host no permite cambiarlo desde aquí."
 }

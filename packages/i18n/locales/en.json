@@ -962,8 +962,16 @@
   "attend.titleRefused.empty": "I didn't change the title: the proposed one was empty.",
   "attend.titleRefused.multiline": "I didn't change the title: the proposed one has more than one line.",
   "attend.titleRefused.control": "I didn't change the title: the proposed one has control characters.",
-  "attend.titleRefused.length": "I didn't change the title: it must have between 1 and 256 characters.",
+  "attend.titleRefused.length": "I didn't change the title: it must have between 1 and 255 characters.",
   "attend.titleRefused.same": "I didn't change the title: the proposed one is the same as the current one.",
   "attend.titleRefused.refs": "I didn't change the title: the proposed one drops {missing}, which the current title has.",
+  "attend.titleRefused.edit": "I didn't change the title: the proposed one changes too much of the current one (a few words at most, plus casing and punctuation).",
+  "attend.titleRefused.breaking": "I didn't change the title: the proposed one adds a breaking-change marker the current one doesn't have.",
+  "attend.titleRefused.skip": "I didn't change the title: the proposed one adds a marker that skips CI, which the current one doesn't have.",
+  "attend.titleRefused.link": "I didn't change the title: the proposed one adds a link the current one doesn't have.",
+  "attend.titleRefused.mention": "I didn't change the title: the proposed one adds an @mention the current one doesn't have.",
+  "attend.titleRefused.secret": "I didn't change the title: the proposed one has something that looks like a secret.",
+  "attend.titleRefused.item": "I didn't change the title: the item that asked for it isn't one that may ask for a title change.",
+  "attend.titleRefused.failed": "I didn't change the title: the host refused the change ({error}). Please edit it there.",
   "attend.titleRefused.unsupported": "I didn't change the title: this host can't change it from here."
 }
