@@ -75,6 +75,12 @@ export interface PostResult {
   movedToBody: number;
 }
 
+/** Who a commit is made as. */
+export interface CommitIdentity {
+  name: string;
+  email: string;
+}
+
 export type Permission = "admin" | "write" | "read" | "none";
 
 /** Everything Crewreview needs from a git host. Git itself (fetch, diff, trees) is handled separately. */
@@ -104,6 +110,8 @@ export interface HostAdapter {
   ciLog?(job: string): Promise<string | undefined>;
   /** The branch pull requests go to by default. */
   defaultBranch?(): Promise<string>;
+  /** The name and email commits carry for the account this adapter is signed in as, when the host can say. */
+  commitIdentity?(): Promise<CommitIdentity | undefined>;
   /**
    * Let the host merge the pull request by itself once its required checks pass, with this method, or stop it
    * (`off`). When the host has nothing left to wait for, it merges right away at the head it was given (`merged`)
