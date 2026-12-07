@@ -956,5 +956,14 @@
   "web.repos.autoMerge.squash": "Squash",
   "web.repos.autoMerge.merge": "Merge-Commit",
   "web.repos.autoMerge.rebase": "Rebase",
-  "cli.opt.autoMerge": "lässt den Host deine runden Pull Requests selbst mergen, mit dieser Methode (default: die Einstellung für alle)"
+  "cli.opt.autoMerge": "lässt den Host deine runden Pull Requests selbst mergen, mit dieser Methode (default: die Einstellung für alle)",
+  "attend.titleChanged": "Titel geändert zu „{title}“.",
+  "attend.titleWillChange": "Ändert den Titel des Pull Requests zu „{title}“.",
+  "attend.titleRefused.empty": "Ich habe den Titel nicht geändert: Der vorgeschlagene war leer.",
+  "attend.titleRefused.multiline": "Ich habe den Titel nicht geändert: Der vorgeschlagene hat mehr als eine Zeile.",
+  "attend.titleRefused.control": "Ich habe den Titel nicht geändert: Der vorgeschlagene enthält Steuerzeichen.",
+  "attend.titleRefused.length": "Ich habe den Titel nicht geändert: Er muss zwischen 1 und 256 Zeichen lang sein.",
+  "attend.titleRefused.same": "Ich habe den Titel nicht geändert: Der vorgeschlagene ist derselbe wie der aktuelle.",
+  "attend.titleRefused.refs": "Ich habe den Titel nicht geändert: Der vorgeschlagene lässt {missing} weg, das der aktuelle Titel enthält.",
+  "attend.titleRefused.unsupported": "Ich habe den Titel nicht geändert: Dieser Host erlaubt das von hier aus nicht."
 }

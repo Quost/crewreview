@@ -965,3 +965,111 @@ describe("stacks (fake host, real git, no agent needed)", () => {
     expect((await sh(["rev-list", "--parents", "-n", "1", row.commitSha!], row.worktree!)).split(" ").length).toBe(3);
   });
 });
+
+describe("a title the attendant proposes", () => {
+  const TITLE = "feat(usage): LiveView exception telemetry with scope and dedupe (WEMOB-1605)";
+  const LOWER = "feat(usage): liveView exception telemetry with scope and dedupe (WEMOB-1605)";
+
+  /** A host whose only red check is the pull request's title, and that records the order of what it was asked. */
+  class TitleHost extends FakeHost {
+    titles: string[] = [];
+    order: string[] = [];
+    override async getChecks(): Promise<Checks> {
+      return { state: "red", failing: [{ name: "Validate and label PR title", allowedToFail: false, job: "9" }] };
+    }
+    async ciLog() {
+      return 'The subject "LiveView exception telemetry" found in the pull request title must not start with an uppercase letter.';
+    }
+    async updateTitle(_pr: PullRequest, title: string) {
+      this.order.push("title");
+      this.titles.push(title);
+      this.pr = { ...this.pr, title };
+    }
+    override async comment(_pr: PullRequest, body: string) {
+      this.order.push("comment");
+      this.comments.push(body);
+    }
+  }
+
+  const proposing = (title: string | undefined, action = "fixed", reply = "Lowercased the subject of the title.") =>
+    writer(async (_req, items) => JSON.stringify({ items: items.map((it) => ({ key: it.key, action, reply })), ...(title !== undefined ? { title } : {}), summary: "Lowercase the title subject" }));
+
+  test("auto: a red title check is fixed by setting the title, with no commit and no push", async () => {
+    const sha = await branchAt("title-auto", 80);
+    const h = proposing(` ${LOWER} `);
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(80, sha, "title-auto", { title: TITLE }), []);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 80, "auto");
+    expect(o).toMatchObject({ kind: "done", replies: 1, needsHuman: 0, title: LOWER });
+    expect((o as { commit?: string }).commit).toBeUndefined();
+    expect(host.titles).toEqual([LOWER]);
+    // The title goes first, then the reply; the branch on the host is untouched.
+    expect(host.order).toEqual(["title", "comment"]);
+    expect(await sh(["rev-parse", "refs/heads/title-auto"], remote)).toBe(sha);
+    expect(host.reReviews).toHaveLength(1);
+    const row = store.getAttend((o as { attendId: number }).attendId)!;
+    const payload = JSON.parse(row.payload!);
+    expect(row.commitSha).toBeNull();
+    expect(payload.title).toEqual({ from: TITLE, to: LOWER });
+    expect(payload.titled).toBe(true);
+    expect(payload.noChange).toBeUndefined();
+    expect(payload.decisions[0]).toMatchObject({ key: `ci:${sha}`, action: "fixed" });
+    expect(h.prompts[0]).toContain('"title"');
+    // Handled: the same head isn't tried again.
+    expect(await attendPullRequest(d, { repo, host, token: "t" }, 80, "auto")).toMatchObject({ kind: "nothing" });
+  });
+
+  test("inbox: nothing is set until you approve, and the approval sets it before replying", async () => {
+    const sha = await branchAt("title-inbox", 81);
+    const { d, repo, ref } = await setup(proposing(LOWER), { mode: "inbox", ci: true });
+    const host = new TitleHost(ref, mkPr(81, sha, "title-inbox", { title: TITLE }), []);
+    const target = { repo, host, token: "t" };
+    const pending = await attendPullRequest(d, target, 81, "inbox");
+    expect(pending).toMatchObject({ kind: "pending", fixed: 1, title: LOWER });
+    expect(host.titles).toEqual([]);
+    const done = await publishAttend(d, target, (pending as { attendId: number }).attendId);
+    expect(done).toMatchObject({ kind: "done", title: LOWER });
+    expect(host.order).toEqual(["title", "comment"]);
+    expect(await sh(["rev-parse", "refs/heads/title-inbox"], remote)).toBe(sha);
+  });
+
+  test("a title that drops the ticket key is refused: the item goes to a person, with the reason", async () => {
+    const sha = await branchAt("title-refused", 82);
+    const { d, repo, ref, store } = await setup(proposing("feat(usage): exception telemetry"), { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(82, sha, "title-refused", { title: TITLE }), []);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 82, "auto");
+    expect(o).toMatchObject({ kind: "done", needsHuman: 1 });
+    expect(host.titles).toEqual([]);
+    expect(host.comments[0]).toContain("WEMOB-1605");
+    expect(host.comments[0]).toContain("I didn't change the title");
+    expect(store.blockedItems(repo.id, 82)).toMatchObject([{ key: `ci:${sha}`, status: "needs-human" }]);
+  });
+
+  test("the refusal is written in the repository's language", async () => {
+    const sha = await branchAt("title-pt", 83);
+    const { d, repo, ref } = await setup(proposing(TITLE), { mode: "auto", ci: true, commentLanguage: "pt-BR" });
+    const host = new TitleHost(ref, mkPr(83, sha, "title-pt", { title: TITLE }), []);
+    await attendPullRequest(d, { repo, host, token: "t" }, 83, "auto");
+    expect(host.titles).toEqual([]);
+    expect(host.comments[0]).toContain("Não alterei o título");
+  });
+
+  test("a title with no fix claimed is ignored, and a host that can't set titles is never offered one", async () => {
+    const sha = await branchAt("title-ignored", 84);
+    const { d, repo, ref } = await setup(proposing(LOWER, "replied", "The title is fine."), { mode: "auto", ci: true });
+    const host = new TitleHost(ref, mkPr(84, sha, "title-ignored", { title: TITLE }), []);
+    await attendPullRequest(d, { repo, host, token: "t" }, 84, "auto");
+    expect(host.titles).toEqual([]);
+
+    const sha2 = await branchAt("title-nohost", 85);
+    const h = proposing(LOWER);
+    const s2 = await setup(h, { mode: "auto", ci: true });
+    class Plain extends TitleHost {}
+    const plain = new Plain(s2.ref, mkPr(85, sha2, "title-nohost", { title: TITLE }), []);
+    (plain as { updateTitle?: unknown }).updateTitle = undefined;
+    await attendPullRequest(s2.d, { repo: s2.repo, host: plain, token: "t" }, 85, "auto");
+    expect(h.prompts[0]).not.toContain('"title"');
+    expect(plain.titles).toEqual([]);
+    expect(plain.comments[0]).toContain("can't change it from here");
+  });
+});

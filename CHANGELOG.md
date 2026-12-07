@@ -4,6 +4,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **The attendant fixes a pull request's title.** When a red CI job checks the title (a semantic or conventional
+  title, casing, a required ticket key) or a comment asks for another one, the attendant proposes the new title and
+  Crewreview sets it on GitHub or GitLab, without a commit, instead of leaving it for you. The title must be one
+  line of 1 to 256 characters, different from the current one, and keep every ticket key (like `WEMOB-1605`) and
+  `#123` reference it has now; otherwise the item is left for you with the reason. The activity and the inbox say
+  which title it sets.
+
 ## 0.31.0 — 2026-12-07
 
 ### Added

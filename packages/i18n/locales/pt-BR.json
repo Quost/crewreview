@@ -956,5 +956,14 @@
   "web.repos.autoMerge.squash": "Squash",
   "web.repos.autoMerge.merge": "Merge commit",
   "web.repos.autoMerge.rebase": "Rebase",
-  "cli.opt.autoMerge": "deixa o host mesclar sozinho seus pull requests redondos, com este método (default: o ajuste de todos)"
+  "cli.opt.autoMerge": "deixa o host mesclar sozinho seus pull requests redondos, com este método (default: o ajuste de todos)",
+  "attend.titleChanged": "Título alterado para “{title}”.",
+  "attend.titleWillChange": "Altera o título do pull request para “{title}”.",
+  "attend.titleRefused.empty": "Não alterei o título: o proposto estava vazio.",
+  "attend.titleRefused.multiline": "Não alterei o título: o proposto tem mais de uma linha.",
+  "attend.titleRefused.control": "Não alterei o título: o proposto tem caracteres de controle.",
+  "attend.titleRefused.length": "Não alterei o título: ele precisa ter entre 1 e 256 caracteres.",
+  "attend.titleRefused.same": "Não alterei o título: o proposto é igual ao atual.",
+  "attend.titleRefused.refs": "Não alterei o título: o proposto tira {missing}, que o título atual tem.",
+  "attend.titleRefused.unsupported": "Não alterei o título: este host não permite alterá-lo daqui."
 }

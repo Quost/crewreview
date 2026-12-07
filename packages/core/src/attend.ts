@@ -344,8 +344,20 @@ const AttendDecision = z.object({
 });
 export type AttendDecision = z.infer<typeof AttendDecision>;
 
+/** What the attendant's answer holds: one decision per item, a summary, files to delete and maybe a new title. */
+export interface AttendOutput {
+  decisions: AttendDecision[];
+  summary: string;
+  remove: string[];
+  /** The new pull request title the agent proposes, as written: `acceptTitle` decides whether it goes out. */
+  title?: string;
+}
+
+/** A proposed title longer than this isn't a title: it's cut before anyone looks at it. */
+const MAX_PROPOSED_TITLE = 1000;
+
 /** The attendant's answer: one decision per item. Unknown keys are ignored; missing ones mean "needs a human". */
-export function parseAttendOutput(value: unknown, items: readonly AttendItem[]): { decisions: AttendDecision[]; summary: string; remove: string[] } | undefined {
+export function parseAttendOutput(value: unknown, items: readonly AttendItem[]): AttendOutput | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const raw = (value as Record<string, unknown>).items;
   if (!Array.isArray(raw)) return undefined;
@@ -358,7 +370,44 @@ export function parseAttendOutput(value: unknown, items: readonly AttendItem[]):
   const summary = typeof (value as Record<string, unknown>).summary === "string" ? String((value as Record<string, unknown>).summary).slice(0, 300) : "";
   const rawRemove = (value as Record<string, unknown>).remove;
   const remove = Array.isArray(rawRemove) ? [...new Set(rawRemove.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 300))].slice(0, MAX_REMOVALS) : [];
-  return { decisions, summary, remove };
+  const rawTitle = (value as Record<string, unknown>).title;
+  const title = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.slice(0, MAX_PROPOSED_TITLE) : undefined;
+  return { decisions, summary, remove, ...(title !== undefined ? { title } : {}) };
+}
+
+/** The shortest and longest title a pull request may get from the attendant (GitHub's own limit is 256). */
+export const TITLE_LENGTH = { min: 1, max: 256 } as const;
+
+export type TitleRefusal = "empty" | "multiline" | "control" | "length" | "same" | "refs";
+
+export type TitleVerdict = { ok: true; title: string } | { ok: false; reason: TitleRefusal; missing?: string[] };
+
+const TICKET_KEY = /\b[A-Z][A-Z0-9]+-\d+\b/g;
+const ISSUE_REF = /#\d+/g;
+const CONTROL = /[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+
+/** The ticket keys (WEMOB-1605) and pull request or issue references (#123) a title mentions. */
+export function titleReferences(title: string): string[] {
+  return [...new Set([...(title.match(TICKET_KEY) ?? []), ...(title.match(ISSUE_REF) ?? [])])];
+}
+
+/**
+ * Whether the attendant may change the pull request's title to `proposed`. The agent proposes, code decides: one
+ * line of plain text, 1 to 256 characters, different from the current one, and still naming every ticket key and
+ * `#123` reference the current title has (a title check asks for a different style, never for losing the link to
+ * the work). The accepted title is trimmed.
+ */
+export function acceptTitle(current: string, proposed: string): TitleVerdict {
+  const title = proposed.trim();
+  if (!title) return { ok: false, reason: "empty" };
+  if (/[\r\n]/.test(title)) return { ok: false, reason: "multiline" };
+  if (CONTROL.test(title)) return { ok: false, reason: "control" };
+  if ([...title].length < TITLE_LENGTH.min || [...title].length > TITLE_LENGTH.max) return { ok: false, reason: "length" };
+  if (title === current.trim()) return { ok: false, reason: "same" };
+  const kept = new Set(titleReferences(title));
+  const missing = titleReferences(current).filter((r) => !kept.has(r));
+  if (missing.length) return { ok: false, reason: "refs", missing };
+  return { ok: true, title };
 }
 
 /** How many files one answer may ask to delete. */
@@ -500,8 +549,8 @@ export function silentHumanKeys(decisions: readonly AttendDecision[], except: Re
  * The agent's summary talks about work, but nothing changed and no item was fixed or answered: the summary can't be
  * taken for what happened. The run says so instead of inventing an edit.
  */
-export function claimWithoutChange(r: { summary: string; changed: readonly string[]; decisions: readonly AttendDecision[] }): boolean {
-  return r.summary.trim() !== "" && r.changed.length === 0 && !r.decisions.some((d) => d.action === "fixed" || d.action === "replied");
+export function claimWithoutChange(r: { summary: string; changed: readonly string[]; decisions: readonly AttendDecision[]; titled?: boolean }): boolean {
+  return r.summary.trim() !== "" && r.changed.length === 0 && !r.titled && !r.decisions.some((d) => d.action === "fixed" || d.action === "replied");
 }
 
 /** The harness to announce as ready: the configured default if it's ready, else the first of `fallback`, else the first ready one. */

@@ -956,5 +956,14 @@
   "web.repos.autoMerge.squash": "Squash",
   "web.repos.autoMerge.merge": "Merge commit",
   "web.repos.autoMerge.rebase": "Rebase",
-  "cli.opt.autoMerge": "let the host merge your round pull requests by itself, with this method (default: the setting for all)"
+  "cli.opt.autoMerge": "let the host merge your round pull requests by itself, with this method (default: the setting for all)",
+  "attend.titleChanged": "Title changed to “{title}”.",
+  "attend.titleWillChange": "Changes the pull request title to “{title}”.",
+  "attend.titleRefused.empty": "I didn't change the title: the proposed one was empty.",
+  "attend.titleRefused.multiline": "I didn't change the title: the proposed one has more than one line.",
+  "attend.titleRefused.control": "I didn't change the title: the proposed one has control characters.",
+  "attend.titleRefused.length": "I didn't change the title: it must have between 1 and 256 characters.",
+  "attend.titleRefused.same": "I didn't change the title: the proposed one is the same as the current one.",
+  "attend.titleRefused.refs": "I didn't change the title: the proposed one drops {missing}, which the current title has.",
+  "attend.titleRefused.unsupported": "I didn't change the title: this host can't change it from here."
 }

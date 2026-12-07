@@ -245,6 +245,10 @@ export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
       await t.request("PUT", `${project}/merge_requests/${pr.number}/notes/${encodeURIComponent(commentId)}`, { body: { body } });
     },
 
+    async updateTitle(pr, title) {
+      await t.request("PUT", `${project}/merge_requests/${pr.number}`, { body: { title } });
+    },
+
     async ciLog(job) {
       const res = await t.request("GET", `${project}/jobs/${job}/trace`).catch(() => undefined);
       return typeof res?.data === "string" ? res.data : undefined;

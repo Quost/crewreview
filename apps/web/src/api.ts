@@ -281,6 +281,9 @@ export interface AttendPayload {
   forcedInbox?: string;
   links?: string[];
   noChange?: boolean;
+  /** The new pull request title that goes out with the answer, and why a proposed one was refused. */
+  title?: { from: string; to: string };
+  titleRefused?: string;
 }
 
 export type InboxDetail = { kind: "review"; row: any; report: ReviewReport } | { kind: "fix"; row: any; payload: AttendPayload; diff: string };

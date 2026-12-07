@@ -22,7 +22,7 @@ export function attendText(c: Ctx, repo: string, number: number, o: AttendOutcom
               : t.t("attend.notYours", { repo, number }),
       );
     case "pending": {
-      const line = t.t("attend.pending", { repo, number, id: `f${o.attendId}`, fixed: o.fixed, replies: o.replies }) + leftText(t, o.left);
+      const line = t.t("attend.pending", { repo, number, id: `f${o.attendId}`, fixed: o.fixed, replies: o.replies }) + (o.title ? ` ${t.t("attend.titleWillChange", { title: o.title })}` : "") + leftText(t, o.left);
       return o.forced ? `${line}\n${st.yellow(t.t(`attend.forced.${o.forced}`, { files: (o.links ?? []).join(", ") }))}` : line;
     }
     case "done": {
@@ -34,6 +34,7 @@ export function attendText(c: Ctx, repo: string, number: number, o: AttendOutcom
         ),
       ];
       if (o.commit) parts.push(t.t("attend.pushed", { sha: o.commit.slice(0, 7) }));
+      if (o.title) parts.push(t.t("attend.titleChanged", { title: o.title }));
       if (o.reReview) parts.push(t.t("attend.reReview"));
       if (o.needsHuman) parts.push(st.yellow(t.tp("attend.needsHuman", o.needsHuman) + leftText(t, o.left)));
       if (o.unresolved) parts.push(st.yellow(t.tp("attend.unresolved", o.unresolved, { error: o.resolveError ?? "" })));
@@ -78,6 +79,8 @@ export function renderPayload(c: Ctx, p: AttendPayload): string {
     if (first) lines.push(st.dim(`      ${first}`));
     if (d.reply) for (const l of d.reply.trim().split("\n")) lines.push(`      → ${l}`);
   }
+  if (p.title) lines.push("", t.t("attend.titleWillChange", { title: p.title.to }));
+  if (p.titleRefused) lines.push(st.yellow(p.titleRefused));
   if (p.changed.length) lines.push("", t.t("inbox.changed", { files: p.changed.join(", ") }));
   for (const v of p.validation) lines.push(`${v.ok ? st.green("✓") : st.red("✗")} ${v.command}${v.ok ? "" : `\n${st.dim(v.output)}`}`);
   if (p.forcedInbox) lines.push(st.yellow(t.t(`attend.forced.${p.forcedInbox}`, { files: (p.links ?? []).join(", ") })));

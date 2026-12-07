@@ -46,6 +46,16 @@ group("items left for you", () => {
   });
 });
 
+group("a title the attendant changed", () => {
+  test("the answer in the activity and the one waiting in the inbox say the new title", () => {
+    const done = describe(t, { type: "attend-outcome", repo: "health", number: 1074, outcome: { kind: "done", attendId: 1, replies: 1, resolved: 0, unresolved: 0, reReview: false, needsHuman: 0, title: "feat(usage): add telemetry (WEMOB-1605)" } });
+    expect(done.text).toContain("Title changed to “feat(usage): add telemetry (WEMOB-1605)”.");
+    expect(done.tone).toBe("ok");
+    const waiting = describe(t, { type: "attend-outcome", repo: "health", number: 1074, outcome: { kind: "pending", attendId: 2, fixed: 1, replies: 1, title: "feat: a (WEMOB-1)" } });
+    expect(waiting.text).toContain("Changes the pull request title to “feat: a (WEMOB-1)”.");
+  });
+});
+
 group("auto-merge", () => {
   test("each action has its own line and tone", () => {
     const e = (action: string, more = {}) => describe(t, { type: "auto-merge", repo: "health", number: 878, action, method: "squash", ...more });
