@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.31.0 — 2026-12-07
+
 ### Added
 
 - **Auto-merge for round pull requests.** With `attend.autoMerge` set to `squash`, `merge` or `rebase` (in
