@@ -19,6 +19,10 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   summaries, commit messages and the pull requests crew mode opens go through the same secret redaction as prompts,
   so a token an agent quoted from the checkout or a log doesn't end up on the pull request.
 
+### Changed
+
+- **The Settings page explains every setting.** Each one now has a short note under it with what it controls, its default and what happens if you raise or lower it (for example, how long an agent may stay silent before it counts as stuck, or what the daily run limit counts). The "(90s, 3m, 1h)" suffix became one note about the time format.
+
 ### Fixed
 
 - **Approving twice posts once.** Two approvals of the same review or fix at the same moment (a double click, the

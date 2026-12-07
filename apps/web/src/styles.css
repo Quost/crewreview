@@ -1293,7 +1293,7 @@ pre.code {
   padding: 10px 18px 14px;
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 6px 26px;
 }
 .settings-form legend {
@@ -1308,6 +1308,19 @@ pre.code {
   gap: 12px;
   padding: 9px 0;
   border-bottom: 1px dashed var(--border);
+}
+/* A setting with its explanation under it: the dashed rule goes below both. */
+.field-wrap {
+  border-bottom: 1px dashed var(--border);
+  padding-bottom: 9px;
+}
+.field-wrap > .field {
+  border-bottom: 0;
+  padding-bottom: 4px;
+}
+.field-help {
+  margin: 0;
+  line-height: 1.45;
 }
 .field > span {
   min-width: 0;
