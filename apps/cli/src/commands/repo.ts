@@ -16,6 +16,7 @@ export interface RepoArgs {
   conflicts?: string;
   ci?: string;
   maxCiRounds?: string;
+  autoMerge?: string;
   protected?: string;
   decide?: string;
   autonomy?: string;
@@ -73,6 +74,7 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
     check(c, "--polish", a.polish, ["on", "off"]) ??
     check(c, "--conflicts", a.conflicts, ["on", "off"]) ??
     check(c, "--ci", a.ci, ["on", "off"]) ??
+    check(c, "--auto-merge", a.autoMerge, ["off", "squash", "merge", "rebase", "default"]) ??
     check(c, "--protected", a.protected, ["approve", "auto"]) ??
     check(c, "--decide", a.decide, ["ask", "own"]) ??
     check(c, "--autonomy", a.autonomy, ["standard", "full"]) ??
@@ -190,6 +192,8 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
       conflicts: onOff(a.conflicts, e.attend.conflicts),
       ci: onOff(a.ci, e.attend.ci),
       maxCiRounds: maxCiRounds ?? e.attend.maxCiRounds,
+      // default: follow attend.autoMerge, the setting for every repository.
+      autoMerge: a.autoMerge === undefined ? e.attend.autoMerge : a.autoMerge === "default" ? undefined : (a.autoMerge as RepoEntry["attend"]["autoMerge"]),
       protectedFiles: (a.protected as RepoEntry["attend"]["protectedFiles"] | undefined) ?? e.attend.protectedFiles,
       decide: (a.decide as RepoEntry["attend"]["decide"] | undefined) ?? e.attend.decide,
       autonomy: (a.autonomy as RepoEntry["attend"]["autonomy"] | undefined) ?? e.attend.autonomy,

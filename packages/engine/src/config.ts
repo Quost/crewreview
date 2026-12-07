@@ -164,6 +164,8 @@ export const ConfigSchema = z
         /** Time limit for each validation command. */
         validateTimeout: Duration.default(10 * 60_000),
         maxPerCycle: z.number().int().min(1).max(50).default(2),
+        /** Let the host merge your round pull requests by itself, with this method; a repository may set its own. */
+        autoMerge: z.enum(["off", "squash", "merge", "rebase"]).default("off"),
       })
       .strict()
       .prefault({}),

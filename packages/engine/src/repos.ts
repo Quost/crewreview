@@ -69,6 +69,12 @@ const AttendSettings = z
      * red CI) before touching the ones above it. Turn it off to attend every pull request of a stack in each pass.
      */
     stackInOrder: z.boolean().default(true),
+    /**
+     * When one of your pull requests is round (approved, no open thread, no conflict, CI not red, nothing left for the
+     * attendant, the bottom of its stack), let the host merge it with this method once its checks pass. Unset: the
+     * setting for every repository (attend.autoMerge in config.toml).
+     */
+    autoMerge: z.enum(["off", "squash", "merge", "rebase"]).optional(),
     /** Also fix what turned CI red on your pull request, from the failing jobs' logs. */
     ci: z.boolean().default(false),
     /**

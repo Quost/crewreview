@@ -186,6 +186,18 @@ export function ReposPage({ version }: { version: number }) {
             </div>
             <div className="setting">
               <div>
+                <strong>{t.t("web.repos.autoMerge")}</strong>
+                <p className="muted small">{t.t("web.repos.autoMergeHint")}</p>
+              </div>
+              <Segmented
+                label={t.t("web.repos.autoMerge")}
+                value={r.attend.autoMerge ?? "default"}
+                options={(["default", "off", "squash", "merge", "rebase"] as const).map((v) => ({ value: v, label: t.t(`web.repos.autoMerge.${v}`) }))}
+                onChange={(v) => patch(r.id, { attend: { autoMerge: v === "default" ? null : v } })}
+              />
+            </div>
+            <div className="setting">
+              <div>
                 <strong>{t.t("web.repos.protected")}</strong>
                 <p className="muted small">{t.t("web.repos.protectedHint")}</p>
               </div>

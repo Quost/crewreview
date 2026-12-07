@@ -21,6 +21,10 @@ export interface PullRequest {
   diffRefs?: { baseSha: string; startSha: string; headSha: string };
   /** The host says the branch can't merge cleanly into its base. Unknown when the host hasn't worked it out. */
   conflicts?: boolean;
+  /** The host merges it by itself once its checks pass (GitHub auto-merge, GitLab merge when the pipeline succeeds). */
+  autoMerge?: boolean;
+  /** The host's global id, when it has one apart from the number (GitHub's GraphQL node id). */
+  nodeId?: string;
 }
 
 export type AuthorFilter = "others" | "all" | "mine";

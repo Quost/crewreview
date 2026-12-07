@@ -45,3 +45,13 @@ group("items left for you", () => {
     expect(leftText(t, undefined)).toBe("");
   });
 });
+
+group("auto-merge", () => {
+  test("each action has its own line and tone", () => {
+    const e = (action: string, more = {}) => describe(t, { type: "auto-merge", repo: "health", number: 878, action, method: "squash", ...more });
+    expect(e("enabled")).toEqual({ text: t.t("autoMerge.enabled", { repo: "health", number: 878, method: "squash" }), tone: "ok" });
+    expect(e("merged").tone).toBe("ok");
+    expect(e("disabled", { why: "threads" }).text).toBe("health#878: auto-merge turned off: a thread is open.");
+    expect(e("failed", { error: "Auto merge is not allowed for this repository" }).tone).toBe("bad");
+  });
+});

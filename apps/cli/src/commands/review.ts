@@ -95,6 +95,10 @@ export function logEvent(c: Ctx, e: DaemonEvent): void {
   else if (e.type === "start") c.err(`${time} ${t.t("review.started", { repo: e.repo, number: e.number, title: e.title, sha: e.sha.slice(0, 7) })}`);
   else if (e.type === "outcome") c.err(`${time} ${outcomeText(c, e.repo, e.number, e.outcome)}`);
   else if (e.type === "attend-outcome") c.err(`${time} ${attendText(c, e.repo, e.number, e.outcome)}`);
+  else if (e.type === "auto-merge") {
+    const line = autoMergeText(t, e);
+    c.err(`${time} ${e.action === "failed" ? st.red(line) : e.action === "disabled" ? st.yellow(line) : st.green(line)}`);
+  }
   else if (e.type === "reproved") c.err(`${time} ${(e.passed ? st.green : st.red)(t.t(e.passed ? "harness.reproved" : "harness.reproveFailed", { harness: e.harness, version: e.version }))}`);
   else if (e.type === "update") c.err(`${time} ${e.error ? st.red(t.t("update.failed", { error: e.error })) : e.installed ? st.green(t.t("update.installed", { from: c.version, to: e.version })) : t.t("update.available", { version: e.version, current: c.version })}`);
   else if (e.type === "cli-linked") c.err(`${time} ${t.t(e.was ? "cli.linked" : "cli.relinked", { path: e.path, version: e.was ?? "" })}`);
@@ -102,4 +106,13 @@ export function logEvent(c: Ctx, e: DaemonEvent): void {
     const line = st.dim(t.t("run.cycle", { repos: t.tp("run.repoCount", e.repos), reviewed: e.reviewed, waiting: e.waiting }));
     c.err(`${time} ${line}${e.offline?.length ? ` ${st.yellow(t.t("run.offline", { repos: e.offline.join(", ") }))}` : ""}`);
   }
+}
+
+/** One line for an auto-merge event; the dashboard says the same. */
+export function autoMergeText(t: Ctx["t"], e: Extract<DaemonEvent, { type: "auto-merge" }>): string {
+  const ref = { repo: e.repo, number: e.number, method: e.method };
+  if (e.action === "enabled") return t.t("autoMerge.enabled", ref);
+  if (e.action === "merged") return t.t("autoMerge.merged", ref);
+  if (e.action === "disabled") return t.t("autoMerge.disabled", { ...ref, why: t.t(`autoMerge.why.${e.why ?? "threads"}` as never) });
+  return t.t("autoMerge.failed", { ...ref, error: String(e.error ?? "").split("\n")[0]! });
 }

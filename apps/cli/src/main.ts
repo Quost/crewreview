@@ -74,6 +74,7 @@ function help(t: Translator): string {
     row("--conflicts on|off", t.t("cli.opt.conflicts")),
     row("--ci on|off", t.t("cli.opt.ci")),
     row("--max-ci-rounds <n>", t.t("cli.opt.maxCiRounds")),
+    row("--auto-merge off|squash|merge|rebase|default", t.t("cli.opt.autoMerge")),
     row("--protected approve|auto", t.t("cli.opt.protected")),
     row("--decide ask|own", t.t("cli.opt.decide")),
     row("--autonomy standard|full", t.t("cli.opt.autonomy")),
@@ -126,6 +127,7 @@ async function main(argv: string[]): Promise<number> {
       approve: { type: "string" },
       ci: { type: "string" },
       "max-ci-rounds": { type: "string" },
+      "auto-merge": { type: "string" },
       protected: { type: "string" },
       decide: { type: "string" },
       autonomy: { type: "string" },
@@ -190,7 +192,7 @@ async function main(argv: string[]): Promise<number> {
           json: v.json,
         });
       case "repo":
-        return await repo(c, rest[0], rest.slice(1), { kind: v.kind, mode: v.mode, authors: v.authors, clone: v.clone, lang: v.lang, id: v.id, attend: v.attend, polish: v.polish, include: v.include, exclude: v.exclude, conflicts: v.conflicts, ci: v.ci, maxCiRounds: v["max-ci-rounds"], protected: v.protected, decide: v.decide, autonomy: v.autonomy, account: v.account, paused: v.paused, guidelines: v.guidelines, approve: v.approve });
+        return await repo(c, rest[0], rest.slice(1), { kind: v.kind, mode: v.mode, authors: v.authors, clone: v.clone, lang: v.lang, id: v.id, attend: v.attend, polish: v.polish, include: v.include, exclude: v.exclude, conflicts: v.conflicts, ci: v.ci, maxCiRounds: v["max-ci-rounds"], autoMerge: v["auto-merge"], protected: v.protected, decide: v.decide, autonomy: v.autonomy, account: v.account, paused: v.paused, guidelines: v.guidelines, approve: v.approve });
       case "review":
         return await reviewOne(c, rest[0], rest[1], { post: v.post, dryRun: v["dry-run"], force: v.force });
       case "task":

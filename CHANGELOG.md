@@ -4,6 +4,16 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Auto-merge for round pull requests.** With `attend.autoMerge` set to `squash`, `merge` or `rebase` (in
+  config.toml for every repository, or per repository under Repositories or with `crewreview repo set --auto-merge`),
+  the crew turns on the host's auto-merge once one of your pull requests is round: approved on its latest commit by
+  a person (not you, not a bot), no open thread or change request, no conflict, CI green or running, nothing left for
+  the attendant, and the bottom of its stack. The host merges when the required checks pass; it's never merged
+  while a check still runs. If something reopens, or you turn the setting off, the crew turns it off again; one you
+  turned on or off yourself is left alone. Off by default.
+
 ### Security
 
 - **A trusted bot is a bot, by its exact login.** `attend.trustedBots` matched any login that contained an entry, so
