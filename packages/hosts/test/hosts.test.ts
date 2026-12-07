@@ -395,3 +395,36 @@ function failOnce<T extends ReturnType<typeof fixtureTransport>>(
   };
   return t;
 }
+
+describe("the identity commits carry for the signed-in account", () => {
+  const gh = (user: Record<string, unknown>, host = "github.com") =>
+    createHost(repoRef("github", host, "acme/shop"), fixtureTransport({ "GET /user": user }));
+  const gl = (user: Record<string, unknown>) => createHost(repoRef("gitlab", "gitlab.com", "acme/shop"), fixtureTransport({ "GET /user": user }));
+
+  test("GitHub: the profile's name and email", async () => {
+    expect(await gh({ id: 7, login: "quost", name: "Quost Dev", email: "q@example.com" }).commitIdentity!()).toEqual({ name: "Quost Dev", email: "q@example.com" });
+  });
+
+  test("GitHub Enterprise on a custom port: the no-reply address has no port", async () => {
+    expect(await gh({ id: 7, login: "quost", name: "Q", email: null }, "ghe.acme.io:8443").commitIdentity!()).toEqual({ name: "Q", email: "7+quost@users.noreply.ghe.acme.io" });
+  });
+
+  test("GitHub: no public email means the no-reply address; no name means the login", async () => {
+    expect(await gh({ id: 7, login: "quost", name: null, email: null }).commitIdentity!()).toEqual({ name: "quost", email: "7+quost@users.noreply.github.com" });
+    expect(await gh({ id: 7, login: "quost", name: "Q", email: null }, "git.acme.io").commitIdentity!()).toEqual({ name: "Q", email: "7+quost@users.noreply.git.acme.io" });
+  });
+
+  test("GitHub: an answer with no login gives nothing", async () => {
+    expect(await gh({}).commitIdentity!()).toBeUndefined();
+  });
+
+  test("GitLab: the commit email wins over the public one, then the account's own", async () => {
+    expect(await gl({ username: "quost", name: "Quost Dev", commit_email: "c@example.com", public_email: "p@example.com", email: "e@example.com" }).commitIdentity!()).toEqual({ name: "Quost Dev", email: "c@example.com" });
+    expect(await gl({ username: "quost", name: "Quost Dev", commit_email: null, public_email: "p@example.com", email: "e@example.com" }).commitIdentity!()).toEqual({ name: "Quost Dev", email: "p@example.com" });
+    expect(await gl({ username: "quost", name: null, email: "e@example.com" }).commitIdentity!()).toEqual({ name: "quost", email: "e@example.com" });
+  });
+
+  test("GitLab: no email at all gives nothing", async () => {
+    expect(await gl({ username: "quost", name: "Quost Dev" }).commitIdentity!()).toBeUndefined();
+  });
+});

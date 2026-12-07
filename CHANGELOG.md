@@ -4,6 +4,19 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **The attendant commits even when git has no identity.** Without a name and email in the checkout, it takes them from the
+  repository's linked clone (with its signing settings), then from the account the crew is signed in as on GitHub or
+  GitLab, and passes them for that one commit only: your git config is never written. With none anywhere, it stops before
+  the agent runs and tells you which `git config` commands fix it, instead of git's raw error. Tasks do the same.
+  An identity git already finds (config, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, `EMAIL`) is never replaced. A round that only
+  replies needs none, and a missing one doesn't use up the comments' attempts. Commits made as the host account are
+  unsigned, and the round says so when the clone wanted signing.
+- **A stalled or timed-out agent says so.** The failure reads "stalled: no new output for 25 min" or "timed out after
+  30 min" in your language, with the last distinct lines of output only as detail, instead of whatever the agent printed
+  last.
+
 ## 0.31.0 — 2026-12-07
 
 ### Added

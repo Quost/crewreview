@@ -18,6 +18,7 @@ import { renderMarkdown } from "./report.ts";
 import type { LinkedRepo } from "./repos.ts";
 import { ReviewError, runReview, type ReviewEvent, type ReviewReport } from "./review.ts";
 import type { ReviewRow, Store } from "./state.ts";
+import { runFailureText } from "./run-failure.ts";
 
 export interface PrDeps {
   dirs: AppDirs;
@@ -232,7 +233,7 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
       if (reviewId !== undefined) d.store.update(reviewId, { status: "skipped", note: "too-large" });
       return { kind: "skipped", reason: "too-large", reviewId, lines: Number(e.details.lines), limit: Number(e.details.limit) };
     }
-    const error = e instanceof ReviewError && e.code === "all-lenses-failed" ? `${e.details.failure}: every lens failed` : e instanceof Error ? e.message : String(e);
+    const error = e instanceof ReviewError && e.code === "all-lenses-failed" ? lensesFailedText(d, String(e.details.failure)) : e instanceof Error ? e.message : String(e);
     if (reviewId !== undefined) d.store.update(reviewId, { status: "failed", error: error.slice(0, 2000) });
     return { kind: "failed", reviewId, error };
   }
@@ -279,4 +280,11 @@ async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: st
     d.store.update(reviewId, { error: error.slice(0, 2000), status: row.status === "pending" ? "pending" : "failed" });
     return { kind: "failed", reviewId, error };
   }
+}
+
+/** Every lens of a review failed for one reason: a stall or timeout says so with its limit; others keep their kind. */
+function lensesFailedText(d: PrDeps, failure: string): string {
+  return failure === "stalled" || failure === "timeout"
+    ? runFailureText(d.ui, { failure, timeoutMs: d.config.limits.agentTimeout, stallMs: d.config.limits.stallTimeout })
+    : `${failure}: every lens failed`;
 }

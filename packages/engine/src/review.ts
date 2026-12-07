@@ -51,7 +51,9 @@ export type ReviewEvent =
   | { type: "verifier-start"; harness: string; seat?: string }
   | { type: "verifier-done"; ok: boolean; dropped: number; downgraded: number; error?: string }
   | { type: "attendant-start"; harness: string; seat?: string }
-  | { type: "attendant-done"; ok: boolean; error?: string };
+  | { type: "attendant-done"; ok: boolean; error?: string }
+  /** Something the person should know about the commit this run will make (e.g. it will be unsigned). */
+  | { type: "attendant-note"; text: string };
 
 export interface ReviewTarget {
   root: string;

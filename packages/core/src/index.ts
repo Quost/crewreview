@@ -29,3 +29,5 @@ export * from "./ci.ts";
 export * from "./brand.ts";
 export * from "./posting.ts";
 export * from "./skills.ts";
+export * from "./commit-identity.ts";
+export * from "./run-failure.ts";
