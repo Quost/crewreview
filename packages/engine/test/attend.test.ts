@@ -976,7 +976,9 @@ describe("a commit when git has no identity to give", () => {
   beforeAll(async () => {
     for (const k of KEYS) saved[k] = process.env[k];
     lonely = await mkdtemp(join(root, "no-identity-home-"));
-    process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+    // Git guesses an identity from the machine where it can (macOS: user@host.local): here it may not.
+    await writeFile(join(lonely, "gitconfig"), "[user]\n\tuseConfigOnly = true\n");
+    process.env.GIT_CONFIG_GLOBAL = join(lonely, "gitconfig");
     process.env.GIT_CONFIG_NOSYSTEM = "1";
     process.env.HOME = lonely;
     process.env.XDG_CONFIG_HOME = lonely;

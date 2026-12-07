@@ -31,8 +31,13 @@ async function readConfig(dir: string, key: string): Promise<string | undefined>
  * GIT_AUTHOR_* and GIT_COMMITTER_* variables, EMAIL and what it detects by itself. It runs with the environment the
  * commit will run with, so a user whose commits already work is never given another identity.
  */
-export async function gitCanCommit(dir: string): Promise<boolean> {
-  for (const v of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) if ((await git(["var", v], dir)).code !== 0) return false;
+/**
+ * Whether git in `dir` has an identity to commit with. `strict`: only one it was given (config or the environment),
+ * not one it guesses from the account and the machine's name, such as `runner@host.local`.
+ */
+export async function gitCanCommit(dir: string, strict = true): Promise<boolean> {
+  const pre = strict ? ["-c", "user.useConfigOnly=true"] : [];
+  for (const v of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) if ((await git([...pre, "var", v], dir)).code !== 0) return false;
   return true;
 }
 
@@ -81,6 +86,8 @@ export async function resolveCommitIdentity(dir: string, o: IdentityOptions): Pr
     choice = chooseCommitIdentity({ worktree, clone, host });
   }
   if (choice.kind === "override") return { identity: choice.identity, ...(choice.signing ? { signing: choice.signing } : {}), ...(choice.unsigned ? { note: o.t.t("commit.unsigned") } : {}) };
+  // Nothing better than what git would guess: let it guess, as it did before.
+  if (await gitCanCommit(dir, false)) return {};
   // The first line is what the activity shows, so it carries the fix; the rest says where else to set it.
   const lines = [o.t.t("commit.noIdentity"), o.clone ? o.t.t("commit.noIdentityClone", { clone: o.clone }) : o.t.t("commit.noIdentityNote")];
   if (hostError) lines.push(o.t.t("commit.noIdentityHost", { error: hostError }));
