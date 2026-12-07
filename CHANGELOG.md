@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.32.0 — 2026-12-07
+
 ### Added
 
 - **The attendant fixes a pull request's title.** When a red CI job checks the title (a semantic or conventional
