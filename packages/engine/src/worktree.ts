@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { GitSigning } from "@crewreview/core";
+import { identityArgs } from "./commit-identity.ts";
 import { git, gitOk } from "./git.ts";
 
 /** Folder inside the worktree for the attendant's context. Excluded from commits. */
@@ -67,14 +69,16 @@ export interface CommitOptions {
   signing?: "inherit" | "off";
   /** Commit as someone else than your git config says. */
   identity?: { name: string; email: string };
+  /** Signing settings borrowed from the linked clone; ignored when `signing` is "off". */
+  signingConfig?: GitSigning;
 }
 
 /** Commit everything the attendant changed. Your git identity and signing settings apply. Returns the new sha. */
 export async function commitAll(dir: string, message: string, o: CommitOptions = {}): Promise<string> {
   await gitOk(["add", "-A"], dir); // ATTEND_DIR is in info/exclude, so it never gets staged
-  const config: string[] = [];
+  // The last -c wins: "off" comes after anything the clone said about signing.
+  const config = identityArgs({ identity: o.identity, signing: o.signingConfig });
   if (o.signing === "off") config.push("-c", "commit.gpgsign=false");
-  if (o.identity) config.push("-c", `user.name=${o.identity.name}`, "-c", `user.email=${o.identity.email}`);
   await gitOk([...config, "commit", "-q", "-m", message], dir);
   return (await gitOk(["rev-parse", "HEAD"], dir)).trim();
 }

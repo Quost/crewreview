@@ -52,6 +52,8 @@ import type { PrDeps, PrTarget } from "./pr.ts";
 import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
 import type { AttendRow } from "./state.ts";
+import { runFailureText } from "./run-failure.ts";
+import { identityArgs, resolveCommitIdentity, type ResolvedIdentity } from "./commit-identity.ts";
 import { addWorktree, ATTEND_DIR, changedPaths, commitAll, pushHead, removeWorktree, stagedModes } from "./worktree.ts";
 
 export type AttendMode = "inbox" | "auto" | "dry-run";
@@ -222,12 +224,13 @@ async function runAgent(
   extra: { commands?: readonly string[]; timeoutMs?: number } = {},
 ): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const h = c.harness;
+  const timeoutMs = extra.timeoutMs ?? d.config.limits.agentTimeout;
   d.onEvent?.({ type: "attendant-start", harness: h.id, ...(routed ? { seat: c.seat } : {}) });
   const r = await h.run({
     prompt,
     cwd,
     access,
-    timeoutMs: extra.timeoutMs ?? d.config.limits.agentTimeout,
+    timeoutMs,
     stallMs: d.config.limits.stallTimeout,
     ...(extra.commands?.length ? { commands: extra.commands } : {}),
     model: c.model,
@@ -237,8 +240,13 @@ async function runAgent(
   });
   // A seat at its usage limit pauses (with the seats that share it); the next job takes another.
   if (!r.ok && r.failure === "quota") c.limit(r.error ?? "quota");
-  d.onEvent?.({ type: "attendant-done", ok: r.ok, error: r.ok ? undefined : r.failure === "quota" ? `quota: ${r.error ?? ""}` : r.error });
-  return r.ok ? { ok: true, text: r.text } : { ok: false, error: `${r.failure}: ${r.error ?? ""}` };
+  if (r.ok) {
+    d.onEvent?.({ type: "attendant-done", ok: true });
+    return { ok: true, text: r.text };
+  }
+  const error = runFailureText(d.ui, { failure: r.failure ?? "crash", error: r.error, timeoutMs, stallMs: d.config.limits.stallTimeout });
+  d.onEvent?.({ type: "attendant-done", ok: false, error: r.failure === "quota" || r.failure === "stalled" || r.failure === "timeout" ? error : r.error });
+  return { ok: false, error };
 }
 
 /**
@@ -387,6 +395,8 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     const jobDir = join(d.dirs.state, "runs", `attend-${repo.id}-${number}-${stamp}`);
     worktree = await addWorktree(fetched.mirror, fetched.headSha, join(d.dirs.state, "work", `${repo.id}-${number}-${stamp}`));
     await mkdir(jobDir, { recursive: true });
+    // Who the commit will be by, settled before an agent spends anything: with no identity there is nothing to commit as.
+    const who: ResolvedIdentity = await resolveCommitIdentity(worktree, { clone: repo.clone, host, explicit: d.identity, t: d.ui });
 
     // A conflict: merge the base here (never a rebase: the push stays a fast-forward) and let the agent resolve it.
     let merging: { conflicted: string[] } | undefined;
@@ -394,8 +404,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     let regenFailed: ValidationRun | undefined;
     if (items.some((i) => i.kind === "conflict")) {
       // Some git versions want an identity even for a merge that doesn't commit yet: the same one the commit gets.
-      const who = d.identity ? ["-c", `user.name=${d.identity.name}`, "-c", `user.email=${d.identity.email}`] : [];
-      const conflicted = await startMerge(worktree, fetched.baseSha, plan?.mergeBase, who);
+      const conflicted = await startMerge(worktree, fetched.baseSha, plan?.mergeBase, identityArgs({ identity: who.identity }));
       if (conflicted) {
         merging = { conflicted };
         // Files the project's generators rebuild are done by code before the agent starts; it resolves the rest.
@@ -529,7 +538,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       const title = merging ? `Merge ${pr.baseRef} into ${pr.headRef}` : shorten(parsed.summary || "Address review feedback", 100);
       const message = [title, "", ...(lines.length ? [...lines, ""] : []), `Assisted-by: Crewreview ${d.version}${seat ? ` (${harnessId})` : ""}`].join("\n");
       // The message goes to the host with the push: no secret the agent quoted goes with it.
-      commitSha = await commitAll(worktree, redactSecrets(message), { signing: d.signing, identity: d.identity });
+      commitSha = await commitAll(worktree, redactSecrets(message), { signing: d.signing, identity: who.identity, signingConfig: who.signing });
     }
 
     const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(noChange ? { noChange } : {}) };

@@ -28,6 +28,8 @@ import { buildPrompt, planPrompt } from "./prompts.ts";
 import { pickLimits } from "./quota.ts";
 import { runReview } from "./review.ts";
 import { fixedSeat, type SeatChoice, type SeatPicker } from "./seats.ts";
+import { runFailureText } from "./run-failure.ts";
+import { NoCommitIdentityError, resolveCommitIdentity, type ResolvedIdentity } from "./commit-identity.ts";
 import { addWorktree, ATTEND_DIR, changedPaths, commitAll, diffStat, pushHead, removeWorktree } from "./worktree.ts";
 
 /** A crew mode task as it's kept in tasks/<id>/state.json: the ledger's rules state plus where the work lives. */
@@ -260,6 +262,11 @@ async function seatFor(d: TaskDeps, role: "plan" | "build"): Promise<SeatPicker 
   return isPickError(h) ? h : fixedSeat(h, d.config);
 }
 
+/** Why a run failed, as one line: a stall or timeout says so with its limit, the rest as `kind: first line`. */
+function failureLine(d: TaskDeps, r: RunResult): string {
+  return runFailureText(d.ui, { failure: r.failure ?? "crash", error: r.error, timeoutMs: d.config.limits.agentTimeout, stallMs: d.config.limits.stallTimeout }).split("\n")[0]!;
+}
+
 async function runAgent(d: TaskDeps, rec: TaskRecord, role: "plan" | "build", c: SeatChoice, cwd: string, prompt: string, step?: string): Promise<RunResult> {
   d.onTask?.({ type: "agent-start", task: rec.id, role, seat: c.seat, harness: c.harness.id, ...(step ? { step } : {}) });
   const r = await c.harness
@@ -268,9 +275,9 @@ async function runAgent(d: TaskDeps, rec: TaskRecord, role: "plan" | "build", c:
   // Each agent's own answer stays in the ledger, next to the handoff code made of it.
   const answers = join(taskDir(d, rec.id), "answers");
   await mkdir(answers, { recursive: true });
-  await writeFile(join(answers, `${String(rec.handoffs.length + 1).padStart(3, "0")}-${role}-${c.seat}.txt`), r.ok ? r.text : `${r.failure}: ${r.error ?? ""}`);
+  await writeFile(join(answers, `${String(rec.handoffs.length + 1).padStart(3, "0")}-${role}-${c.seat}.txt`), r.ok ? r.text : runFailureText(d.ui, { failure: r.failure ?? "crash", error: r.error, timeoutMs: d.config.limits.agentTimeout, stallMs: d.config.limits.stallTimeout }));
   if (!r.ok && r.failure === "quota") c.limit(r.error ?? "quota");
-  d.onTask?.({ type: "agent-done", task: rec.id, role, ok: r.ok, ...(r.ok ? {} : { error: `${r.failure}: ${(r.error ?? "").split("\n")[0]}` }) });
+  d.onTask?.({ type: "agent-done", task: rec.id, role, ok: r.ok, ...(r.ok ? {} : { error: failureLine(d, r) }) });
   return r;
 }
 
@@ -355,7 +362,7 @@ async function plan(d: TaskDeps, x: PrTarget, rec0: TaskRecord): Promise<TaskRec
   const c = await picker([]);
   if (isPickError(c)) return noSeat(rec, c);
   const r = await runAgent(d, rec, "plan", c, dir, planPrompt({ owner: await ownerOf(x), language: languageFor(d), dir: ATTEND_DIR }));
-  if (!r.ok) return r.failure === "quota" ? rec : { ...rec, stage: "failed", error: `plan: ${r.failure}: ${(r.error ?? "").split("\n")[0]}` };
+  if (!r.ok) return r.failure === "quota" ? rec : { ...rec, stage: "failed", error: `plan: ${failureLine(d, r)}` };
   // Planning is read-only: the harness's lock holds, and a stray change is thrown away all the same.
   if ((await changedPaths(dir)).length) await gitOk(["checkout", "--", "."], dir).catch(() => {});
   const p = parsePlan(extractJson(r.text));
@@ -386,6 +393,15 @@ async function build(d: TaskDeps, x: PrTarget, rec0: TaskRecord, stepId: string,
   const step = rec.plan!.steps.find((s) => s.id === stepId) ?? rec.plan!.steps[0]!;
   const failedCheck = rec.handoffs.at(-1)?.notes.startsWith(CHECKS_FAILED) ? rec.handoffs.at(-1)!.notes.slice(CHECKS_FAILED.length) : undefined;
   await writeContext(dir, rec, fix ? { "findings.json": fix.findings } : {});
+  // Who commits is settled before an agent spends anything: with no identity there is nothing to commit as.
+  const actor = await actorFor(d, x, rec);
+  let who: ResolvedIdentity;
+  try {
+    who = await resolveCommitIdentity(dir, { clone: x.repo.clone, host: actor.host, explicit: actor.identity, t: d.ui });
+  } catch (e) {
+    if (e instanceof NoCommitIdentityError) return { ...rec, stage: "failed", error: e.message };
+    throw e;
+  }
   const picker = await seatFor(d, "build");
   if (isPickError(picker)) return noSeat(rec, picker);
   const c = await picker([]);
@@ -396,7 +412,7 @@ async function build(d: TaskDeps, x: PrTarget, rec0: TaskRecord, stepId: string,
   if (!r.ok) {
     // Cut off: code writes the handoff the agent couldn't, from what it left in the checkout.
     const cut: Handoff["cut"] = r.failure === "quota" ? "quota" : r.failure === "timeout" || r.failure === "stalled" ? "timeout" : "crash";
-    const next = applyHandoff(rec, { role: "build", seat: c.seat, at: Date.now(), done: [], next: `Continue ${step.id}: ${step.title}`, blockers: [], notes: `${r.failure}: ${(r.error ?? "").split("\n")[0]}`, files, cut });
+    const next = applyHandoff(rec, { role: "build", seat: c.seat, at: Date.now(), done: [], next: `Continue ${step.id}: ${step.title}`, blockers: [], notes: failureLine(d, r), files, cut });
     await writeHandoff(d, next);
     return next;
   }
@@ -420,8 +436,7 @@ async function build(d: TaskDeps, x: PrTarget, rec0: TaskRecord, stepId: string,
     const subject = shorten(fix ? "Address the crew's self-review" : steps.map((s) => s.title).join("; ") || stepId, 72);
     const detail = steps.map((s) => s.detail).filter(Boolean).join("\n\n");
     const message = [subject, ...(detail ? ["", detail] : []), "", `Task: ${rec.text.split("\n")[0]!.slice(0, 200)}`, "", `Assisted-by: Crewreview ${d.version} (${c.seat})`].join("\n");
-    const actor = await actorFor(d, x, rec);
-    const commit = await commitAll(dir, redactSecrets(message), { signing: actor.signing, identity: actor.identity });
+    const commit = await commitAll(dir, redactSecrets(message), { signing: actor.signing, identity: who.identity, signingConfig: who.signing });
     await saveProgress(mirror, dir, rec.id);
     for (const s of done) d.onTask?.({ type: "step-done", task: rec.id, step: s, commit });
     if (fix) next = { ...next, reviewRounds: next.reviewRounds + 1 };

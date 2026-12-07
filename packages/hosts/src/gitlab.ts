@@ -64,6 +64,13 @@ export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
       return String((await t.request("GET", project)).data.default_branch);
     },
 
+    async commitIdentity() {
+      const u = (await t.request("GET", "/user")).data as { username?: string; name?: string | null; commit_email?: string | null; public_email?: string | null; email?: string | null };
+      const email = u?.commit_email || u?.public_email || u?.email;
+      const name = u?.name || u?.username;
+      return name && email ? { name, email } : undefined;
+    },
+
     async openPullRequest(input) {
       // GitLab marks a draft by its title.
       const title = input.draft ? `Draft: ${input.title}` : input.title;

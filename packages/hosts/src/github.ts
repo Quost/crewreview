@@ -76,6 +76,15 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
       return String((await t.request("GET", base)).data.default_branch);
     },
 
+    async commitIdentity() {
+      const u = (await t.request("GET", "/user")).data as { id?: number; login?: string; name?: string | null; email?: string | null };
+      if (!u?.login) return undefined;
+      // Without a public email, GitHub's no-reply address for the account is the one it accepts for commits.
+      const noreply = repo.host === "github.com" ? "users.noreply.github.com" : `users.noreply.${repo.host}`;
+      const email = u.email || (u.id === undefined ? undefined : `${u.id}+${u.login}@${noreply}`);
+      return email ? { name: u.name || u.login, email } : undefined;
+    },
+
     async openPullRequest(input) {
       const d = (await t.request("POST", `${base}/pulls`, { body: { title: input.title, head: input.head, base: input.base, body: input.body, draft: input.draft ?? false } })).data;
       return { number: Number(d.number), url: String(d.html_url) };
