@@ -12,6 +12,7 @@ export * from "./concurrency.ts";
 export * from "./eligibility.ts";
 export * from "./attend.ts";
 export * from "./stack.ts";
+export * from "./automerge.ts";
 export * from "./version.ts";
 export * from "./evaluate.ts";
 export * from "./callers.ts";

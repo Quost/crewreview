@@ -57,6 +57,13 @@ export function describe(t: Translator, e: any): { text: string; tone: "neutral"
       if (o.kind === "harness") return harnessLine(t, e, o.error);
       return { text: t.t("attend.failed", { ...ref(e), error: String(o.error ?? "").split("\n")[0]!.slice(0, 200) }), tone: "bad" };
     }
+    case "auto-merge": {
+      const r = { repo: e.repo, number: e.number, method: e.method };
+      if (e.action === "enabled") return { text: t.t("autoMerge.enabled", r), tone: "ok" };
+      if (e.action === "merged") return { text: t.t("autoMerge.merged", r), tone: "ok" };
+      if (e.action === "disabled") return { text: t.t("autoMerge.disabled", { ...r, why: t.t(`autoMerge.why.${e.why ?? "threads"}` as never) }), tone: "warn" };
+      return { text: t.t("autoMerge.failed", { ...r, error: String(e.error ?? "").split("\n")[0]!.slice(0, 200) }), tone: "bad" };
+    }
     case "cli-linked":
       return { text: t.t(e.was ? "cli.linked" : "cli.relinked", { path: e.path, version: e.was ?? "" }), tone: "ok" };
     case "update":

@@ -27,6 +27,8 @@ function mapPull(p: any): PullRequest {
     fromFork: Boolean(p.head?.repo && p.base?.repo && p.head.repo.full_name !== p.base.repo.full_name),
     // Only the single pull request carries these; GitHub may still be working it out (null).
     conflicts: p.mergeable_state === "dirty" || p.mergeable === false ? true : p.mergeable === true ? false : undefined,
+    autoMerge: p.auto_merge != null,
+    ...(p.node_id ? { nodeId: p.node_id } : {}),
   };
 }
 
@@ -208,6 +210,35 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
       if (reviewers.length === 0) return false;
       await t.request("POST", `${base}/pulls/${pr.number}/requested_reviewers`, { body: { reviewers } });
       return true;
+    },
+
+    async setAutoMerge(pr, method, opts = {}) {
+      const id = pr.nodeId ?? (await self.getPullRequest(pr.number)).nodeId;
+      if (!id) throw new HostError("invalid", 0, `pull request #${pr.number} has no node id`);
+      const gql = async (query: string, variables: Record<string, unknown>) => {
+        const res = await t.request("POST", graphqlUrl, { body: { query, variables } });
+        const err = res.data?.errors?.[0]?.message as string | undefined;
+        if (err) throw new HostError("invalid", 200, err);
+      };
+      if (method === "off") {
+        await gql("mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){clientMutationId}}", { id });
+        return "disabled";
+      }
+      try {
+        await gql("mutation($id:ID!,$m:PullRequestMergeMethod!,$sha:GitObjectID){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$m,expectedHeadOid:$sha}){clientMutationId}}", {
+          id,
+          m: method.toUpperCase(),
+          sha: pr.headSha,
+        });
+        return "enabled";
+      } catch (e) {
+        // Auto-merge only waits for something: with nothing required left, GitHub wants a plain merge. That happens
+        // only once every check is through, so a merge never outruns a check that is still running.
+        if (!(e instanceof HostError && /clean status|unstable status/i.test(e.message))) throw e;
+        if (!opts.mergeNow) return "waiting";
+        await t.request("PUT", `${base}/pulls/${pr.number}/merge`, { body: { merge_method: method, sha: pr.headSha } });
+        return "merged";
+      }
     },
 
     headRefspec(number, local) {

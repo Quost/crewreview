@@ -336,6 +336,48 @@ describe("host-specific behavior", () => {
   });
 });
 
+describe("auto-merge", () => {
+  const pr7 = { number: 7, title: "", body: "", author: "quost", authorIsBot: false, draft: false, state: "open" as const, headSha: "h7", headRef: "search", baseRef: "main", labels: [], updatedAt: "", url: "", fromFork: false };
+
+  test("GitHub reads it, turns it on at the head it was given, and off", async () => {
+    const s = github({ "GET /repos/acme/shop/pulls/7": { number: 7, node_id: "PR_7", user: { login: "quost" }, state: "open", head: { sha: "h7", ref: "search" }, base: { ref: "main" }, labels: [], auto_merge: { merge_method: "squash" } } });
+    const pr = await s.host.getPullRequest(7);
+    expect(pr).toMatchObject({ autoMerge: true, nodeId: "PR_7" });
+    expect(await s.host.setAutoMerge!(pr, "squash")).toBe("enabled");
+    const on = s.calls.filter((c) => c.path.endsWith("/graphql")).at(-1)!.body as { query: string; variables: Record<string, unknown> };
+    expect(on.query).toContain("enablePullRequestAutoMerge");
+    expect(on.variables).toEqual({ id: "PR_7", m: "SQUASH", sha: "h7" });
+    expect(await s.host.setAutoMerge!(pr, "off")).toBe("disabled");
+    expect((s.calls.at(-1)!.body as { query: string }).query).toContain("disablePullRequestAutoMerge");
+  });
+
+  test("GitHub merges right away when nothing is left to wait for, only once every check is through", async () => {
+    const s = github({
+      "POST https://api.github.com/graphql": { errors: [{ message: "Pull request Pull request is in clean status" }] },
+      "PUT /repos/acme/shop/pulls/7/merge": { merged: true },
+    });
+    expect(await s.host.setAutoMerge!({ ...pr7, nodeId: "PR_7" }, "rebase")).toBe("waiting");
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(await s.host.setAutoMerge!({ ...pr7, nodeId: "PR_7" }, "rebase", { mergeNow: true })).toBe("merged");
+    expect(s.calls.at(-1)).toMatchObject({ method: "PUT", body: { merge_method: "rebase", sha: "h7" } });
+  });
+
+  test("GitHub passes on any other refusal, such as auto-merge not allowed in the repository", async () => {
+    const s = github({ "POST https://api.github.com/graphql": { errors: [{ message: "Auto merge is not allowed for this repository" }] } });
+    await expect(s.host.setAutoMerge!({ ...pr7, nodeId: "PR_7" }, "squash")).rejects.toThrow(/not allowed/);
+  });
+
+  test("GitLab merges when the pipeline succeeds, squashing when asked, and cancels", async () => {
+    const p = "/projects/acme%2Fshop/merge_requests/7";
+    const s = gitlab({ [`PUT ${p}/merge`]: { state: "opened", merge_when_pipeline_succeeds: true }, [`POST ${p}/cancel_merge_when_pipeline_succeeds`]: {} });
+    expect(await s.host.setAutoMerge!(pr7, "squash")).toBe("enabled");
+    expect(s.calls.at(-1)).toMatchObject({ method: "PUT", path: `${p}/merge`, body: { sha: "h7", squash: true, merge_when_pipeline_succeeds: true } });
+    expect(await s.host.setAutoMerge!(pr7, "off")).toBe("disabled");
+    const done = gitlab({ [`PUT ${p}/merge`]: { state: "merged" } });
+    expect(await done.host.setAutoMerge!(pr7, "merge")).toBe("merged");
+  });
+});
+
 /** Wrap a fixture transport so matching calls fail once with an HTTP status (recorded calls stay the same). */
 function failOnce<T extends ReturnType<typeof fixtureTransport>>(
   t: T,

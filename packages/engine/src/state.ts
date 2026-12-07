@@ -304,6 +304,43 @@ export class Store {
     this.db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(`ci-green:${repo}#${number}`, String(now));
   }
 
+  /** The head the crew turned the host's auto-merge on at, while it's on because of the crew. */
+  autoMergeByCrew(repo: string, number: number): string | undefined {
+    return this.meta(`auto-merge:${repo}#${number}`);
+  }
+
+  setAutoMergeByCrew(repo: string, number: number, headSha: string | undefined): void {
+    this.setMeta(`auto-merge:${repo}#${number}`, headSha);
+  }
+
+  /** A head the crew won't turn auto-merge on for again: the host refused it, or you turned it off. */
+  autoMergeFailed(repo: string, number: number): string | undefined {
+    return this.meta(`auto-merge-no:${repo}#${number}`);
+  }
+
+  setAutoMergeFailed(repo: string, number: number, headSha: string | undefined): void {
+    this.setMeta(`auto-merge-no:${repo}#${number}`, headSha);
+  }
+
+  /** The head and update time last found blocked by something only a change on the pull request lifts. */
+  autoMergeQuiet(repo: string, number: number): string | undefined {
+    return this.meta(`auto-merge-quiet:${repo}#${number}`);
+  }
+
+  setAutoMergeQuiet(repo: string, number: number, mark: string | undefined): void {
+    this.setMeta(`auto-merge-quiet:${repo}#${number}`, mark);
+  }
+
+  private meta(key: string): string | undefined {
+    const r = this.db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null;
+    return r?.value;
+  }
+
+  private setMeta(key: string, value: string | undefined): void {
+    if (value === undefined) this.db.query("DELETE FROM meta WHERE key = ?").run(key);
+    else this.db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
+  }
+
   startAttend(r: { repo: string; number: number; title: string; url: string; headSha: string }, now = Date.now()): number {
     const res = this.db
       .query("INSERT INTO attends (repo, number, title, url, head_sha, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'running', ?, ?)")

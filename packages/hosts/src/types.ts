@@ -102,6 +102,12 @@ export interface HostAdapter {
   ciLog?(job: string): Promise<string | undefined>;
   /** The branch pull requests go to by default. */
   defaultBranch?(): Promise<string>;
+  /**
+   * Let the host merge the pull request by itself once its required checks pass, with this method, or stop it
+   * (`off`). When the host has nothing left to wait for, it merges right away at the head it was given (`merged`)
+   * only with `mergeNow` (every check through); otherwise it says `waiting` and does nothing.
+   */
+  setAutoMerge?(pr: PullRequest, method: "squash" | "merge" | "rebase" | "off", opts?: { mergeNow?: boolean }): Promise<"enabled" | "merged" | "disabled" | "waiting">;
   /** Open a pull request from a branch already pushed (crew mode). */
   openPullRequest?(input: OpenPullRequestInput): Promise<{ number: number; url: string }>;
 }

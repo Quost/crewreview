@@ -30,6 +30,7 @@ function mapMr(m: any): PullRequest {
     fromFork: m.source_project_id !== undefined && m.target_project_id !== undefined && m.source_project_id !== m.target_project_id,
     diffRefs: m.diff_refs ? { baseSha: m.diff_refs.base_sha, startSha: m.diff_refs.start_sha, headSha: m.diff_refs.head_sha } : undefined,
     conflicts: m.has_conflicts === true || m.detailed_merge_status === "conflict" ? true : m.has_conflicts === false ? false : undefined,
+    autoMerge: m.merge_when_pipeline_succeeds === true,
   };
 }
 
@@ -263,6 +264,18 @@ export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
     async requestReReview() {
       // The REST API has no re-request; the reply on each thread notifies the reviewer.
       return false;
+    },
+
+    async setAutoMerge(pr, method) {
+      const mr = `${project}/merge_requests/${pr.number}`;
+      if (method === "off") {
+        await t.request("POST", `${mr}/cancel_merge_when_pipeline_succeeds`);
+        return "disabled";
+      }
+      // GitLab merges the way the project is set up (merge commit, fast-forward); only squashing is asked per merge.
+      const body = { sha: pr.headSha, squash: method === "squash", auto_merge: true, merge_when_pipeline_succeeds: true };
+      const r = (await t.request("PUT", `${mr}/merge`, { body })).data;
+      return r?.state === "merged" ? "merged" : "enabled";
     },
 
     headRefspec(number, local) {

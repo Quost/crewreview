@@ -6,6 +6,7 @@ import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolv
 import { posterFor } from "./account.ts";
 import type { Config } from "./config.ts";
 import { attendPullRequest, type AttendDeps, type AttendOutcome } from "./attend.ts";
+import { autoMergeStep, type AutoMergeEvent } from "./automerge.ts";
 import { reviewPullRequest, type PrDeps, type PrOutcome, type PrTarget } from "./pr.ts";
 import { expandOrgs, isOrg, type LinkedRepo } from "./repos.ts";
 
@@ -20,6 +21,8 @@ export type DaemonEvent =
   | { type: "outcome"; repo: string; number: number; outcome: PrOutcome }
   | { type: "attend-start"; repo: string; number: number; title: string }
   | { type: "attend-outcome"; repo: string; number: number; outcome: AttendOutcome }
+  /** The host's auto-merge turned on (or the pull request merged right away), off again, or refused. */
+  | AutoMergeEvent
   /** `offline`: links the host couldn't be reached for (no network), said once here instead of an error each. */
   | { type: "cycle"; repos: number; reviewed: number; waiting: number; offline?: string[] }
   | { type: "update"; version: string; installed: boolean; error?: string }
@@ -129,6 +132,15 @@ export async function runCycle(
         }
         const opts = parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha }, authors: repo.attend.authors } : {};
         const outcome = await attendPullRequest({ ...(d as AttendDeps), onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, target, pr.number, repo.attend.mode === "auto" ? "auto" : "inbox", opts);
+        try {
+          // Still on the branch of a pull request below, even one merged since: not the bottom of a stack yet.
+          const link = d.store.stackLink(repo.id, pr.number);
+          const stacked = !!parent || (!!link && link.parentRef === pr.baseRef);
+          const merge = await autoMergeStep(d, target, pr, { me, stacked, outcome });
+          if (merge) log(merge);
+        } catch (err) {
+          failed(repo.id, err);
+        }
         // CI left to you after its rounds of fixes is said once: the head is marked, so the next check is quiet.
         if ((outcome.kind === "nothing" && outcome.ciCapped === undefined) || (outcome.kind === "waiting" && outcome.reason === "not-yours")) continue;
         if (outcome.kind === "harness") {

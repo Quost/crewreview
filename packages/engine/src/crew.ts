@@ -453,7 +453,7 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">>; paused?: boolean },
+    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
@@ -468,7 +468,12 @@ export class CrewDaemon {
     if (allowApprove === null) delete review.allowApprove;
     else if (allowApprove !== undefined) review.allowApprove = allowApprove;
     const paused = patch.paused === undefined ? e.paused : patch.paused || undefined;
-    const merged = newRepoEntry(repos[idx]!.ref, { ...e, paused, review, attend: { ...e.attend, ...patch.attend } });
+    const { autoMerge, ...attendRest } = patch.attend ?? {};
+    const attend = { ...e.attend, ...attendRest };
+    // null: back to the setting for every repository (attend.autoMerge).
+    if (autoMerge === null) delete attend.autoMerge;
+    else if (autoMerge !== undefined) attend.autoMerge = autoMerge;
+    const merged = newRepoEntry(repos[idx]!.ref, { ...e, paused, review, attend });
     entries[idx] = merged;
     await saveRepos(reposFile(this.o.dirs), entries);
     this.emit({ type: "changed", what: "repos" });
