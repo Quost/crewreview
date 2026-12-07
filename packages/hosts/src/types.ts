@@ -104,6 +104,8 @@ export interface HostAdapter {
   comment?(pr: PullRequest, body: string): Promise<void>;
   /** Change a comment this account wrote on the pull request (its id as listThreads gives it). */
   editComment?(pr: PullRequest, commentId: string, body: string): Promise<void>;
+  /** Change the pull request's title. */
+  updateTitle?(pr: PullRequest, title: string): Promise<void>;
   /** The end of a failed CI job's log, when the host keeps one. */
   ciLog?(job: string): Promise<string | undefined>;
   /** The branch pull requests go to by default. */

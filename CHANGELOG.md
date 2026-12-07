@@ -4,6 +4,20 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **The attendant fixes a pull request's title.** When a red CI job checks the title (a semantic or conventional
+  title, casing, a required ticket key) or a comment asks for another one, the attendant proposes the new title for
+  that one item and Crewreview sets it on GitHub or GitLab, without a commit, instead of leaving it for you. Only a
+  red CI, or someone who can push (or a listed bot), may ask for it; the other items still count as fixed only when
+  something changed. The title must be one line of 1 to 255 characters (the limit of both hosts) without control or
+  invisible characters, keep every ticket key (like `WEMOB-1605`) and `#123` reference it has now, and be a small
+  edit: casing, punctuation, a few words, or the type and scope in front. It can't add a `!` or "BREAKING" marker,
+  `[skip ci]`, a link, an @mention or a secret. On GitLab a leading `Draft:`, `[Draft]`, `(Draft)` or `WIP:` stays.
+  A refused title sends only its item to you, with the reason in the repository's language; a host that refuses to
+  set it (no permission) does the same and the replies still go out. The activity and the inbox say which title it
+  sets.
+
 ### Fixed
 
 - **The attendant commits even when git has no identity.** Without a name and email in the checkout, it takes them from the

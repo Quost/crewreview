@@ -344,8 +344,27 @@ const AttendDecision = z.object({
 });
 export type AttendDecision = z.infer<typeof AttendDecision>;
 
+/** The title the agent proposes and the one item it is for: only that item may be fixed by the title alone. */
+export interface ProposedTitle {
+  /** The key of the item that asks for the new title. */
+  for: string;
+  /** The new title as written: `acceptTitle` decides whether it goes out. */
+  value: string;
+}
+
+/** What the attendant's answer holds: one decision per item, a summary, files to delete and maybe a new title. */
+export interface AttendOutput {
+  decisions: AttendDecision[];
+  summary: string;
+  remove: string[];
+  title?: ProposedTitle;
+}
+
+/** A proposed title longer than this isn't a title: it's cut before anyone looks at it. */
+const MAX_PROPOSED_TITLE = 1000;
+
 /** The attendant's answer: one decision per item. Unknown keys are ignored; missing ones mean "needs a human". */
-export function parseAttendOutput(value: unknown, items: readonly AttendItem[]): { decisions: AttendDecision[]; summary: string; remove: string[] } | undefined {
+export function parseAttendOutput(value: unknown, items: readonly AttendItem[]): AttendOutput | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const raw = (value as Record<string, unknown>).items;
   if (!Array.isArray(raw)) return undefined;
@@ -358,7 +377,139 @@ export function parseAttendOutput(value: unknown, items: readonly AttendItem[]):
   const summary = typeof (value as Record<string, unknown>).summary === "string" ? String((value as Record<string, unknown>).summary).slice(0, 300) : "";
   const rawRemove = (value as Record<string, unknown>).remove;
   const remove = Array.isArray(rawRemove) ? [...new Set(rawRemove.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 300))].slice(0, MAX_REMOVALS) : [];
-  return { decisions, summary, remove };
+  return { decisions, summary, remove, ...parseTitle((value as Record<string, unknown>).title, items) };
+}
+
+/** `{"for": "<item key>", "value": "…"}` and nothing else: the key must be one of the items, the value text. */
+function parseTitle(raw: unknown, items: readonly AttendItem[]): { title: ProposedTitle } | Record<string, never> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const { for: key, value } = raw as Record<string, unknown>;
+  if (typeof key !== "string" || typeof value !== "string" || !value.trim()) return {};
+  if (!items.some((i) => i.key === key)) return {};
+  return { title: { for: key, value: value.slice(0, MAX_PROPOSED_TITLE) } };
+}
+
+/**
+ * Whether an item may ask for the title to change: a red CI (a job that checks the title), or a thread, review or
+ * conversation comment whose author may steer the agent (the same trust items already need: someone who can push, or a
+ * listed bot). Not a conflict or a sync, nor Crewreview's own finding: those are about code.
+ */
+export function mayAskForTitle(item: AttendItem, allowed: (v: Voice) => boolean): boolean {
+  if (item.kind === "ci") return true;
+  if (item.kind !== "thread" && item.kind !== "review" && item.kind !== "comment") return false;
+  if (item.fromCrew) return false;
+  const voice = item.voices?.find((v) => v.author.toLowerCase() === item.author.toLowerCase());
+  return voice !== undefined && allowed(voice);
+}
+
+/** The longest title a pull request may get from the attendant: GitHub allows 256 characters, GitLab 255. */
+export const TITLE_LENGTH = { min: 1, max: 255 } as const;
+
+export type TitleRefusal = "empty" | "multiline" | "control" | "length" | "same" | "refs" | "edit" | "breaking" | "skip" | "link" | "mention" | "secret" | "item" | "unsupported";
+
+export type TitleVerdict = { ok: true; title: string } | { ok: false; reason: TitleRefusal; missing?: string[] };
+
+const TICKET_KEY = /\b[A-Z][A-Z0-9]+-\d+\b/g;
+const ISSUE_REF = /#\d+/g;
+/**
+ * Characters a title never holds: controls (Cc), format characters (Cf: bidi marks and overrides, zero-width spaces,
+ * the byte order mark, the tag block U+E0000–E007F), line and paragraph separators and private use. One exception,
+ * checked before: U+200D (zero width joiner) between two emoji, where it makes a single emoji (a family, a flag).
+ */
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\u{E0000}-\u{E007F}]/u;
+const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}\uFE0F?)\u200D(?=\p{Extended_Pictographic})/gu;
+
+/** The ticket keys (WEMOB-1605) and pull request or issue references (#123) a title mentions. */
+export function titleReferences(title: string): string[] {
+  return [...new Set([...(title.match(TICKET_KEY) ?? []), ...(title.match(ISSUE_REF) ?? [])])];
+}
+
+/** `Draft:`, `[Draft]`, `(Draft)` or `WIP:` at the start: on GitLab, the merge request is a draft while the title has one. */
+const DRAFT = /^\s*(?:\[draft\]|\(draft\)|draft:|wip:)\s*/i;
+
+/** A conventional prefix: `type(scope)!:`. The type is letters, the scope a short list of plain words. */
+const PREFIX = /^([A-Za-z]{1,20})(?:\(([\w@./-]+(?:[ ,]+[\w@./-]+)*)\))?(!)?:\s+/;
+
+const splitPrefix = (title: string) => {
+  const m = PREFIX.exec(title);
+  return m ? { prefix: m[0], bang: !!m[3], subject: title.slice(m[0].length) } : { prefix: "", bang: false, subject: title };
+};
+
+/** Words for comparing two subjects: case, punctuation and whitespace don't count. */
+const words = (subject: string) => subject.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Word-level Levenshtein distance: insertions, deletions and replacements count one each. */
+function wordDistance(a: readonly string[], b: readonly string[]): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * How many words of the subject an edit may change: up to 3, or 30% of its words when that is more, and never all
+ * of them (a rewrite isn't a fix for a title check). Case, punctuation and spacing fixes cost nothing.
+ */
+export function titleEditBudget(wordCount: number): number {
+  return Math.max(0, Math.min(Math.max(3, Math.ceil(wordCount * 0.3)), wordCount - 1));
+}
+
+const SKIP_CI = /\[\s*(?:skip|no)[\s_-]*(?:ci|actions)\s*\]|\[\s*(?:ci|actions)[\s_-]*skip\s*\]|skip-checks\s*:/i;
+const BREAKING = /\bbreaking\b/i;
+const URL_LIKE = /\b(?:https?|ftp):\/\/\S+|\bwww\.\S+/gi;
+const MENTION = /(?<![\w@])@[A-Za-z0-9_][\w-]*/g;
+
+const mentions = (text: string, re: RegExp) => new Set((text.match(re) ?? []).map((x) => x.toLowerCase()));
+const hasNew = (current: string, proposed: string, re: RegExp) => [...mentions(proposed, re)].some((x) => !mentions(current, re).has(x));
+
+export interface AcceptTitleOptions {
+  /** GitLab: a leading `Draft:`, `[Draft]`, `(Draft)` or `WIP:` of the current title stays, so the merge request keeps its state. */
+  keepDraft?: boolean;
+}
+
+/**
+ * Whether the attendant may change the pull request's title to `proposed`. The agent proposes, code decides:
+ * - one line of plain text (no control, format, separator or private-use characters), 1 to 255 characters,
+ *   different from the current one;
+ * - still naming every ticket key and `#123` reference the current title has;
+ * - a small edit: after the conventional prefix (`type(scope)!:`) is taken off, the subject differs from the current
+ *   one by case, punctuation or spacing only, or by at most `titleEditBudget` words. The prefix itself may change
+ *   (type, scope, or a new one) when the new one is well-formed;
+ * - nothing the current title doesn't already have that changes what the host does with it: a `!` or "BREAKING"
+ *   marker, `[skip ci]` and its kin, a URL, an @mention.
+ * With `keepDraft`, the current title's draft marker is put back when the proposal dropped it (and a marker the
+ * proposal added is removed). The accepted title is trimmed.
+ */
+export function acceptTitle(current: string, proposed: string, opts: AcceptTitleOptions = {}): TitleVerdict {
+  let title = proposed.trim();
+  if (!title) return { ok: false, reason: "empty" };
+  if (/[\r\n]/.test(title)) return { ok: false, reason: "multiline" };
+  if (CONTROL.test(title.replace(EMOJI_JOINER, ""))) return { ok: false, reason: "control" };
+  const now = current.trim();
+  if (opts.keepDraft) {
+    const draft = DRAFT.exec(now)?.[0].trim();
+    title = title.replace(DRAFT, "").trim();
+    if (!title) return { ok: false, reason: "empty" };
+    if (draft) title = `${draft} ${title}`;
+  }
+  if ([...title].length < TITLE_LENGTH.min || [...title].length > TITLE_LENGTH.max) return { ok: false, reason: "length" };
+  if (title === now) return { ok: false, reason: "same" };
+  const kept = new Set(titleReferences(title));
+  const missing = titleReferences(now).filter((r) => !kept.has(r));
+  if (missing.length) return { ok: false, reason: "refs", missing };
+  const was = splitPrefix(opts.keepDraft ? now.replace(DRAFT, "") : now);
+  const next = splitPrefix(opts.keepDraft ? title.replace(DRAFT, "") : title);
+  if ((next.bang && !was.bang) || (BREAKING.test(title) && !BREAKING.test(now))) return { ok: false, reason: "breaking" };
+  if (SKIP_CI.test(title) && !SKIP_CI.test(now)) return { ok: false, reason: "skip" };
+  if (hasNew(now, title, URL_LIKE)) return { ok: false, reason: "link" };
+  if (hasNew(now, title, MENTION)) return { ok: false, reason: "mention" };
+  const before = words(was.subject);
+  const after = words(next.subject);
+  if (wordDistance(before, after) > titleEditBudget(Math.max(before.length, after.length))) return { ok: false, reason: "edit" };
+  return { ok: true, title };
 }
 
 /** How many files one answer may ask to delete. */
@@ -500,8 +651,8 @@ export function silentHumanKeys(decisions: readonly AttendDecision[], except: Re
  * The agent's summary talks about work, but nothing changed and no item was fixed or answered: the summary can't be
  * taken for what happened. The run says so instead of inventing an edit.
  */
-export function claimWithoutChange(r: { summary: string; changed: readonly string[]; decisions: readonly AttendDecision[] }): boolean {
-  return r.summary.trim() !== "" && r.changed.length === 0 && !r.decisions.some((d) => d.action === "fixed" || d.action === "replied");
+export function claimWithoutChange(r: { summary: string; changed: readonly string[]; decisions: readonly AttendDecision[]; titled?: boolean }): boolean {
+  return r.summary.trim() !== "" && r.changed.length === 0 && !r.titled && !r.decisions.some((d) => d.action === "fixed" || d.action === "replied");
 }
 
 /** The harness to announce as ready: the configured default if it's ready, else the first of `fallback`, else the first ready one. */

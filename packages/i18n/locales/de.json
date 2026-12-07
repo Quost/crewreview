@@ -965,5 +965,22 @@
   "web.repos.autoMerge.squash": "Squash",
   "web.repos.autoMerge.merge": "Merge-Commit",
   "web.repos.autoMerge.rebase": "Rebase",
-  "cli.opt.autoMerge": "lässt den Host deine runden Pull Requests selbst mergen, mit dieser Methode (default: die Einstellung für alle)"
+  "cli.opt.autoMerge": "lässt den Host deine runden Pull Requests selbst mergen, mit dieser Methode (default: die Einstellung für alle)",
+  "attend.titleChanged": "Titel geändert zu „{title}“.",
+  "attend.titleWillChange": "Ändert den Titel des Pull Requests zu „{title}“.",
+  "attend.titleRefused.empty": "Ich habe den Titel nicht geändert: Der vorgeschlagene war leer.",
+  "attend.titleRefused.multiline": "Ich habe den Titel nicht geändert: Der vorgeschlagene hat mehr als eine Zeile.",
+  "attend.titleRefused.control": "Ich habe den Titel nicht geändert: Der vorgeschlagene enthält Steuerzeichen.",
+  "attend.titleRefused.length": "Ich habe den Titel nicht geändert: Er muss zwischen 1 und 255 Zeichen lang sein.",
+  "attend.titleRefused.same": "Ich habe den Titel nicht geändert: Der vorgeschlagene ist derselbe wie der aktuelle.",
+  "attend.titleRefused.refs": "Ich habe den Titel nicht geändert: Der vorgeschlagene lässt {missing} weg, das der aktuelle Titel enthält.",
+  "attend.titleRefused.edit": "Ich habe den Titel nicht geändert: Der vorgeschlagene ändert zu viel am aktuellen (höchstens ein paar Wörter, dazu Groß-/Kleinschreibung und Satzzeichen).",
+  "attend.titleRefused.breaking": "Ich habe den Titel nicht geändert: Der vorgeschlagene fügt eine Markierung für einen Breaking Change hinzu, die der aktuelle nicht hat.",
+  "attend.titleRefused.skip": "Ich habe den Titel nicht geändert: Der vorgeschlagene fügt eine Markierung hinzu, die CI überspringt und die der aktuelle nicht hat.",
+  "attend.titleRefused.link": "Ich habe den Titel nicht geändert: Der vorgeschlagene fügt einen Link hinzu, den der aktuelle nicht hat.",
+  "attend.titleRefused.mention": "Ich habe den Titel nicht geändert: Der vorgeschlagene fügt eine @-Erwähnung hinzu, die der aktuelle nicht hat.",
+  "attend.titleRefused.secret": "Ich habe den Titel nicht geändert: Der vorgeschlagene enthält etwas, das wie ein Geheimnis aussieht.",
+  "attend.titleRefused.item": "Ich habe den Titel nicht geändert: Der Punkt, der darum gebeten hat, darf keine Titeländerung anfordern.",
+  "attend.titleRefused.failed": "Ich habe den Titel nicht geändert: Der Host hat die Änderung abgelehnt ({error}). Bitte dort ändern.",
+  "attend.titleRefused.unsupported": "Ich habe den Titel nicht geändert: Dieser Host erlaubt das von hier aus nicht."
 }

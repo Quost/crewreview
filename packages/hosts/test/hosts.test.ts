@@ -378,6 +378,22 @@ describe("auto-merge", () => {
   });
 });
 
+describe("changing the title", () => {
+  const pr7 = { number: 7, title: "Add search", body: "", author: "quost", authorIsBot: false, draft: false, state: "open" as const, headSha: "h7", headRef: "search", baseRef: "main", labels: [], updatedAt: "", url: "", fromFork: false };
+  test("GitHub patches the pull request with the new title", async () => {
+    const s = github({ "PATCH /repos/acme/shop/pulls/7": { number: 7 } });
+    await s.host.updateTitle!(pr7, "feat(search): add search");
+    expect(s.calls.at(-1)).toMatchObject({ method: "PATCH", path: "/repos/acme/shop/pulls/7", body: { title: "feat(search): add search" } });
+  });
+
+  test("GitLab puts the new title on the merge request", async () => {
+    const p = "/projects/acme%2Fshop/merge_requests/7";
+    const s = gitlab({ [`PUT ${p}`]: { iid: 7 } });
+    await s.host.updateTitle!(pr7, "feat(search): add search");
+    expect(s.calls.at(-1)).toMatchObject({ method: "PUT", path: p, body: { title: "feat(search): add search" } });
+  });
+});
+
 /** Wrap a fixture transport so matching calls fail once with an HTTP status (recorded calls stay the same). */
 function failOnce<T extends ReturnType<typeof fixtureTransport>>(
   t: T,

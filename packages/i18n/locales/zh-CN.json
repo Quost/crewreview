@@ -945,5 +945,22 @@
   "web.repos.autoMerge.squash": "Squash",
   "web.repos.autoMerge.merge": "合并提交",
   "web.repos.autoMerge.rebase": "Rebase",
-  "cli.opt.autoMerge": "让托管平台用这种方式自动合并你准备就绪的拉取请求（default：所有仓库的设置）"
+  "cli.opt.autoMerge": "让托管平台用这种方式自动合并你准备就绪的拉取请求（default：所有仓库的设置）",
+  "attend.titleChanged": "标题已改为“{title}”。",
+  "attend.titleWillChange": "将拉取请求的标题改为“{title}”。",
+  "attend.titleRefused.empty": "我没有修改标题：提议的标题为空。",
+  "attend.titleRefused.multiline": "我没有修改标题：提议的标题不止一行。",
+  "attend.titleRefused.control": "我没有修改标题：提议的标题含有控制字符。",
+  "attend.titleRefused.length": "我没有修改标题：标题长度必须在 1 到 255 个字符之间。",
+  "attend.titleRefused.same": "我没有修改标题：提议的标题与当前标题相同。",
+  "attend.titleRefused.refs": "我没有修改标题：提议的标题去掉了当前标题中的 {missing}。",
+  "attend.titleRefused.edit": "我没有修改标题：提议的标题对当前标题改动过大（最多改几个词，外加大小写和标点）。",
+  "attend.titleRefused.breaking": "我没有修改标题：提议的标题加入了当前标题没有的破坏性变更标记。",
+  "attend.titleRefused.skip": "我没有修改标题：提议的标题加入了当前标题没有的跳过 CI 的标记。",
+  "attend.titleRefused.link": "我没有修改标题：提议的标题加入了当前标题没有的链接。",
+  "attend.titleRefused.mention": "我没有修改标题：提议的标题加入了当前标题没有的 @ 提及。",
+  "attend.titleRefused.secret": "我没有修改标题：提议的标题含有疑似密钥的内容。",
+  "attend.titleRefused.item": "我没有修改标题：提出该请求的条目无权要求修改标题。",
+  "attend.titleRefused.failed": "我没有修改标题：托管平台拒绝了此修改（{error}）。请在平台上手动修改。",
+  "attend.titleRefused.unsupported": "我没有修改标题：此托管平台不允许从这里修改。"
 }
