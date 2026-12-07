@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "dev": "bun apps/cli/src/main.ts",
-    "test": "bun test --timeout 60000",
+    "test": "bun test --timeout 30000",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "check:l10n": "bun scripts/check-l10n.ts",
     "check:changelog": "bun scripts/check-changelog.ts",

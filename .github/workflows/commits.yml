@@ -11,9 +11,15 @@ on:
 permissions:
   contents: read
 
+# A new push or a title edit makes the earlier run of the same pull request obsolete.
+concurrency:
+  group: commits-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   commitlint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,6 +46,7 @@ jobs:
   pr-title:
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Pull request title
