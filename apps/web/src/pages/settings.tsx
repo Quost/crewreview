@@ -108,7 +108,8 @@ export function SettingsCard({ version }: { version: number }) {
   };
   const set = (key: string, v: string | number | boolean | null) => setDraft((d) => ({ ...d, [key]: v }));
 
-  const hintId = (f: Field) => (f.help ? `help-${f.key}` : undefined);
+  // Durations also point at the note on how to write them.
+  const hintId = (f: Field) => [f.help ? `help-${f.key}` : "", f.kind === "duration" ? "help-duration" : ""].filter(Boolean).join(" ") || undefined;
   const input = (f: Field): ReactNode => {
     const v = draft[f.key];
     if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
@@ -142,7 +143,7 @@ export function SettingsCard({ version }: { version: number }) {
       <SectionHead title={t.t("web.settings.title")} />
       <Card>
         <form className="settings-form" onSubmit={save}>
-          <p className="muted small">{t.t("web.settings.durationHint")}</p>
+          <p className="muted small" id="help-duration">{t.t("web.settings.durationHint")}</p>
           {sections.map((sec) => (
             <fieldset key={sec.title}>
               <legend>{sec.title}</legend>
