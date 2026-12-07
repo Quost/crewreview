@@ -8,6 +8,8 @@ import { git } from "./git.ts";
 export interface ResolvedIdentity {
   identity?: CommitIdentity;
   signing?: GitSigning;
+  /** Said to the person when the identity costs something: the clone wanted signed commits and these are not. */
+  note?: string;
 }
 
 /** Nobody to commit as, and the message says how to fix it. It is not the pull request's fault, nor the agent's. */
@@ -24,18 +26,27 @@ async function readConfig(dir: string, key: string): Promise<string | undefined>
   return v === "" ? undefined : v;
 }
 
-/** The name and email git would commit with in `dir`, from its repository config and then the user's. */
-export async function readGitIdentity(dir: string): Promise<GitIdentity> {
-  return { name: await readConfig(dir, "user.name"), email: await readConfig(dir, "user.email") };
+/**
+ * Whether a commit made in `dir` would get an author and a committer: git's own answer, from its config, the
+ * GIT_AUTHOR_* and GIT_COMMITTER_* variables, EMAIL and what it detects by itself. It runs with the environment the
+ * commit will run with, so a user whose commits already work is never given another identity.
+ */
+export async function gitCanCommit(dir: string): Promise<boolean> {
+  for (const v of ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]) if ((await git(["var", v], dir)).code !== 0) return false;
+  return true;
 }
 
 async function readClone(clone: string | undefined): Promise<(GitIdentity & GitSigning) | undefined> {
   if (!clone || !existsSync(clone)) return undefined;
   return {
-    ...(await readGitIdentity(clone)),
+    name: await readConfig(clone, "user.name"),
+    email: await readConfig(clone, "user.email"),
     signingKey: await readConfig(clone, "user.signingkey"),
     gpgSign: await readConfig(clone, "commit.gpgsign"),
     gpgFormat: await readConfig(clone, "gpg.format"),
+    gpgProgram: await readConfig(clone, "gpg.program"),
+    sshProgram: await readConfig(clone, "gpg.ssh.program"),
+    allowedSigners: await readConfig(clone, "gpg.ssh.allowedsignersfile"),
   };
 }
 
@@ -50,23 +61,30 @@ export interface IdentityOptions {
 }
 
 /**
- * Settle who commits in `dir` before any agent runs. Git's own identity there when it has one; otherwise the
- * linked clone's, then the host account's. Nothing is written to anyone's git config: the answer travels as
- * `-c` arguments for one command. Throws `NoCommitIdentityError`, with the fix spelled out, when there is none.
+ * Settle who commits in `dir` before any agent runs. Git's own identity there when it can commit (nothing is added
+ * and nothing changes); otherwise the linked clone's, then the host account's. Nothing is written to anyone's git
+ * config: the answer travels as `-c` arguments for one command. Throws `NoCommitIdentityError`, with the fix spelled
+ * out, when there is none.
  */
 export async function resolveCommitIdentity(dir: string, o: IdentityOptions): Promise<ResolvedIdentity> {
   if (o.explicit) return { identity: o.explicit };
-  const worktree = await readGitIdentity(dir);
+  if (await gitCanCommit(dir)) return {};
+  const worktree = { ready: false, gpgSign: await readConfig(dir, "commit.gpgsign") };
   const clone = await readClone(o.clone);
   let choice = chooseCommitIdentity({ worktree, clone });
+  let hostError: string | undefined;
   if (choice.kind === "none") {
-    const host = await o.host?.commitIdentity?.().catch(() => undefined);
+    const host = await o.host?.commitIdentity?.().catch((e: unknown) => {
+      hostError = (e instanceof Error ? e.message : String(e)).split("\n")[0]!.trim().slice(0, 200) || undefined;
+      return undefined;
+    });
     choice = chooseCommitIdentity({ worktree, clone, host });
   }
-  if (choice.kind === "worktree") return {};
-  if (choice.kind === "override") return { identity: choice.identity, ...(choice.signing ? { signing: choice.signing } : {}) };
+  if (choice.kind === "override") return { identity: choice.identity, ...(choice.signing ? { signing: choice.signing } : {}), ...(choice.unsigned ? { note: o.t.t("commit.unsigned") } : {}) };
   // The first line is what the activity shows, so it carries the fix; the rest says where else to set it.
-  throw new NoCommitIdentityError([o.t.t("commit.noIdentity"), o.clone ? o.t.t("commit.noIdentityClone", { clone: o.clone }) : o.t.t("commit.noIdentityNote")].join("\n"));
+  const lines = [o.t.t("commit.noIdentity"), o.clone ? o.t.t("commit.noIdentityClone", { clone: o.clone }) : o.t.t("commit.noIdentityNote")];
+  if (hostError) lines.push(o.t.t("commit.noIdentityHost", { error: hostError }));
+  throw new NoCommitIdentityError(lines.join("\n"));
 }
 
 /** `-c` arguments that make one git command run as the resolved identity. */
@@ -76,5 +94,8 @@ export function identityArgs(r: ResolvedIdentity): string[] {
   if (r.signing?.signingKey) out.push("-c", `user.signingkey=${r.signing.signingKey}`);
   if (r.signing?.gpgSign) out.push("-c", `commit.gpgsign=${r.signing.gpgSign}`);
   if (r.signing?.gpgFormat) out.push("-c", `gpg.format=${r.signing.gpgFormat}`);
+  if (r.signing?.gpgProgram) out.push("-c", `gpg.program=${r.signing.gpgProgram}`);
+  if (r.signing?.sshProgram) out.push("-c", `gpg.ssh.program=${r.signing.sshProgram}`);
+  if (r.signing?.allowedSigners) out.push("-c", `gpg.ssh.allowedSignersFile=${r.signing.allowedSigners}`);
   return out;
 }

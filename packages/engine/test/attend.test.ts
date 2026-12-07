@@ -1027,8 +1027,11 @@ describe("a commit when git has no identity to give", () => {
   test("with none anywhere it fails before the agent runs, and says how to fix it", async () => {
     const sha = await branchAt("identity-none", 82);
     const h = writer(fixCart);
-    const { d, repo, ref } = await setup(h);
+    const { d, repo, ref, store } = await setup(h);
     const host = new FakeHost(ref, mkPr(82, sha, "identity-none"), [thread("T1", "bia", "Clamp pct.")]);
+    // Poll after poll: a machine with no identity never uses up the comment's attempts.
+    for (let i = 0; i < 4; i++) expect((await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 82, "inbox")).kind).toBe("failed");
+    expect(store.blockedItems(repo.id, 82)).toEqual([]);
     const o = await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 82, "inbox");
     expect(o.kind).toBe("failed");
     const error = (o as { error: string }).error;
@@ -1049,7 +1052,47 @@ describe("a commit when git has no identity to give", () => {
     const o = await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 83, "inbox");
     expect(o.kind).toBe("failed");
     expect((o as { error: string }).error).toContain(repo.clone);
+    expect((o as { error: string }).error.split("\n").at(-1)).toBe("The host account's identity could not be read: offline");
     expect(h.prompts).toHaveLength(0);
+  });
+
+  test("an identity that only the environment gives is used as it is, and the host is never asked", async () => {
+    const sha = await branchAt("identity-env", 85);
+    const h = writer(fixCart);
+    const { d, repo, ref, store } = await setup(h);
+    const host = new FakeHost(ref, mkPr(85, sha, "identity-env"), [thread("T1", "bia", "Clamp pct.")]);
+    host.commitIdentity = async () => {
+      throw new Error("must not be asked");
+    };
+    Object.assign(process.env, { GIT_AUTHOR_NAME: "Env Dev", GIT_AUTHOR_EMAIL: "env@dev.test", GIT_COMMITTER_NAME: "Env Dev", GIT_COMMITTER_EMAIL: "env@dev.test" });
+    try {
+      const o = await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 85, "inbox");
+      expect(o).toMatchObject({ kind: "pending", fixed: 1 });
+      const row = store.getAttend((o as { attendId: number }).attendId)!;
+      expect(await sh(["log", "-1", "--format=%an <%ae>", row.commitSha!], row.worktree!)).toBe("Env Dev <env@dev.test>");
+    } finally {
+      for (const k of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) delete process.env[k];
+    }
+  });
+
+  test("a round that only replies needs no identity and doesn't ask the host", async () => {
+    const sha = await branchAt("identity-reply", 86);
+    const reply: Script = async (_req, items) => JSON.stringify({ items: items.map((it) => ({ key: it.key, action: "replied", reply: "It stays." })), summary: "Answered" });
+    const h: Harness = {
+      ...writer(reply),
+      async run(req) {
+        expect(req.access).toBe("read");
+        const items = JSON.parse(await readFile(join(req.cwd, ".crewreview-attend", "items.json"), "utf8"));
+        return { ok: true, text: await reply(req, items), exitCode: 0, durationMs: 1 };
+      },
+    };
+    const { d, repo, ref } = await setup(h, { fix: false });
+    const host = new FakeHost(ref, mkPr(86, sha, "identity-reply"), [thread("T1", "bia", "Why a number?")]);
+    host.commitIdentity = async () => {
+      throw new Error("must not be asked");
+    };
+    const o = await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 86, "inbox");
+    expect(o).toMatchObject({ kind: "pending", replies: 1 });
   });
 
   test("a stalled agent says so, with the limit, and the output only as detail", async () => {

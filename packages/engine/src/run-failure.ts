@@ -9,5 +9,6 @@ import type { Translator } from "@crewreview/i18n";
 export function runFailureText(t: Translator, f: RunFailureInput): string {
   const s = summarizeRunFailure(f);
   if (s.kind === "other") return `${f.failure}: ${f.error ?? ""}`;
-  return [t.t(s.kind === "stalled" ? "run.stalled" : "run.timedOut", { minutes: s.minutes }), ...s.detail].join("\n");
+  const span = t.t(s.span.unit === "min" ? "run.span.min" : "run.span.s", { value: s.span.value });
+  return [t.t(s.kind === "stalled" ? "run.stalled" : "run.timedOut", { span }), ...s.detail].join("\n");
 }

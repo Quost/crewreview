@@ -405,6 +405,10 @@ describe("the identity commits carry for the signed-in account", () => {
     expect(await gh({ id: 7, login: "quost", name: "Quost Dev", email: "q@example.com" }).commitIdentity!()).toEqual({ name: "Quost Dev", email: "q@example.com" });
   });
 
+  test("GitHub Enterprise on a custom port: the no-reply address has no port", async () => {
+    expect(await gh({ id: 7, login: "quost", name: "Q", email: null }, "ghe.acme.io:8443").commitIdentity!()).toEqual({ name: "Q", email: "7+quost@users.noreply.ghe.acme.io" });
+  });
+
   test("GitHub: no public email means the no-reply address; no name means the login", async () => {
     expect(await gh({ id: 7, login: "quost", name: null, email: null }).commitIdentity!()).toEqual({ name: "quost", email: "7+quost@users.noreply.github.com" });
     expect(await gh({ id: 7, login: "quost", name: "Q", email: null }, "git.acme.io").commitIdentity!()).toEqual({ name: "Q", email: "7+quost@users.noreply.git.acme.io" });

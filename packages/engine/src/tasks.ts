@@ -262,7 +262,12 @@ async function seatFor(d: TaskDeps, role: "plan" | "build"): Promise<SeatPicker 
   return isPickError(h) ? h : fixedSeat(h, d.config);
 }
 
-/** Why a run failed, as one line: a stall or timeout says so with its limit, the rest as `kind: first line`. */
+/** The same failure as stored in the ledger, which is read by code and by people in any language: `kind: first line`. */
+function failureRaw(r: RunResult): string {
+  return `${r.failure}: ${(r.error ?? "").split("\n")[0]}`;
+}
+
+/** Why a run failed, as one line for the person watching: a stall or timeout says so with its limit. */
 function failureLine(d: TaskDeps, r: RunResult): string {
   return runFailureText(d.ui, { failure: r.failure ?? "crash", error: r.error, timeoutMs: d.config.limits.agentTimeout, stallMs: d.config.limits.stallTimeout }).split("\n")[0]!;
 }
@@ -275,7 +280,7 @@ async function runAgent(d: TaskDeps, rec: TaskRecord, role: "plan" | "build", c:
   // Each agent's own answer stays in the ledger, next to the handoff code made of it.
   const answers = join(taskDir(d, rec.id), "answers");
   await mkdir(answers, { recursive: true });
-  await writeFile(join(answers, `${String(rec.handoffs.length + 1).padStart(3, "0")}-${role}-${c.seat}.txt`), r.ok ? r.text : runFailureText(d.ui, { failure: r.failure ?? "crash", error: r.error, timeoutMs: d.config.limits.agentTimeout, stallMs: d.config.limits.stallTimeout }));
+  await writeFile(join(answers, `${String(rec.handoffs.length + 1).padStart(3, "0")}-${role}-${c.seat}.txt`), r.ok ? r.text : `${r.failure}: ${r.error ?? ""}`);
   if (!r.ok && r.failure === "quota") c.limit(r.error ?? "quota");
   d.onTask?.({ type: "agent-done", task: rec.id, role, ok: r.ok, ...(r.ok ? {} : { error: failureLine(d, r) }) });
   return r;
@@ -412,7 +417,7 @@ async function build(d: TaskDeps, x: PrTarget, rec0: TaskRecord, stepId: string,
   if (!r.ok) {
     // Cut off: code writes the handoff the agent couldn't, from what it left in the checkout.
     const cut: Handoff["cut"] = r.failure === "quota" ? "quota" : r.failure === "timeout" || r.failure === "stalled" ? "timeout" : "crash";
-    const next = applyHandoff(rec, { role: "build", seat: c.seat, at: Date.now(), done: [], next: `Continue ${step.id}: ${step.title}`, blockers: [], notes: failureLine(d, r), files, cut });
+    const next = applyHandoff(rec, { role: "build", seat: c.seat, at: Date.now(), done: [], next: `Continue ${step.id}: ${step.title}`, blockers: [], notes: failureRaw(r), files, cut });
     await writeHandoff(d, next);
     return next;
   }

@@ -1,4 +1,5 @@
 import type { CiState, PullRequest, VerdictEvent } from "@crewreview/core";
+import { githubNoreply } from "./noreply.ts";
 import { HostError, paginate, type HttpResponse, type Transport } from "./transport.ts";
 import type { Checks, HostAdapter, Permission, PostResult, RepoRef, Review, Thread } from "./types.ts";
 
@@ -80,8 +81,7 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
       const u = (await t.request("GET", "/user")).data as { id?: number; login?: string; name?: string | null; email?: string | null };
       if (!u?.login) return undefined;
       // Without a public email, GitHub's no-reply address for the account is the one it accepts for commits.
-      const noreply = repo.host === "github.com" ? "users.noreply.github.com" : `users.noreply.${repo.host}`;
-      const email = u.email || (u.id === undefined ? undefined : `${u.id}+${u.login}@${noreply}`);
+      const email = u.email || (u.id === undefined ? undefined : githubNoreply(repo.host, u.id, u.login));
       return email ? { name: u.name || u.login, email } : undefined;
     },
 

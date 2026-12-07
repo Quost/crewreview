@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { detailLines, minutesOf, summarizeRunFailure } from "../src/index.ts";
+import { detailLines, spanOf, summarizeRunFailure } from "../src/index.ts";
 
 describe("why a run ended", () => {
   test("a stall says how long without output, the output is only detail", () => {
     const s = summarizeRunFailure({ failure: "stalled", error: '[observability] upload failed { error: "getaddrinfo ENOTFOUND x" }', stallMs: 25 * 60_000, timeoutMs: 30 * 60_000 });
-    expect(s).toEqual({ kind: "stalled", minutes: 25, detail: ['[observability] upload failed { error: "getaddrinfo ENOTFOUND x" }'] });
+    expect(s).toEqual({ kind: "stalled", span: { unit: "min", value: 25 }, detail: ['[observability] upload failed { error: "getaddrinfo ENOTFOUND x" }'] });
   });
 
   test("a timeout says its own limit, not the stall limit", () => {
-    expect(summarizeRunFailure({ failure: "timeout", error: "", stallMs: 60_000, timeoutMs: 30 * 60_000 })).toEqual({ kind: "timeout", minutes: 30, detail: [] });
+    expect(summarizeRunFailure({ failure: "timeout", error: "", stallMs: 60_000, timeoutMs: 30 * 60_000 })).toEqual({ kind: "timeout", span: { unit: "min", value: 30 }, detail: [] });
   });
 
   test("other failures stay as they are", () => {
@@ -19,10 +19,12 @@ describe("why a run ended", () => {
     expect(summarizeRunFailure({ failure: "stalled", error: "x" }).kind).toBe("other");
   });
 
-  test("minutes keep one decimal and never reach zero", () => {
-    expect(minutesOf(90_000)).toBe(1.5);
-    expect(minutesOf(25 * 60_000)).toBe(25);
-    expect(minutesOf(10)).toBe(0.1);
+  test("a limit is whole minutes, or seconds under a minute, and never zero", () => {
+    expect(spanOf(25 * 60_000)).toEqual({ unit: "min", value: 25 });
+    expect(spanOf(90_000)).toEqual({ unit: "min", value: 2 });
+    expect(spanOf(60_000)).toEqual({ unit: "min", value: 1 });
+    expect(spanOf(45_000)).toEqual({ unit: "s", value: 45 });
+    expect(spanOf(10)).toEqual({ unit: "s", value: 1 });
   });
 
   test("detail keeps each repeated line once, where it last appeared, and at most three", () => {

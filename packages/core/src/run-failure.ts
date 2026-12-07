@@ -10,14 +10,21 @@ export interface RunFailureInput {
 }
 
 export type RunFailureSummary =
-  /** The run was cut off by a limit: say which, and for how long. `minutes` may have one decimal. */
-  | { kind: "stalled" | "timeout"; minutes: number; detail: string[] }
+  /** The run was cut off by a limit: say which, and for how long. */
+  | { kind: "stalled" | "timeout"; span: Span; detail: string[] }
   /** Any other failure keeps its kind and the output as it is. */
   | { kind: "other"; failure: string; detail: string[] };
 
-/** A span in minutes, rounded to a tenth, never 0: 90 s is 1.5, 25 min is 25. */
-export function minutesOf(ms: number): number {
-  return Math.max(0.1, Math.round(ms / 6000) / 10);
+/** A length of time as a whole number of minutes, or of seconds when it is under a minute. */
+export interface Span {
+  unit: "min" | "s";
+  value: number;
+}
+
+/** A limit as people say it: whole minutes (90 s is 2 min, 25 min is 25), or seconds under a minute, never 0. */
+export function spanOf(ms: number): Span {
+  if (ms < 60_000) return { unit: "s", value: Math.max(1, Math.round(ms / 1000)) };
+  return { unit: "min", value: Math.round(ms / 60_000) };
 }
 
 /**
@@ -40,7 +47,7 @@ export function detailLines(text: string | undefined, max = 3): string[] {
 /** Why a run ended, for the person reading about it: a stall or a timeout says so, with its limit. */
 export function summarizeRunFailure(f: RunFailureInput): RunFailureSummary {
   const detail = detailLines(f.error);
-  if (f.failure === "stalled" && f.stallMs && f.stallMs > 0) return { kind: "stalled", minutes: minutesOf(f.stallMs), detail };
-  if (f.failure === "timeout" && f.timeoutMs && f.timeoutMs > 0) return { kind: "timeout", minutes: minutesOf(f.timeoutMs), detail };
+  if (f.failure === "stalled" && f.stallMs && f.stallMs > 0) return { kind: "stalled", span: spanOf(f.stallMs), detail };
+  if (f.failure === "timeout" && f.timeoutMs && f.timeoutMs > 0) return { kind: "timeout", span: spanOf(f.timeoutMs), detail };
   return { kind: "other", failure: f.failure, detail };
 }

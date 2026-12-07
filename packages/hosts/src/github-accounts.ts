@@ -1,5 +1,6 @@
 import { githubHost } from "./github.ts";
 import { gitlabHost } from "./gitlab.ts";
+import { githubNoreply, hostName } from "./noreply.ts";
 import { HostError, type Transport } from "./transport.ts";
 import type { Permission, RepoRef } from "./types.ts";
 
@@ -42,11 +43,10 @@ export async function accountIdentity(ref: RepoRef, t: Transport): Promise<{ log
   const u = (await t.request("GET", "/user")).data as { id?: number; login?: string; username?: string; name?: string; email?: string; public_email?: string; commit_email?: string };
   if (ref.kind === "github") {
     const login = String(u.login);
-    const noreply = ref.host === "github.com" ? "users.noreply.github.com" : `users.noreply.${ref.host}`;
-    return { login, name: u.name || login, email: u.email || `${u.id}+${login}@${noreply}` };
+    return { login, name: u.name || login, email: u.email || githubNoreply(ref.host, Number(u.id), login) };
   }
   const login = String(u.username);
-  return { login, name: u.name || login, email: u.commit_email || u.public_email || u.email || `${login}@noreply.${ref.host}` };
+  return { login, name: u.name || login, email: u.commit_email || u.public_email || u.email || `${login}@noreply.${hostName(ref.host)}` };
 }
 
 /**
