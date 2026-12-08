@@ -20,6 +20,7 @@ import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
 import { builtinSkills } from "./skills.ts";
+import { readStats } from "./stats.ts";
 import { SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
 import { approveTask, cancelTask, createTask, listTasks, loadTask, runTask, saveTask, type TaskDeps, type TaskEvent, type TaskRecord } from "./tasks.ts";
 
@@ -529,6 +530,10 @@ export class CrewDaemon {
       "harness.default": c.harness.default,
       "harness.verifier": c.harness.verifier ?? null,
       "updates.check": c.updates.check,
+      "stats.minutesPerReview": c.stats.minutesPerReview,
+      "stats.minutesPerReply": c.stats.minutesPerReply,
+      "stats.minutesPerFix": c.stats.minutesPerFix,
+      "stats.minutesPerConflict": c.stats.minutesPerConflict,
     };
     return { values, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
   }
@@ -934,6 +939,11 @@ export class CrewDaemon {
     const reviews = this.o.store.recent(limit).map((r) => ({ id: `r${r.id}`, kind: "review" as const, repo: r.repo, number: r.number, title: r.title, url: r.postedUrl ?? r.url, status: r.status, event: r.event, findings: r.findings, note: r.note, error: r.error, at: r.updatedAt }));
     const attends = this.o.store.recentAttends(limit).map((a) => ({ id: `f${a.id}`, kind: "fix" as const, repo: a.repo, number: a.number, title: a.title, url: a.url, status: a.status, commit: a.commitSha, note: a.note, error: a.error, at: a.updatedAt }));
     return [...reviews, ...attends].sort((a, b) => b.at - a.at).slice(0, limit);
+  }
+
+  /** What the crew did over the last `days` calendar days (or "all"), for one repository or all. Reads only. */
+  stats(days: number | "all", repo?: string) {
+    return readStats(this.o.store, this.o.config, { days, repo });
   }
 
   async harnesses() {

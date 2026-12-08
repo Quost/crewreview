@@ -4,6 +4,17 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **A Statistics page and `crewreview stats`.** See what the crew did over today, 7 days, 30 days or all time, for
+  one repository or all: pull requests reviewed, reviews and findings posted, pull requests attended, replies
+  posted, threads resolved, fixes committed, conflict and CI rounds handled, items left to you or given up, agent
+  runs and failures by agent, and the median time from a comment to the answer. A per-day table shows the trend.
+  The time saved is an estimate with its formula on screen: each kind of work times minutes you can set under
+  `[stats]` in config.toml or in Settings (defaults: 15 per review, 3 per reply, 10 per fix, 10 per conflict or
+  CI round). Auto-merge isn't counted, as the crew keeps no record of it. Threads resolved are exact from this
+  version on; earlier answers count their fixed threads. The API has `GET /api/stats?days=&repo=`.
+
 ## 0.32.0 — 2026-12-07
 
 ### Added

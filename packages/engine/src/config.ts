@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, DEFAULT_POLICY, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { BALANCES, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -166,6 +166,17 @@ export const ConfigSchema = z
         maxPerCycle: z.number().int().min(1).max(50).default(2),
         /** Let the host merge your round pull requests by itself, with this method; a repository may set its own. */
         autoMerge: z.enum(["off", "squash", "merge", "rebase"]).default("off"),
+      })
+      .strict()
+      .prefault({}),
+    /** The time-saved estimate on the Statistics page: minutes of your time each kind of work is worth. */
+    stats: z
+      .object({
+        minutesPerReview: z.number().int().min(0).max(600).default(DEFAULT_STATS_MINUTES.review),
+        minutesPerReply: z.number().int().min(0).max(600).default(DEFAULT_STATS_MINUTES.reply),
+        minutesPerFix: z.number().int().min(0).max(600).default(DEFAULT_STATS_MINUTES.fix),
+        /** A conflict or red-CI round fixed. */
+        minutesPerConflict: z.number().int().min(0).max(600).default(DEFAULT_STATS_MINUTES.conflict),
       })
       .strict()
       .prefault({}),

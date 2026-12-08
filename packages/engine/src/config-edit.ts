@@ -24,6 +24,10 @@ export const EDITABLE = {
   "harness.default": "name",
   "harness.verifier": "name?",
   "updates.check": "flag",
+  "stats.minutesPerReview": "minutes",
+  "stats.minutesPerReply": "minutes",
+  "stats.minutesPerFix": "minutes",
+  "stats.minutesPerConflict": "minutes",
 } as const;
 
 export type EditableKey = keyof typeof EDITABLE;
@@ -44,6 +48,11 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
     case "count": {
       const n = typeof value === "number" ? value : Number(String(value).trim());
       if (!Number.isInteger(n) || n < 1) throw new Error(`${key}: a whole number from 1`);
+      return String(n);
+    }
+    case "minutes": {
+      const n = typeof value === "number" ? value : Number(String(value).trim());
+      if (!Number.isInteger(n) || n < 0 || n > 600) throw new Error(`${key}: whole minutes from 0 to 600`);
       return String(n);
     }
     case "flag":

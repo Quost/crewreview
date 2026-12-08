@@ -350,6 +350,12 @@ agentTimeout = "20m"
 maxDiffLines = 50000
 dailyRuns = 200               # most agent runs a day (each lens, verifier or attendant run counts one)
 
+[stats]                         # the time-saved estimate on the Statistics page (crewreview stats)
+minutesPerReview = 15           # minutes of your time each kind of work is worth: a guess, change it to your pace
+minutesPerReply = 3
+minutesPerFix = 10
+minutesPerConflict = 10         # a conflict or red-CI round fixed
+
 [review]
 settle = "3m"                 # wait after a new push
 ciMaxWait = "45m"             # wait for running CI up to this long

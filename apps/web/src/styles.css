@@ -1459,3 +1459,16 @@ pre.code {
   .blocked-item { flex-direction: column; }
   .pull-actions { margin-left: 0; }
 }
+
+/* ---- statistics ---- */
+.stats-heading { font-size: 1rem; margin: 24px 0 10px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.stat-grid .stat-card { padding: 16px 18px; }
+.stat-grid .stat-card .value { font-size: 1.6rem; }
+.stat-big { font-size: 1.5rem; margin: 0 0 8px; }
+.formula { margin: 0 0 10px; padding-left: 18px; }
+.field-inline select { min-width: 180px; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bar-cell { display: flex; align-items: center; gap: 8px; min-width: 180px; }
+.bar-cell .bar { display: inline-block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--accent); }
+.bar-cell .bar[style*="width: 0%"] { min-width: 0; background: transparent; }

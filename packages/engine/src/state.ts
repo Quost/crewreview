@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { StackLink } from "@crewreview/core";
+import { statsPayload, type StackLink, type StatsAttend, type StatsHead, type StatsItem, type StatsReview } from "@crewreview/core";
 
 /** `posting`: an approval took it and is posting it right now. */
 export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale";
@@ -196,6 +196,32 @@ export class Store {
   /** Take a fix to publish it, like `claimReview`. */
   claimAttend(id: number, from: AttendStatus, now = Date.now()): boolean {
     return this.db.query("UPDATE attends SET status = 'posting', updated_at = ? WHERE id = ? AND status = ?").run(now, id, from).changes === 1;
+  }
+
+  // ---- statistics (read only) ----
+
+  /**
+   * The rows statistics count, for one repository or all, changed since `since` (ms) or ever. Nothing is written.
+   * Attendant payloads are parsed here, so a damaged one leaves a run without detail instead of failing the query.
+   */
+  statsRows(o: { repo?: string; since?: number | null } = {}): { reviews: StatsReview[]; attends: StatsAttend[]; items: StatsItem[]; heads: StatsHead[] } {
+    const repo = o.repo ?? null;
+    const since = o.since ?? 0;
+    const reviews = this.db
+      .query("SELECT repo, number, status, event, findings, updated_at AS updatedAt FROM reviews WHERE (?1 IS NULL OR repo = ?1) AND updated_at >= ?2")
+      .all(repo, since) as StatsReview[];
+    const attends = (
+      this.db
+        .query("SELECT repo, number, status, commit_sha AS commitSha, payload, updated_at AS updatedAt FROM attends WHERE (?1 IS NULL OR repo = ?1) AND updated_at >= ?2")
+        .all(repo, since) as { repo: string; number: number; status: string; commitSha: string | null; payload: string | null; updatedAt: number }[]
+    ).map(({ payload, ...a }) => ({ ...a, payload: statsPayload(payload) }));
+    const items = this.db
+      .query("SELECT repo, number, status, updated_at AS updatedAt FROM attend_items WHERE (?1 IS NULL OR repo = ?1) AND updated_at >= ?2")
+      .all(repo, since) as StatsItem[];
+    const heads = this.db
+      .query("SELECT repo, number, first_seen AS firstSeen FROM heads WHERE (?1 IS NULL OR repo = ?1) AND first_seen >= ?2")
+      .all(repo, since) as StatsHead[];
+    return { reviews, attends, items, heads };
   }
 
   // ---- stacks ----

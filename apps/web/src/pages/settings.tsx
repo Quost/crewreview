@@ -11,7 +11,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "duration" | "count" | "count?" | "hours" | "flag" | "harness" | "harness?";
+type Kind = "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "harness" | "harness?";
 interface Field {
   key: string;
   kind: Kind;
@@ -80,6 +80,15 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
       ],
     },
+    {
+      title: t.t("web.settings.stats"),
+      fields: [
+        { key: "stats.minutesPerReview", kind: "minutes", label: t.t("web.settings.minutesPerReview"), help: t.t("web.settings.help.minutesPerReview") },
+        { key: "stats.minutesPerReply", kind: "minutes", label: t.t("web.settings.minutesPerReply"), help: t.t("web.settings.help.minutesPerReply") },
+        { key: "stats.minutesPerFix", kind: "minutes", label: t.t("web.settings.minutesPerFix"), help: t.t("web.settings.help.minutesPerFix") },
+        { key: "stats.minutesPerConflict", kind: "minutes", label: t.t("web.settings.minutesPerConflict"), help: t.t("web.settings.help.minutesPerConflict") },
+      ],
+    },
   ];
 
   const changed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== s.values[k]));
@@ -127,10 +136,10 @@ export function SettingsCard({ version }: { version: number }) {
     return (
       <input
         className={`mono ${result.key === f.key ? "invalid" : ""}`}
-        inputMode={f.kind.startsWith("count") ? "numeric" : undefined}
+        inputMode={f.kind.startsWith("count") || f.kind === "minutes" ? "numeric" : undefined}
         value={v === null || v === undefined ? "" : String(v)}
         placeholder={f.kind === "count?" ? (f.key === "limits.dailyRuns" ? t.t("web.settings.none") : t.t("web.limits.auto")) : undefined}
-        onChange={(e) => set(f.key, f.kind.startsWith("count") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
+        onChange={(e) => set(f.key, (f.kind.startsWith("count") || f.kind === "minutes") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
         aria-label={f.label}
         aria-describedby={hintId(f)}
         spellCheck={false}

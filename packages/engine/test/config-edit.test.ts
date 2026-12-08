@@ -65,6 +65,16 @@ settle = "2m"
   });
 });
 
+describe("the minutes behind the time-saved estimate", () => {
+  test("0 to 600 whole minutes are written under [stats]; anything else is refused", async () => {
+    const path = await file();
+    const r = await editConfig(path, { "stats.minutesPerReview": 20, "stats.minutesPerReply": 0, "stats.minutesPerFix": "12" });
+    expect("config" in r && r.config.stats).toEqual({ minutesPerReview: 20, minutesPerReply: 0, minutesPerFix: 12, minutesPerConflict: 10 });
+    expect(await readFile(path, "utf8")).toContain("[stats]");
+    for (const bad of [-1, 601, 1.5, "abc", null]) expect(await editConfig(path, { "stats.minutesPerFix": bad })).toMatchObject({ key: "stats.minutesPerFix" });
+  });
+});
+
 describe("the team, as the team page writes it", () => {
   const hand = `# my settings
 [harness]

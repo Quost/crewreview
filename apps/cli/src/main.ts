@@ -13,6 +13,7 @@ import { local } from "./commands/local.ts";
 import { repo } from "./commands/repo.ts";
 import { task } from "./commands/task.ts";
 import { daemon, status, ui } from "./commands/daemon.ts";
+import { stats } from "./commands/stats.ts";
 import { service, update } from "./commands/system.ts";
 import { reviewOne } from "./commands/review.ts";
 import { makeCtx } from "./ctx.ts";
@@ -44,6 +45,7 @@ function help(t: Translator): string {
     row("once", t.t("cli.cmd.once")),
     row("run [--open] [--no-ui]", t.t("cli.cmd.run")),
     row("status", t.t("cli.cmd.status")),
+    row("stats [--days <n>|all] [--repo <id>]", t.t("cli.cmd.stats")),
     row("ui", t.t("cli.cmd.ui")),
     row("service [install|uninstall]", t.t("cli.cmd.service")),
     row("update [--check]", t.t("cli.cmd.update")),
@@ -94,6 +96,11 @@ function help(t: Translator): string {
     "",
     `${t.t("cli.options")} (doctor):`,
     row("--conformance", t.t("cli.opt.conformance")),
+    "",
+    `${t.t("cli.options")} (stats):`,
+    row("--days <n>|all", t.t("cli.opt.days")),
+    row("--repo <id>", t.t("cli.opt.repo")),
+    row("--json", t.t("cli.opt.json")),
   ].join("\n");
 }
 
@@ -145,6 +152,7 @@ async function main(argv: string[]): Promise<number> {
       case: { type: "string" },
       open: { type: "boolean", default: false },
       port: { type: "string" },
+      days: { type: "string" },
       // Used by the desktop app, not listed in help.
       desktop: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
@@ -215,6 +223,8 @@ async function main(argv: string[]): Promise<number> {
         return await daemon(c, { loop: true, ui: !v["no-ui"], open: v.open, port: v.port ? Number(v.port) : undefined, desktop: v.desktop });
       case "status":
         return await status(c);
+      case "stats":
+        return await stats(c, { days: v.days, repo: v.repo, json: v.json });
       case "ui":
         return await ui(c, v.port ? Number(v.port) : undefined);
       default:

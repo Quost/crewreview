@@ -193,6 +193,10 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(await sh(["rev-parse", "refs/heads/discount-a"], remote)).toBe(row.commitSha!);
     expect(host.resolved).toEqual(["T1"]);
     expect(host.reReviews[0]).toContain("bia");
+    // The statistics read which threads were resolved, and which replies went out, from the saved run.
+    const saved = JSON.parse(store.getAttend(row.id)!.payload!);
+    expect(saved.resolved).toEqual(["thread:T1:T1-c1"]);
+    expect(saved.replied).toHaveLength(2);
     expect(parseMarker(host.replies[0]!.body)).toMatchObject({ kind: "reply", ref: "thread:T1:T1-c1" });
     expect(host.replies[0]!.body).toContain("fixed in");
     expect(existsSync(row.worktree!)).toBe(false);
@@ -217,6 +221,7 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     const done = await publishAttend(d, target, attendId);
     expect(done).toMatchObject({ kind: "done", replies: 1, resolved: 0, unresolved: 1, resolveError: "permission denied" });
     expect(store.getAttend(attendId)).toMatchObject({ status: "done", error: "permission denied" });
+    expect(JSON.parse(store.getAttend(attendId)!.payload!).resolved).toEqual([]);
     expect(store.attendDone(repo.id, 6).has("thread:T1:T1-c1")).toBe(true);
     expect(store.attendInbox()).toHaveLength(0);
   });

@@ -99,6 +99,8 @@ export interface AttendPayload {
   titleRefused?: string;
   /** The summary spoke of work, but nothing changed and nothing was fixed or answered. */
   noChange?: boolean;
+  /** Items whose thread this round resolved on the host: what the statistics count. */
+  resolved?: string[];
   /** The round's summary went out: a retry doesn't post it again. */
   summarized?: boolean;
   /** Said about the commit's author or signature: it is the host account's and unsigned, though signing was wanted. */
@@ -793,6 +795,8 @@ async function publishClaimed(d: AttendDeps, x: PrTarget, row: AttendRow & { pay
     }
     let replies = 0;
     let resolved = 0;
+    // From here on the run keeps which threads it resolved, even none (older runs didn't: statistics estimate those).
+    payload.resolved ??= [];
     const unresolved: string[] = [];
     for (const dec of payload.decisions) {
       // A needs-human item still gets its one-line reason, so the reviewer isn't left with silence; it stays open.
@@ -815,7 +819,10 @@ if (!posted.has(dec.key)) {
       if (dec.action === "fixed" && item.kind === "thread" && item.threadId && s.resolve && !alreadyResolved.has(item.threadId)) {
         // Resolving is a courtesy: the fix and the reply are already out. A failure is reported, not fatal.
         await host.resolve(pr, item.threadId).then(
-          () => resolved++,
+          () => {
+            resolved++;
+            payload.resolved = [...(payload.resolved ?? []), dec.key];
+          },
           (e) => unresolved.push(e instanceof Error ? e.message : String(e)),
         );
       }
@@ -848,7 +855,7 @@ if (!posted.has(dec.key)) {
       const askers = payload.items.filter((i) => !i.fromCrew && i.author).map((i) => i.author);
       reReview = await host.requestReReview(pr, [...reviewers, ...askers]).catch(() => false);
     }
-    d.store.updateAttend(attendId, { status: "done", error: unresolved[0]?.slice(0, 2000) ?? null });
+    d.store.updateAttend(attendId, { status: "done", payload: JSON.stringify(payload), error: unresolved[0]?.slice(0, 2000) ?? null });
     // Once the base is in after a merge below, later merges compare from the usual place again.
     if (payload.sync?.why === "restack" && row.commitSha) d.store.dropStackLink(repo.id, row.number);
     await finish();
