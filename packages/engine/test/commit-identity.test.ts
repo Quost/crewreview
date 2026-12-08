@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createTranslator } from "@crewreview/i18n";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git } from "../src/git.ts";
-import { gitCanCommit, identityArgs, NoCommitIdentityError, resolveCommitIdentity } from "../src/commit-identity.ts";
+import { gitCanCommit, identityArgs, isCommitSigned, NoCommitIdentityError, resolveCommitIdentity } from "../src/commit-identity.ts";
 import { runFailureText } from "../src/run-failure.ts";
 
 describe("identity arguments for one git command", () => {
@@ -87,7 +87,7 @@ describe("whether git can commit here", () => {
     try {
       expect(await gitCanCommit(dir)).toBe(true);
       const r = await resolveCommitIdentity(dir, { host: { commitIdentity: async () => Promise.reject(new Error("must not be asked")) }, t });
-      expect(r).toEqual({});
+      expect(r).toEqual({ signs: false });
     } finally {
       for (const k of KEYS.slice(4)) delete process.env[k];
     }
@@ -121,5 +121,91 @@ describe("whether git can commit here", () => {
     } finally {
       await rm(clone, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the [git] table in a real repository, with git's global config in a temp file", () => {
+  const KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "HOME", "XDG_CONFIG_HOME", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"];
+  const saved: Record<string, string | undefined> = {};
+  let root: string;
+  let repo: string;
+  const t = createTranslator("en");
+  const host = { commitIdentity: async () => ({ name: "Host", email: "1+host@users.noreply.github.com" }) };
+  const global = (text: string) => writeFile(process.env.GIT_CONFIG_GLOBAL!, text);
+
+  beforeAll(async () => {
+    for (const k of KEYS) saved[k] = process.env[k];
+    root = await mkdtemp(join(tmpdir(), "crewreview-signing-"));
+    repo = join(root, "repo");
+    process.env.GIT_CONFIG_GLOBAL = join(root, "gitconfig");
+    process.env.GIT_CONFIG_NOSYSTEM = "1";
+    process.env.HOME = root;
+    process.env.XDG_CONFIG_HOME = root;
+    for (const k of KEYS.slice(4)) delete process.env[k];
+    await global("[user]\n\tuseConfigOnly = true\n");
+    await git(["init", "-q", "-b", "main", repo], root);
+  });
+  afterAll(async () => {
+    for (const k of KEYS) saved[k] === undefined ? delete process.env[k] : (process.env[k] = saved[k]);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const cfg = { name: "Ana", email: "ana@example.com", signingKey: "/home/ana/.ssh/id.pub", gpgFormat: "ssh" as const, gpgProgram: "ssh-keygen" };
+
+  test("with git bare, [git] gives the identity and the signing arguments, over the host account", async () => {
+    await global("[user]\n\tuseConfigOnly = true\n");
+    const r = await resolveCommitIdentity(repo, { host, config: cfg, t });
+    expect(r.signs).toBe(true);
+    expect(r.note).toBeUndefined();
+    expect(identityArgs(r)).toEqual([
+      "-c", "user.name=Ana", "-c", "user.email=ana@example.com", "-c", "user.signingkey=/home/ana/.ssh/id.pub", "-c", "commit.gpgsign=true", "-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen",
+    ]);
+    // Nothing was written to git's config.
+    expect((await git(["config", "--global", "--get", "user.email"], repo)).code).not.toBe(0);
+  });
+
+  test("without [git], the host account's identity is unsigned", async () => {
+    const r = await resolveCommitIdentity(repo, { host, t });
+    expect(r.identity?.name).toBe("Host");
+    expect(r.signs).toBe(false);
+    expect(identityArgs(r)).toContain("commit.gpgsign=false");
+  });
+
+  test("[git] with sign=false never signs, even with a key", async () => {
+    const r = await resolveCommitIdentity(repo, { host, config: { ...cfg, sign: false }, t });
+    expect(r.identity?.name).toBe("Ana");
+    expect(r.signs).toBe(false);
+  });
+
+  test("git's own identity wins; [git] only adds signing when git wouldn't sign", async () => {
+    await global("[user]\n\tname = Git Own\n\temail = own@example.com\n");
+    const r = await resolveCommitIdentity(repo, { host, config: cfg, t });
+    expect(r.identity).toBeUndefined();
+    expect(r.signs).toBe(true);
+    expect(identityArgs(r)).toEqual(["-c", "user.signingkey=/home/ana/.ssh/id.pub", "-c", "commit.gpgsign=true", "-c", "gpg.format=ssh", "-c", "gpg.ssh.program=ssh-keygen"]);
+
+    await global("[user]\n\tname = Git Own\n\temail = own@example.com\n[commit]\n\tgpgsign = true\n");
+    expect(await resolveCommitIdentity(repo, { host, config: cfg, t })).toEqual({ signs: true });
+    await global("[user]\n\tname = Git Own\n\temail = own@example.com\n");
+    expect(await resolveCommitIdentity(repo, { host, t })).toEqual({ signs: false });
+  });
+
+  test.skipIf(process.platform === "win32")("a commit with a signature header counts as signed, one without doesn't", async () => {
+    await global("[user]\n\tname = Git Own\n\temail = own@example.com\n");
+    // A stand-in for gpg: it answers the way gpg does when it signs, so no real key is needed.
+    const fake = join(root, "fake-gpg.sh");
+    await writeFile(fake, '#!/bin/sh\ncat >/dev/null\necho "[GNUPG:] SIG_CREATED D 1 8 00 1 00 ABC" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\n\\nZmFrZQ==\\n-----END PGP SIGNATURE-----\\n"\n');
+    await chmod(fake, 0o755);
+    await writeFile(join(repo, "a.txt"), "a\n");
+    await git(["add", "-A"], repo);
+    const plain = await git(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "plain"], repo);
+    expect(plain.code).toBe(0);
+    const unsigned = (await git(["rev-parse", "HEAD"], repo)).stdout.trim();
+    const args = identityArgs({ signing: { signingKey: "FAKE", gpgSign: "true", gpgProgram: fake } });
+    const signed = await git([...args, "commit", "-q", "--allow-empty", "-m", "signed"], repo);
+    expect(signed.stderr).toBe("");
+    const head = (await git(["rev-parse", "HEAD"], repo)).stdout.trim();
+    expect(await isCommitSigned(repo, unsigned)).toBe(false);
+    expect(await isCommitSigned(repo, head)).toBe(true);
   });
 });

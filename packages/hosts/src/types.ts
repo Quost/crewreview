@@ -113,6 +113,12 @@ export interface HostAdapter {
   /** The name and email commits carry for the account this adapter is signed in as, when the host can say. */
   commitIdentity?(): Promise<CommitIdentity | undefined>;
   /**
+   * Whether a push to `branch` must carry signed commits (GitHub: a `required_signatures` rule or branch protection;
+   * GitLab: the project's push rule). An answer the account may not read counts as "no", not as an error. Kept for a
+   * few minutes per repository and branch.
+   */
+  requiresSignedCommits?(branch: string): Promise<boolean>;
+  /**
    * Let the host merge the pull request by itself once its required checks pass, with this method, or stop it
    * (`off`). When the host has nothing left to wait for, it merges right away at the head it was given (`merged`)
    * only with `mergeNow` (every check through); otherwise it says `waiting` and does nothing.

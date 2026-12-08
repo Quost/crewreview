@@ -11,7 +11,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "duration" | "count" | "count?" | "hours" | "flag" | "harness" | "harness?";
+type Kind = "duration" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?";
 interface Field {
   key: string;
   kind: Kind;
@@ -80,6 +80,17 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
       ],
     },
+    {
+      title: t.t("web.settings.git"),
+      fields: [
+        { key: "git.name", kind: "text?", label: t.t("web.settings.gitName"), help: t.t("web.settings.help.gitName") },
+        { key: "git.email", kind: "text?", label: t.t("web.settings.gitEmail"), help: t.t("web.settings.help.gitEmail") },
+        { key: "git.signingKey", kind: "text?", label: t.t("web.settings.gitSigningKey"), help: t.t("web.settings.help.gitSigningKey") },
+        { key: "git.gpgFormat", kind: "format?", label: t.t("web.settings.gitFormat"), help: t.t("web.settings.help.gitFormat") },
+        { key: "git.sign", kind: "flag?", label: t.t("web.settings.gitSign"), help: t.t("web.settings.help.gitSign") },
+        { key: "git.gpgProgram", kind: "text?", label: t.t("web.settings.gitProgram"), help: t.t("web.settings.help.gitProgram") },
+      ],
+    },
   ];
 
   const changed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== s.values[k]));
@@ -113,6 +124,25 @@ export function SettingsCard({ version }: { version: number }) {
   const input = (f: Field): ReactNode => {
     const v = draft[f.key];
     if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
+    if (f.kind === "format?")
+      return (
+        <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
+          <option value="">{t.t("web.settings.gitFormatDefault")}</option>
+          {["openpgp", "ssh", "x509"].map((x) => (
+            <option key={x} value={x}>
+              {x}
+            </option>
+          ))}
+        </select>
+      );
+    if (f.kind === "flag?")
+      return (
+        <select value={v === true ? "on" : v === false ? "off" : ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value === "on")} aria-label={f.label} aria-describedby={hintId(f)}>
+          <option value="">{t.t("web.settings.gitSignAuto")}</option>
+          <option value="on">{t.t("web.on")}</option>
+          <option value="off">{t.t("web.off")}</option>
+        </select>
+      );
     if (f.kind === "harness" || f.kind === "harness?")
       return (
         <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>

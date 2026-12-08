@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { COPILOT_REVIEWER_LOGINS, isTrustedBot, LEFT_OUT, firstSentence, globRegExp, MAX_REMOVALS, removablePaths, heldPaths, regenerationPlan, leftForOwner, parseMarker, roundSummary, makeMarker, parseAttendOutput, parseRawDiff, pendingItems, protectedFilesToEdit, sensitivePaths, settled, situationItems, ciCapped, ciIsGreen, ciRoundsInARow, specialModePaths, type AttendRules, type AttendThread } from "../src/index.ts";
+import { conflictVerdict, conflictWaitsOnYou, COPILOT_REVIEWER_LOGINS, isTrustedBot, LEFT_OUT, firstSentence, globRegExp, MAX_REMOVALS, removablePaths, heldPaths, regenerationPlan, leftForOwner, parseMarker, roundSummary, makeMarker, parseAttendOutput, parseRawDiff, pendingItems, protectedFilesToEdit, sensitivePaths, settled, situationItems, ciCapped, ciIsGreen, ciRoundsInARow, specialModePaths, type AttendRules, type AttendThread } from "../src/index.ts";
 
 const rules: AttendRules = { me: "quost", trustedBots: ["copilot"], fromCrew: false };
 const c = (id: string, author: string, body: string, createdAt = "2026-11-19T10:00:00Z", authorIsBot = false) => ({ id, author, authorIsBot, body, createdAt });
@@ -349,5 +349,58 @@ describe("files the attendant asks to delete", () => {
     const out = parseAttendOutput({ items: [{ key: "k", action: "fixed", reply: "" }], remove: [...many, 3, "", "f1"] }, items as never)!;
     expect(out.remove).toHaveLength(MAX_REMOVALS);
     expect(parseAttendOutput({ items: [] }, [])!.remove).toEqual([]);
+  });
+});
+
+describe("what a round did about a conflict", () => {
+  const base = { merged: true, unresolved: [] as string[], generatorFailed: false, toResolve: 3, edited: true, agent: { action: "fixed" as const, reply: "" }, attempts: 0, maxAttempts: 3 };
+
+  test("merged, no markers left, the agent says fixed: resolved", () => {
+    expect(conflictVerdict(base)).toEqual({ kind: "resolved" });
+  });
+
+  test("markers left is a failed try, whatever the agent says", () => {
+    expect(conflictVerdict({ ...base, unresolved: ["a.ts"] })).toEqual({ kind: "retry" });
+    expect(conflictVerdict({ ...base, unresolved: ["a.ts"], agent: { action: "needs-human", reply: "" } })).toEqual({ kind: "retry" });
+  });
+
+  test("needs-human with no reason and nothing edited is a failed try, even when no marker is left", () => {
+    expect(conflictVerdict({ ...base, edited: false, agent: { action: "needs-human", reply: "  " } })).toEqual({ kind: "retry" });
+  });
+
+  test("files the agent edited and left with no marker are resolved, whatever it labelled them", () => {
+    expect(conflictVerdict({ ...base, agent: { action: "needs-human", reply: "" } })).toEqual({ kind: "resolved" });
+  });
+
+  test("nothing left for the agent (a generator did it all): resolved, whatever it said", () => {
+    expect(conflictVerdict({ ...base, toResolve: 0, edited: false, agent: { action: "needs-human", reply: "" } })).toEqual({ kind: "resolved" });
+    expect(conflictVerdict({ ...base, toResolve: 0, unresolved: ["a.ts"] })).toEqual({ kind: "retry" });
+  });
+
+  test("nothing to merge is a failed try, not a resolution", () => {
+    expect(conflictVerdict({ ...base, merged: false })).toEqual({ kind: "retry" });
+  });
+
+  test("a written reason is the agent's verdict and goes to a person at once", () => {
+    expect(conflictVerdict({ ...base, unresolved: ["a.ts"], agent: { action: "needs-human", reply: "The two sides want opposite behavior." } })).toEqual({ kind: "human", cause: "agent" });
+  });
+
+  test("a failed generator goes to a person at once", () => {
+    expect(conflictVerdict({ ...base, generatorFailed: true })).toEqual({ kind: "human", cause: "generator" });
+  });
+
+  test("the last try that fails gives the conflict to a person", () => {
+    expect(conflictVerdict({ ...base, unresolved: ["a.ts"], attempts: 1 })).toEqual({ kind: "retry" });
+    expect(conflictVerdict({ ...base, unresolved: ["a.ts"], attempts: 2 })).toEqual({ kind: "give-up" });
+  });
+
+  test("the conflict waits on you when the host still reports it and its item for this head is left or given up", () => {
+    const blocked = (status: string, key = "conflict:h1") => [{ key, status }];
+    expect(conflictWaitsOnYou({ conflicts: true, headSha: "h1", blocked: blocked("needs-human") })).toBe(true);
+    expect(conflictWaitsOnYou({ conflicts: true, headSha: "h1", blocked: blocked("gave-up") })).toBe(true);
+    expect(conflictWaitsOnYou({ conflicts: true, headSha: "h1", blocked: blocked("trying") })).toBe(false);
+    expect(conflictWaitsOnYou({ conflicts: true, headSha: "h2", blocked: blocked("needs-human") })).toBe(false);
+    expect(conflictWaitsOnYou({ conflicts: false, headSha: "h1", blocked: blocked("needs-human") })).toBe(false);
+    expect(conflictWaitsOnYou({ conflicts: undefined, headSha: "h1", blocked: blocked("needs-human") })).toBe(false);
   });
 });

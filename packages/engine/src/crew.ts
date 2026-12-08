@@ -529,6 +529,12 @@ export class CrewDaemon {
       "harness.default": c.harness.default,
       "harness.verifier": c.harness.verifier ?? null,
       "updates.check": c.updates.check,
+      "git.name": c.git.name ?? null,
+      "git.email": c.git.email ?? null,
+      "git.signingKey": c.git.signingKey ?? null,
+      "git.gpgFormat": c.git.gpgFormat ?? null,
+      "git.sign": c.git.sign ?? null,
+      "git.gpgProgram": c.git.gpgProgram ?? null,
     };
     return { values, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
   }

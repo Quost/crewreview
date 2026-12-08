@@ -65,6 +65,27 @@ settle = "2m"
   });
 });
 
+describe("the commit identity and signing, as the settings page writes them", () => {
+  test("[git] is written line by line, read back, and removed with an empty value", async () => {
+    const path = await file('# mine\n[schedule]\ninterval = "10m"\n');
+    const r = await editConfig(path, { "git.name": "Ana", "git.email": "ana@example.com", "git.signingKey": "~/.ssh/id.pub", "git.gpgFormat": "ssh", "git.sign": true, "git.gpgProgram": "ssh-keygen" });
+    expect("config" in r && r.config.git).toEqual({ name: "Ana", email: "ana@example.com", signingKey: "~/.ssh/id.pub", gpgFormat: "ssh", sign: true, gpgProgram: "ssh-keygen" });
+    expect(await readFile(path, "utf8")).toContain("# mine");
+    const off = await editConfig(path, { "git.sign": false, "git.gpgProgram": "" });
+    expect("config" in off && off.config.git).toMatchObject({ sign: false, signingKey: "~/.ssh/id.pub" });
+    expect("config" in off && off.config.git.gpgProgram).toBeUndefined();
+    const auto = await editConfig(path, { "git.sign": null });
+    expect("config" in auto && auto.config.git.sign).toBeUndefined();
+  });
+
+  test("a format git doesn't know is refused and nothing is written", async () => {
+    const path = await file("");
+    expect(await editConfig(path, { "git.gpgFormat": "pgp" })).toMatchObject({ key: "git.gpgFormat" });
+    expect(await editConfig(path, { "git.sign": "yes" })).toMatchObject({ key: "git.sign" });
+    expect(await readFile(path, "utf8")).toBe("");
+  });
+});
+
 describe("the team, as the team page writes it", () => {
   const hand = `# my settings
 [harness]

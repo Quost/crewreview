@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chooseCommitIdentity, wantsSigning } from "../src/index.ts";
+import { chooseCommitIdentity, commitIsSigned, commitsWillBeSigned, signatureGate, signingFromConfig, wantsSigning } from "../src/index.ts";
 
 const me = { name: "Ana", email: "ana@example.com" };
 const ready = { ready: true };
@@ -53,5 +53,58 @@ describe("signing booleans", () => {
   test("git's spellings of true", () => {
     for (const v of ["true", "TRUE", "yes", "on", "1", " true "]) expect(wantsSigning(v)).toBe(true);
     for (const v of ["false", "no", "off", "0", "", undefined]) expect(wantsSigning(v)).toBe(false);
+  });
+});
+
+describe("the [git] table in config.toml", () => {
+  const cfg = { ...me, signingKey: "~/.ssh/id.pub", gpgFormat: "ssh" as const };
+
+  test("a key alone turns signing on; sign=false turns it off; sign=true needs no key", () => {
+    expect(signingFromConfig(cfg)).toEqual({ gpgSign: "true", signingKey: "~/.ssh/id.pub", gpgFormat: "ssh" });
+    expect(signingFromConfig({ ...cfg, sign: false })).toBeUndefined();
+    expect(signingFromConfig({ sign: true })).toEqual({ gpgSign: "true" });
+    expect(signingFromConfig(me)).toBeUndefined();
+    expect(signingFromConfig(undefined)).toBeUndefined();
+  });
+
+  test("the signing program is gpg.ssh.program for ssh and gpg.program otherwise", () => {
+    expect(signingFromConfig({ ...cfg, gpgProgram: "/bin/ssh-keygen" })).toMatchObject({ sshProgram: "/bin/ssh-keygen" });
+    expect(signingFromConfig({ sign: true, gpgFormat: "openpgp", gpgProgram: "/bin/gpg2" })).toMatchObject({ gpgProgram: "/bin/gpg2" });
+  });
+
+  test("order: worktree, then clone, then [git], then the host account", () => {
+    expect(chooseCommitIdentity({ worktree: ready, config: cfg, host })).toEqual({ kind: "worktree", signing: signingFromConfig(cfg) });
+    expect(chooseCommitIdentity({ worktree: { ready: true, gpgSign: "true" }, config: cfg })).toEqual({ kind: "worktree" });
+    expect(chooseCommitIdentity({ worktree: bare, clone: { name: "C", email: "c@x.io" }, config: cfg, host })).toMatchObject({ source: "clone", identity: { name: "C", email: "c@x.io" }, signing: signingFromConfig(cfg) });
+    expect(chooseCommitIdentity({ worktree: bare, clone: { name: "C", email: "c@x.io", signingKey: "K" }, config: cfg })).toMatchObject({ source: "clone", signing: { signingKey: "K" } });
+    expect(chooseCommitIdentity({ worktree: bare, config: cfg, host })).toEqual({ kind: "override", source: "config", identity: me, signing: signingFromConfig(cfg) });
+    expect(chooseCommitIdentity({ worktree: bare, config: me, host })).toEqual({ kind: "override", source: "config", identity: me });
+    expect(chooseCommitIdentity({ worktree: bare, config: { signingKey: "K" }, host })).toMatchObject({ source: "host", identity: host, signing: { signingKey: "K", gpgSign: "true" } });
+  });
+});
+
+describe("keeping unsigned commits off branches that refuse them", () => {
+  test("the gate refuses only when signatures are required and the commit won't be signed", () => {
+    expect(signatureGate({ required: true, willSign: false })).toEqual({ ok: false, reason: "unsigned-required" });
+    expect(signatureGate({ required: true, willSign: true })).toEqual({ ok: true });
+    expect(signatureGate({ required: false, willSign: false })).toEqual({ ok: true });
+    expect(signatureGate({ required: undefined, willSign: false })).toEqual({ ok: true });
+  });
+
+  test("a commit will be signed when the settings or git's own config say so; the host identity never is", () => {
+    expect(commitsWillBeSigned({ gpgSign: "true", signingKey: "K" }, undefined)).toBe(true);
+    expect(commitsWillBeSigned({ gpgSign: "false" }, "true")).toBe(false);
+    expect(commitsWillBeSigned({ signingKey: "K" }, undefined)).toBe(true);
+    expect(commitsWillBeSigned(undefined, "yes")).toBe(true);
+    expect(commitsWillBeSigned(undefined, undefined)).toBe(false);
+  });
+
+  test("a commit is signed by git's letter or by its gpgsig header", () => {
+    expect(commitIsSigned({ status: "N" })).toBe(false);
+    expect(commitIsSigned({ status: "" })).toBe(false);
+    expect(commitIsSigned({ status: "G" })).toBe(true);
+    expect(commitIsSigned({ status: "E" })).toBe(true);
+    expect(commitIsSigned({ raw: "tree a\nauthor x\ngpgsig -----BEGIN SSH SIGNATURE-----\n abc\n -----END SSH SIGNATURE-----\n\nmessage" })).toBe(true);
+    expect(commitIsSigned({ raw: "tree a\nauthor x\n\nsays gpgsig in the body\ngpgsig x" })).toBe(false);
   });
 });
