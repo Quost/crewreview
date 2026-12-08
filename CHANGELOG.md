@@ -4,6 +4,18 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **A status line on each pull request in the dashboard.** The Pull requests page now shows, in one line of badges,
+  whether the pull request is approved (and by whom), has changes requested or is waiting for review, who a review
+  was requested from (people and teams), how CI is doing (green, with warnings, running, red with the failing job
+  names, or none), how many review threads are still open, and whether the host's auto-merge is on and whether the
+  crew turned it on, plus its base branch and when it last changed. Approvals follow the same rules as auto-merge:
+  the latest say of each person counts, bots and the author are left out, a dismissal takes it back, and an approval
+  of an older commit shows as outdated. The extra reads (reviews, threads, checks) are kept for a minute per head and
+  update, run a few at a time, and never hold the page back: it fills in as they land, and one pull request the host
+  fails on doesn't affect the others.
+
 ## 0.32.0 — 2026-12-07
 
 ### Added
