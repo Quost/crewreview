@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./seat-choices": "./src/seat-choices.ts",
+    "./stats": "./src/stats.ts",
     "./order": "./src/order.ts"
   },
   "dependencies": {

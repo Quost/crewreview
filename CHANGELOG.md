@@ -6,6 +6,14 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- **A Statistics page and `crewreview stats`.** See what the crew did over today, 7 days, 30 days or all time, for
+  one repository or all: pull requests reviewed, reviews and findings posted, pull requests attended, replies
+  posted, threads resolved, fixes committed, conflict and CI rounds handled, items left to you or given up, agent
+  runs and failures by agent, and the median time from a comment to the answer. A per-day table shows the trend.
+  The time saved is an estimate with its formula on screen: each kind of work times minutes you can set under
+  `[stats]` in config.toml or in Settings (defaults: 15 per review, 3 per reply, 10 per fix, 10 per conflict or
+  CI round). Auto-merge isn't counted, as the crew keeps no record of it. Threads resolved are exact from this
+  version on; earlier answers count their fixed threads. The API has `GET /api/stats?days=&repo=`.
 - **Cancel a running job.** Each running review or answer on the Now page has a Cancel button, and
   `crewreview cancel <repo> <number>` does the same from the terminal. The agents and the project's checks are
   stopped, the worktree is removed and the run is recorded as cancelled: it doesn't count as a failed try, no item

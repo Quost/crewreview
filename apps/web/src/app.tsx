@@ -5,6 +5,7 @@ import { AccountPage } from "./pages/account.tsx";
 import { HistoryPage } from "./pages/history.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
 import { LimitsPage } from "./pages/limits.tsx";
+import { StatsPage } from "./pages/stats.tsx";
 import { TasksPage } from "./pages/tasks.tsx";
 import { TeamPage } from "./pages/team.tsx";
 import { NowPage } from "./pages/now.tsx";
@@ -12,7 +13,7 @@ import { PullsPage } from "./pages/pulls.tsx";
 import { ReposPage } from "./pages/repos.tsx";
 import { SetupPage } from "./pages/setup.tsx";
 
-const PAGES = ["setup", "now", "pulls", "inbox", "tasks", "history", "repos", "team", "limits", "account"] as const;
+const PAGES = ["setup", "now", "pulls", "inbox", "tasks", "history", "stats", "repos", "team", "limits", "account"] as const;
 type Page = (typeof PAGES)[number];
 
 function pageFromHash(): Page {
@@ -140,6 +141,7 @@ export function App() {
     { id: "inbox", label: t.t("web.nav.inbox"), badge: st?.inbox || undefined },
     { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined },
     { id: "history", label: t.t("web.nav.history") },
+    { id: "stats", label: t.t("web.nav.stats") },
     { id: "repos", label: t.t("web.nav.repos") },
     { id: "team", label: t.t("web.nav.team") },
     { id: "limits", label: t.t("web.nav.limits") },
@@ -195,6 +197,7 @@ export function App() {
           {page === "pulls" && <PullsPage data={pulls} reload={loadPulls} />}
           {page === "inbox" && <InboxPage version={live.version.inbox} />}
           {page === "history" && <HistoryPage version={live.version.history} />}
+          {page === "stats" && <StatsPage version={live.version.history + live.version.repos} />}
           {page === "repos" && <ReposPage version={live.version.repos} />}
           {page === "limits" && <LimitsPage version={live.version.settings} agentsVersion={live.version.harnesses} />}
           {page === "account" && <AccountPage />}

@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
+import { parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { REVIEW_MODES } from "./repos.ts";
 
@@ -228,6 +229,13 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
     }
     if (p === "/api/skills" && m === "GET") return json(crew.skills());
     // Crew mode tasks: list, one with its ledger, a new one, and your approvals.
+    if (p === "/api/stats" && m === "GET") {
+      const days = parseStatsDays(url.searchParams.get("days") ?? "7");
+      const repo = url.searchParams.get("repo") ?? undefined;
+      if (days === undefined) return json({ error: "days" }, 400);
+      if (repo !== undefined && !/^[a-z0-9._-]+$/.test(repo)) return json({ error: "repo" }, 400);
+      return json(crew.stats(days, repo));
+    }
     if (p === "/api/tasks" && m === "GET") return json(await crew.tasks());
     if (p === "/api/tasks" && m === "POST") {
       const b = await body();
