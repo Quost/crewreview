@@ -150,6 +150,8 @@ const RepoEntry = z
 
 const ReposFile = z.object({ repo: z.array(RepoEntry).default([]) }).strict();
 
+/** The schema of a linked repository, for tests that walk it. */
+export { RepoEntry as RepoEntrySchema };
 export type RepoEntry = z.output<typeof RepoEntry>;
 export type ReviewSettings = z.output<typeof ReviewSettings>;
 export type AttendSettings = z.output<typeof AttendSettings>;

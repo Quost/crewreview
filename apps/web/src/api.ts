@@ -31,6 +31,26 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
+/** Fetch a file from the daemon with the token and hand it to the browser's download. Resolves to false on any error. */
+export async function download(path: string, fallbackName: string): Promise<boolean> {
+  try {
+    const res = await fetch(path, { headers: { authorization: `Bearer ${sessionStorage.getItem(KEY) ?? ""}`, "x-crewreview": "1" } });
+    if (!res.ok) return false;
+    const name = /filename="([^"\\/]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The request never reached the daemon: it stopped, or the page outlived it. */
 export const unreachable = (err: unknown) => err instanceof TypeError;
 

@@ -403,6 +403,34 @@ export class Store {
     else this.db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
   }
 
+  // ---- for the technical report ----
+
+  /** Reviews touched since `since` (epoch ms), newest first, at most `limit`. */
+  reviewsSince(since: number, repo?: string, limit = 2000): ReviewRow[] {
+    return this.db.query(`SELECT ${COLS} FROM reviews WHERE updated_at >= ? AND (? IS NULL OR repo = ?) ORDER BY id DESC LIMIT ?`).all(since, repo ?? null, repo ?? null, limit) as ReviewRow[];
+  }
+
+  attendsSince(since: number, repo?: string, limit = 2000): AttendRow[] {
+    return this.db.query(`SELECT ${ATTEND_COLS} FROM attends WHERE updated_at >= ? AND (? IS NULL OR repo = ?) ORDER BY id DESC LIMIT ?`).all(since, repo ?? null, repo ?? null, limit) as AttendRow[];
+  }
+
+  /** Items that wait on a person, were given up, ignored or half-tried, touched since `since`. */
+  openItemsSince(since: number, repo?: string): { repo: string; number: number; key: string; status: ItemStatus; attempts: number; updatedAt: number; reason?: string }[] {
+    return this.db
+      .query("SELECT repo, number, key, status, attempts, updated_at AS updatedAt, reason FROM attend_items WHERE status != 'handled' AND updated_at >= ? AND (? IS NULL OR repo = ?) ORDER BY updated_at DESC")
+      .all(since, repo ?? null, repo ?? null)
+      .map((r) => { const { reason, ...rest } = r as { repo: string; number: number; key: string; status: ItemStatus; attempts: number; updatedAt: number; reason: string | null }; return reason ? { ...rest, reason } : rest; });
+  }
+
+  /** Pull requests where the host refused auto-merge for the head the crew tried. */
+  autoMergeRefusals(repo?: string): { repo: string; number: number }[] {
+    const rows = this.db.query("SELECT key FROM meta WHERE key LIKE 'auto-merge-no:%'").all() as { key: string }[];
+    return rows
+      .map((r) => /^auto-merge-no:(.+)#(\d+)$/.exec(r.key))
+      .filter((m): m is RegExpExecArray => m !== null && (repo === undefined || m[1] === repo))
+      .map((m) => ({ repo: m[1]!, number: Number(m[2]) }));
+  }
+
   startAttend(r: { repo: string; number: number; title: string; url: string; headSha: string }, now = Date.now()): number {
     const res = this.db
       .query("INSERT INTO attends (repo, number, title, url, head_sha, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'running', ?, ?)")

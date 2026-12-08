@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type HistoryRow } from "../api.ts";
+import { api, download, type HistoryRow } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
@@ -8,12 +8,30 @@ const TONE: Record<string, "ok" | "warn" | "bad" | "neutral" | "live"> = { poste
 export function HistoryPage({ version }: { version: number }) {
   const t = useT();
   const [rows, setRows] = useState<HistoryRow[] | undefined>();
+  const [building, setBuilding] = useState(false);
+  const [reportFailed, setReportFailed] = useState(false);
+  const getReport = async () => {
+    setBuilding(true);
+    setReportFailed(false);
+    setReportFailed(!(await download("/api/report", "crewreview-report.md")));
+    setBuilding(false);
+  };
   useEffect(() => {
     api.get<HistoryRow[]>("/api/history?limit=100").then(setRows, () => setRows([]));
   }, [version]);
   return (
     <>
-      <SectionHead title={t.t("web.nav.history")} />
+      <SectionHead
+        title={t.t("web.nav.history")}
+        actions={
+          <>
+            {reportFailed && <span className="bad-text small">{t.t("web.report.failed")}</span>}
+            <button className="btn ghost" onClick={getReport} disabled={building} title={t.t("web.report.hint")}>
+              {t.t("web.report.download")}
+            </button>
+          </>
+        }
+      />
       <Card>
         {rows && rows.length === 0 ? (
           <Empty>{t.t("web.history.empty")}</Empty>

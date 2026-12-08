@@ -21,6 +21,7 @@ import { PullFactsCache } from "./pull-status.ts";
 import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
+import { createTechReport, type TechReportOptions, type TechReportResult } from "./tech-report.ts";
 import { builtinSkills } from "./skills.ts";
 import { readStats } from "./stats.ts";
 import { SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
@@ -1146,6 +1147,12 @@ export class CrewDaemon {
       } catch {}
     }
     return total;
+  }
+
+  /** The technical report, for the dashboard's download button. Nothing is sent anywhere. */
+  async techReport(opts: TechReportOptions = {}): Promise<TechReportResult> {
+    const o = this.o;
+    return createTechReport({ dirs: o.dirs, config: o.config, version: o.version, store: o.store, conformance: o.conformance, registry: o.registry, repos: await this.repos() }, opts);
   }
 
   limits() {

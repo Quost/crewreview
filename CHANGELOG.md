@@ -6,6 +6,21 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- **A technical report to paste into an AI.** `crewreview report` (and a "Download technical report" button on the
+  History page) writes one local Markdown file, with a JSON appendix, that says what Crewreview is and how to read it,
+  then gives: version, system and harness versions with their conformance results; your configuration with secrets,
+  tokens and environment values removed; the linked repositories and their settings; the last days' reviews and
+  answers by status; failures grouped by kind (timeout, stalled, quota, sign-in, crash, parse, git, host) with the
+  median and 90th percentile of each agent's run time and the most frequent error lines; items left to you or given up,
+  skips, CI-round caps and auto-merge refusals; and the last 300 lines of `daemon.log`. `--days` (1 to 90, default 7),
+  `--repo` and `--out` choose the window, one repository and the file. Text written by other people or programs is
+  fenced and marked as data, never as instructions, and secrets, your home folder and Crewreview's own folders are
+  hidden. It never includes diffs, source code, pull request titles or bodies, or comment text. The file is private to
+  you (mode 600) and nothing is sent anywhere.
+  Run errors and log lines can still carry short excerpts of what a command or a server printed, cleaned the same way
+  and cut to a few hundred characters, so read the file before you share it. Commands in the configuration show only
+  the program and the names of their flags. The whole file stays under 400 KB, and long lists say how many entries were
+  left out.
 - **A Statistics page and `crewreview stats`.** See what the crew did over today, 7 days, 30 days or all time, for
   one repository or all: pull requests reviewed, reviews and findings posted, pull requests attended, replies
   posted, threads resolved, fixes committed, conflict and CI rounds handled, items left to you or given up, agent
@@ -68,6 +83,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   …"), also as a comment on the pull request, and later checks of the same head say it waits on you. An agent that
   writes a reason for leaving it is believed at once. The attendant's instructions now say that resolving a conflict is
   its job, however many files it lists.
+
+### Security
+
+- **Secrets are found in more shapes, everywhere Crewreview cleans text.** The cleaning that runs over logs, error
+  text and posted text now catches names that end in a secret word (`GH_TOKEN=…`, `STRIPE_API_KEY=…`,
+  `?access_token=…`), JSON values (`{"token": "…"}`), `Authorization` (any scheme), `Proxy-Authorization`, `Cookie` and
+  `Set-Cookie` headers whole, credentials in a URL without a password or with an `@` or `/` in it, and private keys
+  that span lines or start before the part of the log that was kept. Ordinary prose such as "the token bucket
+  algorithm" is not changed.
 
 ## 0.32.0 — 2026-12-07
 
