@@ -1,4 +1,6 @@
 import { parseMarker, type CiState, type PullRequest } from "@crewreview/core";
+import { unreadable } from "./github.ts";
+import { SIGNATURE_RULE_TTL_MS, TtlCache } from "./ttl.ts";
 import { HostError, paginate, type HttpResponse, type Transport } from "./transport.ts";
 import type { Checks, HostAdapter, InlineComment, Permission, PostResult, RepoRef, Thread } from "./types.ts";
 
@@ -52,9 +54,22 @@ export function gitlabCiState(jobs: any[]): Checks {
 export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
   const project = `/projects/${encodeURIComponent(repo.slug)}`;
   let me: string | undefined;
+  const signatures = new TtlCache<boolean>(SIGNATURE_RULE_TTL_MS);
 
   const self: HostAdapter = {
     repo,
+
+    // GitLab's push rule belongs to the project, not to a branch.
+    requiresSignedCommits() {
+      return signatures.get("project", async () => {
+        try {
+          return (await t.request("GET", `${project}/push_rule`)).data?.reject_unsigned_commits === true;
+        } catch (e) {
+          if (unreadable(e)) return false;
+          throw e;
+        }
+      });
+    },
 
     async whoami() {
       me ??= (await t.request("GET", "/user")).data.username as string;

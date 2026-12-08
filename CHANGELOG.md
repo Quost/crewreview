@@ -18,6 +18,27 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   The page reloads once when a batch of reads is done, only the Pull requests page asks for them, a part that fails
   keeps its last value marked as possibly out of date, and after a total failure the retry wait doubles up to five
   minutes (and honours the host's Retry-After or rate-limit reset).
+- **A `[git]` table for who Crewreview's commits are by and whether they are signed.** `name`, `email`,
+  `signingKey`, `gpgFormat` (`openpgp`, `ssh` or `x509`), `sign` and `gpgProgram` in config.toml, also under Commits in
+  Settings. Order: git's own settings in the checkout, then the linked clone, then `[git]`, then your host account
+  (unsigned). A signing key turns signing on; `sign = false` turns it off. When git already has an identity but doesn't
+  sign, `[git]` adds only the signing.
+
+### Fixed
+
+- **Unsigned commits are never pushed to a branch that requires signatures.** Since 0.32.0, a machine with no git
+  identity committed as your host account, unsigned, and pushed to pull requests whose base branch needs signed commits
+  (GitHub rulesets, branch protection or GitLab's push rule), which left them unmergeable. The host is now asked, kept
+  for 10 minutes, and without a way to sign the round doesn't commit or push: it fails with a message that says how to
+  set signing up, without using up the item's attempts. Replies still go out, and what needs a commit waits. After the
+  commit, Crewreview checks it carries a signature before pushing. Tasks stop the same way.
+- **A conflict the agent couldn't resolve is no longer forgotten.** An answer of needs-human with no reason, or
+  conflict markers left in the files, was recorded as done for that head, so every later check said "nothing to
+  answer" while the pull request stayed conflicted. It now counts as a failed try and comes back at the next check.
+  After the usual attempts it is left to you with the reason ("couldn't resolve the conflict with main in 12 files:
+  …"), also as a comment on the pull request, and later checks of the same head say it waits on you. An agent that
+  writes a reason for leaving it is believed at once. The attendant's instructions now say that resolving a conflict is
+  its job, however many files it lists.
 
 ## 0.32.0 — 2026-12-07
 
