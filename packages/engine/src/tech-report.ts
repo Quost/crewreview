@@ -125,12 +125,14 @@ async function runsOf(rows: readonly { jobDir: string | null }[]): Promise<RunIn
   for (const row of rows.filter((r) => r.jobDir).slice(0, MAX_REPORTS_READ)) {
     try {
       const rep = JSON.parse(await readFile(join(row.jobDir!, "report.json"), "utf8")) as Pick<ReviewReport, "lenses" | "verifier">;
-      for (const l of rep.lenses ?? []) {
+      const text = (v: unknown, fallback = "?") => (typeof v === "string" && v !== "" ? v : fallback);
+      const ms = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+      for (const l of Array.isArray(rep.lenses) ? rep.lenses : []) {
         if (l.status === "skipped") continue;
-        out.push({ role: `lens:${l.lens}`, harness: l.harness, ...(l.seat ? { seat: l.seat } : {}), status: l.status === "ok" ? "ok" : "failed", durationMs: l.durationMs, ...(l.error ? { error: l.error } : {}) });
+        out.push({ role: `lens:${text(l.lens)}`, harness: text(l.harness), ...(l.seat ? { seat: text(l.seat) } : {}), status: l.status === "ok" ? "ok" : "failed", durationMs: ms(l.durationMs), ...(l.error ? { error: text(l.error, "crash") } : {}) });
       }
       const v = rep.verifier;
-      if (v?.ran && v.durationMs !== undefined) out.push({ role: "verifier", harness: v.harness ?? "?", ...(v.seat ? { seat: v.seat } : {}), status: v.ok === false ? "failed" : "ok", durationMs: v.durationMs, ...(v.error ? { error: v.error } : {}) });
+      if (v?.ran && typeof v.durationMs === "number") out.push({ role: "verifier", harness: text(v.harness), ...(v.seat ? { seat: text(v.seat) } : {}), status: v.ok === false ? "failed" : "ok", durationMs: ms(v.durationMs), ...(v.error ? { error: text(v.error, "crash") } : {}) });
     } catch {
       // A report that was cleaned up or never written: its row still counts, its agents can't.
     }
@@ -138,7 +140,20 @@ async function runsOf(rows: readonly { jobDir: string | null }[]): Promise<RunIn
   return out;
 }
 
-function harnessOfPayload(payload: string | null): string | undefined {
+/** Map the rows, leaving out one that can't be read (a corrupt value in the store) instead of failing the report. */
+function mapRows<T, U>(rows: readonly T[], f: (row: T) => U): U[] {
+  const out: U[] = [];
+  for (const row of rows) {
+    try {
+      out.push(f(row));
+    } catch {
+      // One bad row is not worth the whole report.
+    }
+  }
+  return out;
+}
+
+export function harnessOfPayload(payload: string | null): string | undefined {
   try {
     const h = (JSON.parse(payload ?? "null") as { harness?: unknown } | null)?.harness;
     return typeof h === "string" ? h : undefined;
@@ -159,9 +174,9 @@ export async function createTechReport(d: TechReportDeps, o: TechReportOptions =
 
   const reviewRows = d.store.reviewsSince(since, repo);
   const attendRows = d.store.attendsSince(since, repo);
-  const reviews: ReviewInput[] = reviewRows.map((r) => ({ repo: r.repo, number: r.number, status: r.status, error: r.error, note: r.note, createdAt: r.createdAt, updatedAt: r.updatedAt }));
-  const attends: AttendInput[] = attendRows.map((a) => ({ repo: a.repo, number: a.number, status: a.status, error: a.error, note: a.note, createdAt: a.createdAt, updatedAt: a.updatedAt, harness: harnessOfPayload(a.payload) }));
-  const items: ItemInput[] = d.store.openItemsSince(since, repo).map((i) => ({ repo: i.repo, number: i.number, key: i.key, status: i.status, attempts: i.attempts, updatedAt: i.updatedAt, ...(i.reason ? { reason: i.reason } : {}) }));
+  const reviews: ReviewInput[] = mapRows(reviewRows, (r) => ({ repo: r.repo, number: r.number, status: r.status, error: r.error, note: r.note, createdAt: r.createdAt, updatedAt: r.updatedAt }));
+  const attends: AttendInput[] = mapRows(attendRows, (a) => ({ repo: a.repo, number: a.number, status: a.status, error: a.error, note: a.note, createdAt: a.createdAt, updatedAt: a.updatedAt, harness: harnessOfPayload(a.payload) }));
+  const items: ItemInput[] = mapRows(d.store.openItemsSince(since, repo), (i) => ({ repo: i.repo, number: i.number, key: i.key, status: i.status, attempts: i.attempts, updatedAt: i.updatedAt, ...(i.reason ? { reason: i.reason } : {}) }));
 
   // A red CI that kept coming back until the cap stopped the fixes: the rounds since CI was last green.
   const caps: { repo: string; number: number; rounds: number; max: number }[] = [];

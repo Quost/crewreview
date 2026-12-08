@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTechReport, classifyFailure, durationStats, itemKind, percentile, redactConfig, renderTechReport, tailLines, topErrorLines, truncate, type TechReportInput } from "../src/index.ts";
+import { buildTechReport, classifyFailure, durationStats, itemKind, MAX_REPORT_BYTES, percentile, redactCommand, redactCommandLine, redactConfig, renderTechReport, splitCommandLine, tailLines, topErrorLines, truncate, type TechReportInput } from "../src/index.ts";
 
 const TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -92,13 +92,70 @@ describe("redactConfig", () => {
     expect(out.language).toBe("pt-BR");
     expect(out.limits.agentTimeout).toBe(1200000);
     const acp = out.harness.acp[0];
-    expect(acp.command).toEqual(["agent", "--token", "[REDACTED]", "--api-key=[REDACTED]", "--model", "m", "GH_TOKEN=[REDACTED]"]);
+    expect(acp.command).toEqual(["agent", "--token", "[REDACTED]", "--api-key=[REDACTED]", "--model", "[REDACTED]", "GH_TOKEN=[REDACTED]"]);
     expect(acp.authEnv).toEqual(["MY_API_KEY"]);
     expect(acp.env).toEqual({ A: "[REDACTED]" });
     expect(out.harness.custom[0].apiToken).toBe("[REDACTED]");
     expect(out.url).toBe("https://[REDACTED]@example.com/x?y=1");
     expect(out.home).toBe("~/projects");
     expect(JSON.stringify(out)).not.toContain("fake-");
+  });
+});
+
+describe("command lines", () => {
+  const cases: [string[], string[]][] = [
+    [["agent", "--auth", "abc"], ["agent", "--auth", "[REDACTED]"]],
+    [["agent", "--authorization", "x"], ["agent", "--authorization", "[REDACTED]"]],
+    [["mysql", "-p", "hunter2"], ["mysql", "-p", "[REDACTED]"]],
+    [["mysql", "-phunter2"], ["mysql", "-p[REDACTED]"]],
+    [["DB_PASS=abc", "FOO=bar", "run"], ["DB_PASS=[REDACTED]", "FOO=[REDACTED]", "run"]],
+    [["tool", "--url=https://u:p@h", "--verbose"], ["tool", "--url=[REDACTED]", "--verbose"]],
+  ];
+  for (const [argv, want] of cases) {
+    test(argv.join(" "), () => {
+      const out = redactCommand(argv);
+      expect(out).toEqual(want);
+      for (const secret of ["abc", "hunter2", "bar", "https://u:p@h"]) expect(out.join(" ")).not.toContain(secret);
+    });
+  }
+
+  test("a command line is split like a shell would and shows each program of a chain", () => {
+    expect(splitCommandLine(`FOO='a b' bun test --token "x y" && ./check.sh -p hunter2 | tee out`)).toEqual(["FOO=a b", "bun", "test", "--token", "x y", "&&", "./check.sh", "-p", "hunter2", "|", "tee", "out"]);
+    const out = redactCommandLine(`FOO='a b' bun test --token "x y" && ./check.sh -p hunter2 | tee out; $(cat /etc/secret)`);
+    expect(out).toBe("FOO=[REDACTED] bun [REDACTED] --token [REDACTED] && ./check.sh -p [REDACTED] | tee [REDACTED] ; [REDACTED] [REDACTED]");
+    for (const secret of ["hunter2", "x y", "a b", "/etc/secret"]) expect(out).not.toContain(secret);
+  });
+
+  test("attend.validate and regenerate[].run in a repository entry", () => {
+    const out = redactConfig({ attend: { validate: ["bun test --api-key sk123456", "DB_PASS=abc make check"], regenerate: [{ paths: ["a/**"], run: "mix gettext --token=zzz9" }] } }) as any;
+    expect(out.attend.validate).toEqual(["bun [REDACTED] --api-key [REDACTED]", "DB_PASS=[REDACTED] make [REDACTED]"]);
+    expect(out.attend.regenerate[0]).toEqual({ paths: ["a/**"], run: "mix [REDACTED] --token=[REDACTED]" });
+    expect(JSON.stringify(out)).not.toMatch(/sk123456|zzz9|abc/);
+  });
+});
+
+describe("redactConfig under secret containers and env", () => {
+  test("a table or list under a secret-looking key goes whole, at any depth", () => {
+    const out = redactConfig({ tokens: { a: "plant-1", b: { c: "plant-2", d: ["plant-3", 4242] } }, credentials: { host: "plant-4" }, harness: { acp: [{ id: "x", credentials: ["plant-5"] }] } }) as any;
+    expect(JSON.stringify(out)).not.toMatch(/plant-|4242/);
+    expect(out.tokens.b.d).toEqual(["[REDACTED]", "[REDACTED]"]);
+    expect(Object.keys(out.credentials)).toEqual(["host"]);
+  });
+
+  test("env as a table or as a list keeps names and hides values", () => {
+    const out = redactConfig({ harness: { acp: [{ id: "x", env: ["A=plant-1", "plain-plant-2"] }, { id: "y", env: { B: "plant-3", C: 99887 } }] } }) as any;
+    expect(out.harness.acp[0].env).toEqual(["A=[REDACTED]", "[REDACTED]"]);
+    expect(out.harness.acp[1].env).toEqual({ B: "[REDACTED]", C: "[REDACTED]" });
+    expect(JSON.stringify(out)).not.toMatch(/plant-|99887/);
+  });
+
+  test("a secret in a key name is scrubbed too", () => {
+    const out = redactConfig({ tokens: { "ghp_abcdefghijklmnopqrstuvwxyz0123456789": "v" } });
+    expect(JSON.stringify(out)).not.toContain("ghp_abc");
+  });
+
+  test("plain values stay", () => {
+    expect(redactConfig({ review: { lenses: ["correctness", "tests"], maxTokens: 100 }, language: "en" })).toEqual({ review: { lenses: ["correctness", "tests"], maxTokens: 100 }, language: "en" });
   });
 });
 
@@ -213,5 +270,69 @@ describe("renderTechReport", () => {
     expect(md).not.toContain(TOKEN);
     expect(md).not.toContain("abcdefghijklmnopqrstuvwxyz");
     expect(md).not.toContain("/home/quost");
+  });
+});
+
+describe("what the report leaves out and cuts", () => {
+  test("the log is cleaned as a whole: a key block across lines, and a tail that starts inside one", () => {
+    const body = ["MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC7", "Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9Zz9", "Q2FuIHlvdSByZWFkIHRoaXM="];
+    const whole = ["before", "-----BEGIN PRIVATE KEY-----", ...body, "-----END PRIVATE KEY-----", "after"].join("\n");
+    const cut = [...body, "-----END PRIVATE KEY-----", "after"].join("\n");
+    for (const log of [whole, cut]) {
+      const md = renderTechReport(buildTechReport(input({ log })), "N0NCE");
+      for (const b of body) expect(md).not.toContain(b);
+      expect(md).toContain("after");
+    }
+    const loose = buildTechReport(input({ log: `ok\n${"Qk9PTSBiYXNlNjQgbGluZQ".repeat(3)}\nok2` }));
+    expect(loose.log.lines).toEqual(["ok", "[REDACTED BASE64]", "ok2"]);
+  });
+
+  test("a secret planted in any text of the input is gone", () => {
+    const S = "plant-secret-9a8b7c";
+    const r = buildTechReport(
+      input({
+        harnesses: [{ id: `h-token=${S}`, name: `n password=${S}`, installed: true, version: `v token=${S}`, readOnly: `r token=${S}`, canWrite: true, signedIn: `token=${S}`, conformance: { failure: `Authorization: token ${S}` } }],
+        runs: [{ role: `lens:x token=${S}`, harness: `h secret=${S}`, status: "failed", durationMs: 5, error: "crash: x" }],
+        attends: [{ repo: "r", number: 1, status: "done", note: `no-change`, harness: `h token=${S}`, createdAt: 1, updatedAt: 2 }],
+        reviews: [{ repo: "r", number: 1, status: "skipped", note: `token=${S}`, createdAt: 1, updatedAt: 2 }],
+        ciCaps: [{ repo: `acme/token=${S}`, number: 1, rounds: 2, max: 2 }],
+        autoMergeRefused: [{ repo: `acme/password=${S}`, number: 2 }],
+      }),
+    );
+    expect(JSON.stringify(r)).not.toContain(S);
+    expect(renderTechReport(r, "N0NCE")).not.toContain(S);
+  });
+
+  test("skips count only real skips, not notes that sent an answer to the inbox", () => {
+    const now = 10;
+    const mk = (note: string) => ({ repo: "r", number: 1, status: "pending", note, createdAt: 1, updatedAt: now });
+    const r = buildTechReport(input({ reviews: [], items: [], attends: [mk("sensitive"), mk("links"), mk("validation-failed"), { ...mk("no-change"), status: "done" }] }));
+    expect(r.skips).toEqual([{ reason: "attend: no-change", count: 1 }]);
+  });
+
+  test("long lists are cut and say how many are left out", () => {
+    const repos = Array.from({ length: 80 }, (_, n) => ({ id: `repo-${n}` }));
+    const ciCaps = Array.from({ length: 90 }, (_, n) => ({ repo: `r${n}`, number: n, rounds: 3, max: 3 }));
+    const runs = Array.from({ length: 200 }, (_, n) => ({ role: `lens:l${n}`, harness: `h${n}`, status: "ok", durationMs: 1 }));
+    const r = buildTechReport(input({ repos, ciCaps, runs }));
+    expect(r.repos).toHaveLength(50);
+    expect(r.omitted).toMatchObject({ repos: 30, ciCaps: 50 });
+    expect(r.durations.length).toBeLessThanOrEqual(60);
+    const md = renderTechReport(r, "N0NCE");
+    expect(md).toContain("… and 30 more repositories not shown.");
+    expect(md).toContain("… and 50 more pull requests not shown.");
+  });
+
+  test("the whole report stays under its size limit, and the appendix does not repeat the log", () => {
+    const huge = { language: "en", blob: "x".repeat(500_000) };
+    const log = Array.from({ length: 300 }, (_, n) => `line ${n} ${"é".repeat(190)}`).join("\n");
+    const r = buildTechReport(input({ config: huge, repos: Array.from({ length: 50 }, (_, n) => ({ id: `r${n}`, blob: "y".repeat(10_000) })), log }));
+    const md = renderTechReport(r, "N0NCE");
+    expect(Buffer.byteLength(md)).toBeLessThanOrEqual(MAX_REPORT_BYTES);
+    const small = renderTechReport(buildTechReport(input({ log: "MARKER-LINE-ONE\nMARKER-LINE-TWO" })), "N0NCE");
+    const appendix = /<untrusted-report-json nonce="N0NCE">\n([\s\S]*?)\n<\/untrusted-report-json/.exec(small)![1]!;
+    expect(appendix).not.toContain("MARKER-LINE");
+    expect(JSON.parse(appendix).log).toEqual({ total: 2 });
+    expect(small.split("MARKER-LINE-ONE")).toHaveLength(2);
   });
 });

@@ -135,6 +135,36 @@ describe("createTechReport", () => {
     expect(other.window.repo).toBe("acme-other");
   });
 
+  test("secrets in the log and in commands, in the shapes that once got through, are gone", async () => {
+    const store = await seed();
+    const planted = ["plant-a1b2c3", "plant-d4e5f6", "plant-g7h8i9", "plant-j0k1l2", "plant-m3n4o5", "MIIEplantedkeybodylineplantedkeybodyline12345"];
+    await writeFile(
+      join(dirs.state, "daemon.log"),
+      [`GH_TOKEN=${planted[0]}`, `{"access_token":"${planted[1]}"}`, `curl -H 'Authorization: token ${planted[2]}' https://x`, `Cookie: sid=${planted[3]}`, `https://${planted[4]}@github.com/a/b`, "-----BEGIN PRIVATE KEY-----", planted[5], "-----END PRIVATE KEY-----", "done"].join("\n"),
+    );
+    const config = parseConfig({ harness: { acp: [{ id: "agent-x", command: ["agent-x", "--auth", planted[0], "-p", planted[1], `DB_PASS=${planted[2]}`] }] } });
+    const { markdown } = await createTechReport({ dirs, config, version: "1", store, conformance: ConformanceStore.in(dirs.state), registry: new Map([["fake", harness]]), repos: [] });
+    for (const p of planted) expect(markdown).not.toContain(p);
+    expect(markdown).toContain("done");
+  });
+
+  test("a corrupt payload or report file doesn't fail the report", async () => {
+    const store = await seed();
+    const now = Date.now();
+    const a = store.startAttend({ repo: "acme-shop", number: 40, title: "t", url: "u", headSha: "z1" }, now - 1000);
+    store.updateAttend(a, { status: "done", payload: "{not json" }, now);
+    const b = store.startAttend({ repo: "acme-shop", number: 41, title: "t", url: "u", headSha: "z2" }, now - 1000);
+    store.updateAttend(b, { status: "done", payload: JSON.stringify({ harness: { nested: true } }) }, now);
+    const jobDir = join(home, "job-corrupt");
+    await mkdir(jobDir, { recursive: true });
+    await writeFile(join(jobDir, "report.json"), JSON.stringify({ lenses: [null, { lens: 7, harness: 5, status: "failed", durationMs: "x", error: 9 }, "x"], verifier: { ran: true, durationMs: {} } }));
+    const row = store.start({ repo: "acme-shop", number: 42, title: "t", url: "u", headSha: "z3" }, now - 1000);
+    store.update(row, { status: "posted", jobDir }, now);
+    const { report } = await build(store);
+    expect(report.activity.attends.done).toBeGreaterThanOrEqual(2);
+    expect(report.activity.reviews.posted).toBe(2);
+  });
+
   test("works with an empty store and no log", async () => {
     const { markdown } = await build(new Store(":memory:"));
     expect(markdown).toContain("No failures in the window.");

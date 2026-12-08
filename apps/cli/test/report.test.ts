@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Store } from "@crewreview/engine";
 import { LOCALES } from "@crewreview/i18n";
+import { writePrivateFile } from "../src/commands/report.ts";
 
 const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
 const GH = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
@@ -74,5 +75,26 @@ describe("crewreview report", () => {
       expect(r.out).toContain("report [--days <n>] [--repo <id>]");
       expect(r.out).toContain("--out <file>");
     }
+  });
+});
+
+describe("writePrivateFile", () => {
+  test("replaces a world-readable file with a private one, and leaves no temporary file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "crewreview-private-"));
+    try {
+      const file = join(dir, "r.md");
+      await writeFile(file, "old", { mode: 0o644 });
+      await chmod(file, 0o644);
+      await writePrivateFile(file, "new text");
+      expect(await readFile(file, "utf8")).toBe("new text");
+      if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
+      expect(await readdir(dir)).toEqual(["r.md"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a folder that can't be written leaves nothing behind and says so", async () => {
+    await expect(writePrivateFile(join(tmpdir(), "no-such-folder-crewreview", "r.md"), "x")).rejects.toThrow();
   });
 });
