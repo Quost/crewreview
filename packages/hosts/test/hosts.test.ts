@@ -121,6 +121,23 @@ for (const make of [github, gitlab]) {
       expect(await s.host.whoami()).toBe("quost");
     });
 
+    test("who a review is asked of: people (and teams on GitHub); none when the host lists none", async () => {
+      const s = make();
+      const [first, second] = await s.host.listOpenPullRequests();
+      expect(first!.requestedReviewers).toEqual([]);
+      expect(first!.requestedTeams ?? []).toEqual([]);
+      expect(second!.requestedReviewers).toEqual([]);
+
+      const asked = make.name === "github" ? github : gitlab;
+      const withAsked =
+        asked === github
+          ? github({ "GET /repos/acme/shop/pulls": [{ number: 7, title: "t", user: { login: "ana" }, state: "open", head: { sha: "h7", ref: "x" }, base: { ref: "main" }, labels: [], requested_reviewers: [{ login: "bia" }, { login: "caio" }], requested_teams: [{ slug: "core", name: "Core team" }] }] })
+          : gitlab({ "GET /projects/acme%2Fshop/merge_requests": [{ iid: 7, title: "t", author: { username: "ana" }, state: "opened", sha: "h7", source_branch: "x", target_branch: "main", labels: [], reviewers: [{ username: "bia" }, { username: "caio" }] }] });
+      const [pr] = await withAsked.host.listOpenPullRequests();
+      expect(pr!.requestedReviewers).toEqual(["bia", "caio"]);
+      expect(pr!.requestedTeams ?? []).toEqual(asked === github ? ["core"] : []);
+    });
+
     test("threads: inline discussions and conversation comments, system notes left out", async () => {
       const s = make();
       const threads = await s.host.listThreads(7);

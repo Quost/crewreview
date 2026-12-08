@@ -38,16 +38,29 @@ export type AutoMergeDecision =
   | { action: "disable"; why: AutoMergeBlock }
   | { action: "none"; why?: AutoMergeBlock };
 
+/** What a host says about one review, as far as the verdict of a person is concerned. */
+export interface ReviewSay {
+  author: string;
+  authorIsBot?: boolean;
+  state: string;
+  submittedAt?: string;
+  commitId?: string;
+}
+
+/** A person's standing on a pull request: `stale` is an approval given on an older commit. */
+export type ReviewVerdict = "approved" | "changes_requested" | "dismissed" | "stale";
+
 /**
  * Each person's latest say that counts: an approval or a change request (a dismissal takes back either). Comments
- * don't replace either. You and bots don't count. An approval given on an older commit isn't one for this head:
- * the code changed since that person looked.
+ * don't replace either. Bots and the logins in `skip` (you, or the author) don't count. An approval given on an
+ * older commit isn't one for this head: the code changed since that person looked.
  */
-function verdicts(reviews: AutoMergeInput["reviews"], me: string, head: string): Map<string, string> {
-  const latest = new Map<string, { state: string; at: string }>();
+export function reviewVerdicts(reviews: readonly ReviewSay[], skip: readonly string[], head: string): Map<string, ReviewVerdict> {
+  const skipped = new Set(skip.map((s) => s.toLowerCase()));
+  const latest = new Map<string, { state: ReviewVerdict; at: string }>();
   for (const r of reviews) {
     const who = r.author.toLowerCase();
-    if (!who || who === me || r.authorIsBot) continue;
+    if (!who || skipped.has(who) || r.authorIsBot) continue;
     if (r.state !== "approved" && r.state !== "changes_requested" && r.state !== "dismissed") continue;
     const at = r.submittedAt ?? "";
     const prev = latest.get(who);
@@ -68,7 +81,7 @@ export function autoMergeBlock(i: AutoMergeInput): AutoMergeBlock | undefined {
   if (i.ci === "red") return "ci-red";
   if (!(CI_OK.includes(i.ci) || (i.ci === "none" && i.ciSettled))) return "ci-pending";
   if (i.threads.some((t) => t.resolvable && !t.resolved)) return "threads";
-  const v = [...verdicts(i.reviews, me, i.pr.headSha).values()];
+  const v = [...reviewVerdicts(i.reviews, [me], i.pr.headSha).values()];
   if (v.includes("changes_requested")) return "changes-requested";
   if (!v.includes("approved")) return "no-approval";
   if (!i.attendIdle) return "busy";
