@@ -943,6 +943,7 @@
   "web.pulls.status.loading": "Leyendo el estado…",
   "web.pulls.status.failed": "Estado no disponible",
   "web.pulls.status.failedHint": "El host no respondió. Se vuelve a preguntar en un momento.",
+  "web.pulls.status.outdated": "puede estar desactualizado",
   "web.pulls.status.approved": "Aprobado por {who}",
   "web.pulls.status.approvedHint": "Aprobado sobre el código actual por: {people}",
   "web.pulls.status.changes": "Cambios pedidos por {who}",

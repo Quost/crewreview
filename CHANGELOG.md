@@ -15,6 +15,9 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   of an older commit shows as outdated. The extra reads (reviews, threads, checks) are kept for a minute per head and
   update, run a few at a time, and never hold the page back: it fills in as they land, and one pull request the host
   fails on doesn't affect the others.
+  The page reloads once when a batch of reads is done, only the Pull requests page asks for them, a part that fails
+  keeps its last value marked as possibly out of date, and after a total failure the retry wait doubles up to five
+  minutes (and honours the host's Retry-After or rate-limit reset).
 
 ## 0.32.0 — 2026-12-07
 

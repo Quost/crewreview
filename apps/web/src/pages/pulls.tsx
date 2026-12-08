@@ -154,6 +154,8 @@ function StatusStrip({ p }: { p: PullItem }) {
         <li key={c.id}>
           <Pill tone={c.tone} title={c.title}>
             <span aria-hidden="true">{c.icon}</span> {c.text}
+            {c.old && <span className="muted small"> ({t.t("web.pulls.status.outdated")})</span>}
+            {c.title && <span className="sr"> ({c.title})</span>}
           </Pill>
         </li>
       ))}

@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { normalizeTeam, seatChoices, stackParents, stackPlaces, summarizeReviews, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
+import { normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -116,9 +116,9 @@ export interface CrewOptions {
   registry: Map<string, Harness>;
   signing?: AttendDeps["signing"];
   configPath?: string;
-  /** Checks for a newer release; returns its version, installs it when asked. Wired by the CLI. */
   /** How to reach a repository's host; the default looks for a token on this machine. Tests give a fake one. */
   connect?: typeof connect;
+  /** Checks for a newer release; returns its version, installs it when asked. Wired by the CLI. */
   updater?: { check(): Promise<string | undefined>; install(): Promise<void> };
 }
 
@@ -156,6 +156,8 @@ export interface PullStatusView {
   loading: boolean;
   /** Every request to the host failed the last time. */
   failed: boolean;
+  /** Parts shown from an earlier read, because the last try for them failed. */
+  stale: ("review" | "openThreads" | "ci")[];
   review?: ReviewSummary;
   ci?: { state: CiState; failing: string[] };
   openThreads?: number;
@@ -176,7 +178,8 @@ export interface PullItemView {
   updatedAt?: number;
   /**
    * Reviews, CI and open threads. Read from the host a few at a time and kept for a minute: `loading` until the
-   * first read lands, and a part is absent when the host couldn't give it.
+   * first read lands, and a part is absent when the host couldn't give it. Not read at all (`loading` stays
+   * true) unless the caller asks for the status.
    */
   status: PullStatusView;
   /** Where it sits in its stack; absent when it stands on its own. */
@@ -833,12 +836,16 @@ export class CrewDaemon {
   /**
    * Your open pull requests in the linked repositories the attendant works on, each with what's waiting: the items
    * left for you or given up, with the item and the agent's last word on it. One host call per repository.
+   * `status`: also read each pull request's reviews, threads and CI (the pull requests page does; the badge in the
+   * navigation doesn't, as those cost host requests per pull request).
    */
   private readonly pullFacts = new PullFactsCache({ onChange: () => this.emit({ type: "changed", what: "pulls" }) });
 
-  async pulls(): Promise<PullView[]> {
+  async pulls(o: { status?: boolean } = {}): Promise<PullView[]> {
     const out: PullView[] = [];
-    for (const repo of (await this.repos()).filter((r) => !isOrg(r) && r.attend.mode !== "off")) {
+    const shown = (await this.repos()).filter((r) => !isOrg(r) && r.attend.mode !== "off");
+    this.pullFacts.forgetRepos(shown.map((r) => r.id));
+    for (const repo of shown) {
       const base = { repo: repo.id, repoUrl: repo.ref.webUrl, mode: repo.attend.mode, paused: Boolean(repo.paused) };
       const target = await (this.o.connect ?? connect)(repo, this.o.version);
       if ("error" in target) {
@@ -868,7 +875,7 @@ export class CrewDaemon {
             const why = b.reason ?? k?.reason;
             return { key: b.key, status: b.status, attempts: b.attempts, at: b.updatedAt, kind: it?.kind ?? (b.key.split(":")[0] as AttendItem["kind"]), ...(it?.path ? { path: it.path } : {}), ...(it?.line ? { line: it.line } : {}), ...(it?.author ? { author: it.author } : {}), ...(it?.text ? { text: it.text.slice(0, 600) } : {}), ...(why ? { reason: why.slice(0, 400) } : {}), ...(!it && b.key.startsWith("ci:") && b.status === "needs-human" ? { ciCapped: repo.attend.maxCiRounds } : {}) };
           });
-          const read = this.pullFacts.read(repo.id, target.host, pr);
+          const read = o.status ? this.pullFacts.read(repo.id, target.host, pr, me) : { facts: undefined, loading: true, failed: false, stale: [] };
           const updated = Date.parse(pr.updatedAt);
           return {
             number: pr.number,
@@ -884,7 +891,8 @@ export class CrewDaemon {
             status: {
               loading: read.loading,
               failed: read.failed,
-              ...(read.facts?.reviews ? { review: summarizeReviews({ reviews: read.facts.reviews, author: pr.author, headSha: pr.headSha, requestedReviewers: pr.requestedReviewers, requestedTeams: pr.requestedTeams }) } : {}),
+              stale: read.stale,
+              ...(read.facts?.review ? { review: read.facts.review } : {}),
               ...(read.facts?.ci ? { ci: read.facts.ci } : {}),
               ...(read.facts?.openThreads !== undefined ? { openThreads: read.facts.openThreads } : {}),
             },

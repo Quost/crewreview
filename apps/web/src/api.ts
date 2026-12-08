@@ -388,6 +388,8 @@ export interface PullReviewSummary {
 export interface PullStatus {
   loading: boolean;
   failed: boolean;
+  /** Parts shown from an earlier read, because the last try for them failed. */
+  stale?: ("review" | "openThreads" | "ci")[];
   review?: PullReviewSummary;
   ci?: { state: "green" | "green-with-warnings" | "running" | "red" | "none" | "unknown"; failing: string[] };
   openThreads?: number;

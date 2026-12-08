@@ -66,3 +66,14 @@ describe("status chips", () => {
     }
   });
 });
+
+describe("chip details and old data", () => {
+  test("a part that couldn't be refreshed is marked old, the others aren't", () => {
+    const p = pr({ stale: ["ci"], review: review({ state: "approved", approvedBy: ["ana"] }), ci: { state: "green", failing: [] }, openThreads: 1 });
+    expect(statusChips(t, p).map((c) => `${c.id}:${c.old ?? false}`)).toEqual(["review:false", "ci:true", "threads:false"]);
+  });
+
+  test("the outdated note has words in every language", () => {
+    for (const l of LOCALES) expect(createTranslator(l).t("web.pulls.status.outdated")).not.toContain("web.pulls");
+  });
+});

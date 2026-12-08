@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { countOpenThreads, reviewVerdicts, summarizeReviews } from "../src/index.ts";
+import { countOpenThreads, isBotLogin, reviewVerdicts, summarizeReviews } from "../src/index.ts";
 
 const rev = (author: string, state: string, at: string, commitId = "h2", extra: Record<string, unknown> = {}): { author: string; state: string; submittedAt: string; commitId?: string; authorIsBot?: boolean } => ({ author, state, submittedAt: at, commitId, ...extra });
 const sum = (reviews: ReturnType<typeof rev>[], over: Record<string, unknown> = {}) => summarizeReviews({ reviews, author: "quost", headSha: "h2", ...over });
@@ -47,6 +47,19 @@ describe("review summary", () => {
     expect(s.teams).toEqual(["core"]);
     // Asked again after asking for changes: still asked.
     expect(sum([rev("bia", "changes_requested", "2026-12-01T10:00:00Z")], { requestedReviewers: ["bia"] }).requested).toEqual(["bia"]);
+  });
+
+  test("your own approval doesn't make it approved when you pass yourself in skip", () => {
+    const reviews = [rev("Me", "approved", "2026-12-01T10:00:00Z")];
+    expect(sum(reviews).state).toBe("approved");
+    expect(sum(reviews, { skip: ["me"] })).toMatchObject({ state: "waiting", approvedBy: [] });
+  });
+
+  test("bots aren't listed as requested reviewers", () => {
+    const s = sum([], { requestedReviewers: ["Copilot", "copilot-pull-request-reviewer[bot]", "bia", "copilot-fan"] });
+    expect(s.requested).toEqual(["bia", "copilot-fan"]);
+    expect(isBotLogin("dependabot[bot]")).toBe(true);
+    expect(isBotLogin("copilot-fan")).toBe(false);
   });
 
   test("auto-merge shares the same verdicts", () => {

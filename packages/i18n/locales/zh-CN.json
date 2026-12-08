@@ -923,6 +923,7 @@
   "web.pulls.status.loading": "正在读取状态…",
   "web.pulls.status.failed": "暂无状态",
   "web.pulls.status.failedHint": "主机没有响应，稍后会再次查询。",
+  "web.pulls.status.outdated": "可能已过期",
   "web.pulls.status.approved": "{who} 已批准",
   "web.pulls.status.approvedHint": "在当前代码上批准的人：{people}",
   "web.pulls.status.changes": "{who} 请求修改",

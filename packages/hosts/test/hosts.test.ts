@@ -8,6 +8,7 @@ import {
   parseRepoUrl,
   repoRef,
   HostError,
+  httpTransport,
   type HostAdapter,
   type RequestOptions,
 } from "../src/index.ts";
@@ -459,5 +460,30 @@ describe("the identity commits carry for the signed-in account", () => {
 
   test("GitLab: no email at all gives nothing", async () => {
     expect(await gl({ username: "quost", name: "Quost Dev" }).commitIdentity!()).toBeUndefined();
+  });
+});
+
+describe("rate limit hints", () => {
+  const limited = (headers: Record<string, string>) =>
+    httpTransport({ baseUrl: "https://h.test", auth: () => ({}), token: "t", fetch: (async () => new Response("{}", { status: 429, headers })) as unknown as typeof fetch });
+  const caught = async (headers: Record<string, string>) => {
+    try {
+      await limited(headers).request("GET", "/x");
+    } catch (e) {
+      return e as HostError;
+    }
+    throw new Error("should have thrown");
+  };
+
+  test("Retry-After (seconds) gives retryAt; it wins over the reset header", async () => {
+    const before = Date.now();
+    const e = await caught({ "retry-after": "90", "x-ratelimit-reset": "1" });
+    expect(e.kind).toBe("rate-limit");
+    expect(e.retryAt).toBeGreaterThanOrEqual(before + 90_000);
+    expect(e.retryAt).toBeLessThan(before + 95_000);
+  });
+
+  test("without it, the reset time is used", async () => {
+    expect((await caught({ "x-ratelimit-reset": "2000000000" })).retryAt).toBe(2_000_000_000_000);
   });
 });

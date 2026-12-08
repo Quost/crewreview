@@ -9,8 +9,10 @@ export interface StatusChip {
   tone: ChipTone;
   icon: string;
   text: string;
-  /** The detail: everyone's name, every failing job, why. */
+  /** The detail: everyone's name, every failing job, why. Shown as a tooltip and also read out as text. */
   title?: string;
+  /** What it says comes from an earlier read: the last try to refresh it failed. */
+  old?: boolean;
 }
 
 /** At most `max` names, then how many more. */
@@ -58,6 +60,8 @@ export function statusChips(t: Translator, p: Pick<PullItem, "draft" | "status" 
         : { id: "auto-merge", tone: "ok", icon: "⇢", text: t.t("web.pulls.status.autoMerge"), title: t.t("web.pulls.status.autoMergeHint") },
     );
   }
+  const part: Record<string, "review" | "openThreads" | "ci"> = { review: "review", requested: "review", ci: "ci", threads: "openThreads" };
+  for (const c of out) if (part[c.id] && s.stale?.includes(part[c.id]!)) c.old = true;
   if (s.failed && out.length === 0) out.push({ id: "failed", tone: "warn", icon: "!", text: t.t("web.pulls.status.failed"), title: t.t("web.pulls.status.failedHint") });
   return out;
 }

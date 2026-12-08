@@ -943,6 +943,7 @@
   "web.pulls.status.loading": "Status wird gelesen…",
   "web.pulls.status.failed": "Status nicht verfügbar",
   "web.pulls.status.failedHint": "Der Host hat nicht geantwortet. Es wird gleich erneut gefragt.",
+  "web.pulls.status.outdated": "evtl. veraltet",
   "web.pulls.status.approved": "Freigegeben von {who}",
   "web.pulls.status.approvedHint": "Für den aktuellen Code freigegeben von: {people}",
   "web.pulls.status.changes": "Änderungen angefordert von {who}",

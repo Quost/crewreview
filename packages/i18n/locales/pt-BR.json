@@ -943,6 +943,7 @@
   "web.pulls.status.loading": "Lendo o status…",
   "web.pulls.status.failed": "Status indisponível",
   "web.pulls.status.failedHint": "O host não respondeu. Tentamos de novo em instantes.",
+  "web.pulls.status.outdated": "pode estar desatualizado",
   "web.pulls.status.approved": "Aprovado por {who}",
   "web.pulls.status.approvedHint": "Aprovado no código atual por: {people}",
   "web.pulls.status.changes": "Mudanças pedidas por {who}",

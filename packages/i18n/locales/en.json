@@ -943,6 +943,7 @@
   "web.pulls.status.loading": "Reading status…",
   "web.pulls.status.failed": "Status unavailable",
   "web.pulls.status.failedHint": "The host didn't answer. It is asked again in a moment.",
+  "web.pulls.status.outdated": "may be out of date",
   "web.pulls.status.approved": "Approved by {who}",
   "web.pulls.status.approvedHint": "Approved on the current code by: {people}",
   "web.pulls.status.changes": "Changes requested by {who}",

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PullRequest } from "@crewreview/core";
-import { repoRef, type Checks, type HostAdapter, type Review, type Thread } from "@crewreview/hosts";
+import { HostError, repoRef, type Checks, type HostAdapter, type Review, type Thread } from "@crewreview/hosts";
 import { createTranslator } from "@crewreview/i18n";
 import { appDirs, ConformanceStore, CrewDaemon, newRepoEntry, parseConfig, reposFile, saveRepos, Store } from "../src/index.ts";
 import { PullFactsCache } from "../src/pull-status.ts";
@@ -67,11 +67,11 @@ describe("facts of a pull request: cached, bounded, never blocking", () => {
     let changes = 0;
     const c = new PullFactsCache({ onChange: () => changes++ });
     const first = c.read("acme-shop", f.host, pr(1));
-    expect(first).toEqual({ facts: undefined, loading: true, failed: false });
+    expect(first).toEqual({ facts: undefined, loading: true, failed: false, stale: [] });
     await c.idle();
     expect(changes).toBe(1);
     const again = c.read("acme-shop", f.host, pr(1));
-    expect(again).toMatchObject({ loading: false, failed: false, facts: { openThreads: 1, ci: { state: "green", failing: [] }, reviews: [] } });
+    expect(again).toMatchObject({ loading: false, failed: false, facts: { openThreads: 1, ci: { state: "green", failing: [] }, review: { state: "waiting", approvedBy: [] } } });
     await c.idle();
     expect(f.calls).toHaveLength(3);
   });
@@ -136,7 +136,8 @@ describe("facts of a pull request: cached, bounded, never blocking", () => {
     for (const n of [1, 2, 3]) c.read("r", f.host, pr(n));
     await c.idle();
     const one = c.read("r", f.host, pr(1));
-    expect(one.facts).toMatchObject({ reviews: [], ci: { state: "green" } });
+    expect(one.facts).toMatchObject({ review: { state: "waiting" }, ci: { state: "green" } });
+    expect(one.stale).toEqual([]);
     expect(one.facts?.openThreads).toBeUndefined();
     // Failing jobs that may fail aren't what's red.
     expect(c.read("r", f.host, pr(2)).facts?.ci).toEqual({ state: "red", failing: ["test"] });
@@ -164,6 +165,149 @@ describe("facts of a pull request: cached, bounded, never blocking", () => {
     c.read("r", f.host, pr(1));
     await c.idle();
     expect(f.calls.length).toBe(before + 3);
+  });
+
+  test("ten pull requests read in a burst tell the listener once, when the queue drains", async () => {
+    const prs = Array.from({ length: 10 }, (_, i) => pr(i + 1));
+    const f = fakeHost(prs);
+    f.delay = 2;
+    let changes = 0;
+    const c = new PullFactsCache({ concurrency: 3, onChange: () => changes++ });
+    for (const p of prs) c.read("r", f.host, p);
+    await c.idle();
+    expect(changes).toBe(1);
+    // Nothing different on a read that brings the same: no call at all.
+    c.read("r", f.host, prs[0]!, "me");
+    await c.idle();
+    expect(changes).toBe(1);
+  });
+
+  test("a part that fails keeps what it had and is marked stale; the others are replaced", async () => {
+    const f = fakeHost([]);
+    let now = 0;
+    const c = new PullFactsCache({ now: () => now });
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    f.fail.add("checks:1");
+    f.reviews[1] = [{ id: "1", author: "ana", state: "approved", body: "", commitId: "h1", submittedAt: "2026-12-01T09:00:00Z" }];
+    now += 61_000;
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    const v = c.read("r", f.host, pr(1));
+    expect(v).toMatchObject({ failed: false, stale: ["ci"], facts: { review: { state: "approved" }, ci: { state: "green" }, openThreads: 1 } });
+    // It comes back: no longer stale.
+    f.fail.clear();
+    now += 61_000;
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    expect(c.read("r", f.host, pr(1)).stale).toEqual([]);
+  });
+
+  test("total failures wait 15s, 30s, 60s... up to five minutes, and success starts over", async () => {
+    const f = fakeHost([]);
+    let now = 0;
+    const c = new PullFactsCache({ now: () => now });
+    f.fail.add("reviews:*");
+    f.fail.add("threads:*");
+    f.fail.add("checks:*");
+    const tries = async () => {
+      const before = f.calls.length;
+      c.read("r", f.host, pr(1));
+      await c.idle();
+      return f.calls.length - before;
+    };
+    expect(await tries()).toBe(3);
+    const wait = async (ms: number) => {
+      // Just before: still waiting. At the time: asks again.
+      now += ms - 1;
+      expect(await tries()).toBe(0);
+      now += 1;
+      expect(await tries()).toBe(3);
+    };
+    await wait(15_000);
+    await wait(30_000);
+    await wait(60_000);
+    await wait(120_000);
+    await wait(240_000);
+    await wait(300_000);
+    await wait(300_000);
+    f.fail.clear();
+    now += 300_000;
+    expect(await tries()).toBe(3);
+    expect(c.read("r", f.host, pr(1)).failed).toBe(false);
+    f.fail.add("reviews:*");
+    f.fail.add("threads:*");
+    f.fail.add("checks:*");
+    now += 61_000;
+    expect(await tries()).toBe(3);
+    now += 15_000;
+    expect(await tries()).toBe(3);
+  });
+
+  test("a rate limit's retryAt (or Retry-After) is waited for, even when longer than the backoff", async () => {
+    const f = fakeHost([]);
+    let now = 1_000_000;
+    const c = new PullFactsCache({ now: () => now });
+    let asked = 0;
+    const limited = async (): Promise<never> => {
+      asked++;
+      throw new HostError("rate-limit", 429, "slow down", now + 120_000);
+    };
+    f.host.listReviews = limited;
+    f.host.listThreads = limited;
+    f.host.getChecks = limited;
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    expect(asked).toBe(3);
+    now += 100_000;
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    expect(asked).toBe(3);
+    now += 20_000;
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    expect(asked).toBe(6);
+  });
+
+  test("a request that throws before it starts counts as failed, not as loading forever", async () => {
+    const f = fakeHost([]);
+    f.host.listReviews = () => {
+      throw new Error("bug in the adapter");
+    };
+    f.host.listThreads = () => {
+      throw new Error("bug in the adapter");
+    };
+    f.host.getChecks = () => {
+      throw new Error("bug in the adapter");
+    };
+    const c = new PullFactsCache();
+    c.read("r", f.host, pr(1));
+    await c.idle();
+    expect(c.read("r", f.host, pr(1))).toMatchObject({ loading: false, failed: true });
+  });
+
+  test("your own approval doesn't count, and it keeps no review bodies", async () => {
+    const f = fakeHost([]);
+    f.reviews[1] = [{ id: "1", author: "Me", state: "approved", body: "x".repeat(5000), commitId: "h1", submittedAt: "2026-12-01T09:00:00Z" }];
+    const c = new PullFactsCache();
+    c.read("r", f.host, pr(1), "me");
+    await c.idle();
+    const v = c.read("r", f.host, pr(1), "me");
+    expect(v.facts?.review?.state).toBe("waiting");
+    expect(JSON.stringify(v.facts)).not.toContain("xxxx");
+  });
+
+  test("it forgets pull requests no longer listed and repositories no longer linked", async () => {
+    const f = fakeHost([]);
+    const c = new PullFactsCache();
+    for (const [r, n] of [["a", 1], ["a", 2], ["b", 1]] as const) c.read(r, f.host, pr(n));
+    await c.idle();
+    c.forget("a", [1]);
+    expect(c.read("a", f.host, pr(2)).loading).toBe(true);
+    c.forgetRepos(["a"]);
+    await c.idle();
+    expect(c.read("b", f.host, pr(1)).loading).toBe(true);
+    expect(c.read("a", f.host, pr(1)).loading).toBe(false);
   });
 });
 
@@ -207,11 +351,11 @@ describe("pulls() with the status of each pull request", () => {
   });
 
   test("the first answer has the listing and no status yet; the next one has it", async () => {
-    const first = (await crew.pulls())[0]!.pulls;
+    const first = (await crew.pulls({ status: true }))[0]!.pulls;
     expect(first.map((p) => p.number).sort()).toEqual([1, 2, 3]);
     expect(first.every((p) => p.status.loading)).toBe(true);
     await (crew as unknown as { pullFacts: PullFactsCache }).pullFacts.idle();
-    const next = (await crew.pulls())[0]!.pulls;
+    const next = (await crew.pulls({ status: true }))[0]!.pulls;
     const [a, b, c] = [1, 2, 3].map((n) => next.find((p) => p.number === n)!);
     expect(a!.status).toMatchObject({ loading: false, failed: false, review: { state: "approved", approvedBy: ["ana"], requested: ["bia"], teams: ["core"] }, ci: { state: "green", failing: [] }, openThreads: 1 });
     expect(a!.autoMerge).toEqual({ on: true, byCrew: true });
@@ -222,11 +366,24 @@ describe("pulls() with the status of each pull request", () => {
     expect(events).toContain("changed:pulls");
   });
 
+  test("without status the host's facts aren't read", async () => {
+    const other = fakeHost([pr(7)]);
+    const dirs = appDirs({ CREWREVIEW_HOME: home });
+    const c2 = new CrewDaemon({ dirs, config: parseConfig({}), version: "test", ui: createTranslator("en"), store: new Store(":memory:"), conformance: ConformanceStore.in(dirs.state), registry: new Map(), connect: async (repo) => ({ repo, host: other.host, token: "t", poster: undefined as never }) });
+    const out = (await c2.pulls())[0]!.pulls;
+    await (c2 as unknown as { pullFacts: PullFactsCache }).pullFacts.idle();
+    expect(out).toHaveLength(1);
+    expect(other.calls).toEqual([]);
+    await c2.pulls({ status: true });
+    await (c2 as unknown as { pullFacts: PullFactsCache }).pullFacts.idle();
+    expect(other.calls).toHaveLength(3);
+  });
+
   test("repeated calls come from memory", async () => {
-    await crew.pulls();
+    await crew.pulls({ status: true });
     const before = fake.calls.length;
-    await crew.pulls();
-    await crew.pulls();
+    await crew.pulls({ status: true });
+    await crew.pulls({ status: true });
     await (crew as unknown as { pullFacts: PullFactsCache }).pullFacts.idle();
     expect(fake.calls.length).toBe(before);
   });
@@ -235,12 +392,12 @@ describe("pulls() with the status of each pull request", () => {
     fake.fail.add("reviews:3");
     fake.fail.add("threads:3");
     fake.fail.add("checks:3");
-    await crew.pulls();
+    await crew.pulls({ status: true });
     // A new head makes it out of date.
     (await fake.host.listOpenPullRequests()).find((p) => p.number === 3)!.headSha = "moved";
-    await crew.pulls();
+    await crew.pulls({ status: true });
     await (crew as unknown as { pullFacts: PullFactsCache }).pullFacts.idle();
-    const pulls = (await crew.pulls())[0]!.pulls;
+    const pulls = (await crew.pulls({ status: true }))[0]!.pulls;
     expect(pulls).toHaveLength(3);
     expect(pulls.find((p) => p.number === 3)!.status.failed).toBe(true);
     expect(pulls.find((p) => p.number === 1)!.status.review?.state).toBe("approved");

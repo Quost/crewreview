@@ -92,12 +92,14 @@ export function App() {
   }, [token, live.version.tasks]);
   // Your open pull requests and what waits on you there: loaded when it changes, and on the pull requests page.
   const [pulls, setPulls] = useState<PullsRepo[] | undefined>();
+  // Only that page asks for each pull request's status: the host is called for it, and the badge doesn't need it.
+  const onPulls = page === "pulls";
   const loadPulls = useCallback(() => {
-    api.get<PullsRepo[]>("/api/pulls").then(setPulls, () => setPulls((p) => p ?? []));
-  }, []);
+    api.get<PullsRepo[]>(onPulls ? "/api/pulls?status=1" : "/api/pulls").then(setPulls, () => setPulls((p) => p ?? []));
+  }, [onPulls]);
   useEffect(() => {
     if (token) loadPulls();
-  }, [token, live.version.pulls, live.version.repos, page === "pulls", loadPulls]);
+  }, [token, live.version.pulls, live.version.repos, loadPulls]);
   const pullsWaiting = (pulls ?? []).reduce((n, r) => n + r.pulls.reduce((m, p) => m + p.blocked.filter((b) => b.status === "needs-human" || b.status === "gave-up").length, 0), 0);
   const [firstRun, setFirstRun] = useState(() => !location.hash.replace(/^#\/?/, ""));
   useEffect(() => {
