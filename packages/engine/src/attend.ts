@@ -9,6 +9,9 @@ import {
   mayAskForTitle,
   regenerationPlan,
   roundSummary,
+  conflictVerdict,
+  conflictWaitsOnYou,
+  signatureGate,
   silentHumanKeys,
   type RegenerateRule,
   type TitleVerdict,
@@ -58,7 +61,7 @@ import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
 import type { AttendRow } from "./state.ts";
 import { runFailureText } from "./run-failure.ts";
-import { identityArgs, NoCommitIdentityError, resolveCommitIdentity, type ResolvedIdentity } from "./commit-identity.ts";
+import { identityArgs, isCommitSigned, NoCommitIdentityError, resolveCommitIdentity, SignatureRequiredError, type ResolvedIdentity } from "./commit-identity.ts";
 import { addWorktree, ATTEND_DIR, changedPaths, commitAll, pushHead, removeWorktree, stagedModes } from "./worktree.ts";
 
 export type AttendMode = "inbox" | "auto" | "dry-run";
@@ -90,6 +93,10 @@ export interface AttendPayload {
   retry?: string[];
   /** Why the `retry` items count as a failed try, in the repository's language. */
   retryReason?: string;
+  /** A conflict with the base that wasn't resolved: one failed try of its item, with why (the repository's language). */
+  conflictTry?: { key: string; reason: string };
+  /** Items that need a commit this round can't make (unsigned, on a branch that needs signatures): left as they are. */
+  deferred?: string[];
   /** The new pull request title, accepted by `acceptTitle` for one item: set on the host when the answer is published. */
   title?: { from: string; to: string; for: string };
   /** The title is already set on the host: a retry doesn't set it again. */
@@ -116,7 +123,8 @@ export interface AttendSync {
 export type AttendOutcome =
   /** Nothing new to do. `blocked`: items of this pull request that wait on you or stopped trying. */
   /** `ciCapped`: CI is still red after this many rounds in a row of fixes, so this round left it to you. */
-  | { kind: "nothing"; blocked?: number; ciCapped?: number }
+  /** `conflictLeft`: the host still reports a conflict with the base and its item for this head waits on you. */
+  | { kind: "nothing"; blocked?: number; ciCapped?: number; conflictLeft?: true }
   | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "busy" }
   | { kind: "pending"; attendId: number; fixed: number; replies: number; forced?: AttendPayload["forcedInbox"]; links?: string[]; left?: LeftItem[]; title?: string }
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[]; title?: string }
@@ -389,8 +397,10 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
   }
   if (ignored.length && mode !== "dry-run") d.store.markItems(repo.id, number, ignored, "ignored");
   if (items.length === 0) {
-    const blocked = d.store.blockedItems(repo.id, number).filter((b) => b.status === "needs-human" || b.status === "gave-up").length;
-    return { kind: "nothing", ...(blocked ? { blocked } : {}), ...(ciCappedAt !== undefined ? { ciCapped: ciCappedAt } : {}) };
+    const stopped = d.store.blockedItems(repo.id, number).filter((b) => b.status === "needs-human" || b.status === "gave-up");
+    // The conflict is still there and its item for this head is yours now: say so, not "nothing to answer".
+    const conflictLeft = s.fix && s.conflicts && conflictWaitsOnYou({ conflicts: pr.conflicts, headSha: pr.headSha, blocked: stopped });
+    return { kind: "nothing", ...(stopped.length ? { blocked: stopped.length } : {}), ...(ciCappedAt !== undefined ? { ciCapped: ciCappedAt } : {}), ...(conflictLeft ? { conflictLeft: true as const } : {}) };
   }
   if (mode !== "dry-run" && !settled(items, now, d.config.attend.quiet)) return { kind: "waiting", reason: "settling" };
 
@@ -437,16 +447,33 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
     await mkdir(jobDir, { recursive: true });
     // Who the commit will be by, settled before an agent spends anything: with no identity there is nothing to commit as.
     // A round that only replies makes no commit, so it needs no identity (and never asks the host for one).
-    const who: ResolvedIdentity = s.fix ? await resolveCommitIdentity(worktree, { clone: repo.clone, host, explicit: d.identity, t: d.ui }) : {};
+    const who: ResolvedIdentity = s.fix ? await resolveCommitIdentity(worktree, { clone: repo.clone, host, config: d.config.git, explicit: d.identity, t: d.ui }) : {};
     if (who.note) {
       identityNote = who.note;
       d.onEvent?.({ type: "attendant-note", text: who.note });
+    }
+    // A branch that needs signed commits never gets an unsigned one: without a way to sign, this round only answers.
+    // What the host can't say counts as no, so a host that fails to answer doesn't stop the round.
+    const required = s.fix ? await host.requiresSignedCommits?.(pr.baseRef).catch(() => undefined) : undefined;
+    const signs = who.signs === true && d.signing !== "off";
+    const unsignedBlock = !signatureGate({ required, willSign: signs }).ok;
+    const fix = s.fix && !unsignedBlock;
+    const deferred: string[] = [];
+    if (unsignedBlock) {
+      const why = d.ui.t("attend.signatureRequired", { branch: pr.baseRef });
+      // A conflict or a red CI is fixed only by a commit: it waits, untouched, until commits can be signed.
+      for (const it of items) if (it.kind === "conflict" || it.kind === "ci") deferred.push(it.key);
+      items = items.filter((it) => !deferred.includes(it.key));
+      if (items.length === 0) throw new SignatureRequiredError(why);
+      identityNote = identityNote ? `${identityNote}\n${why}` : why;
+      d.onEvent?.({ type: "attendant-note", text: why });
     }
 
     // A conflict: merge the base here (never a rebase: the push stays a fast-forward) and let the agent resolve it.
     let merging: { conflicted: string[] } | undefined;
     let regenerated: string[] = [];
     let regenFailed: ValidationRun | undefined;
+    let toResolve = 0;
     if (items.some((i) => i.kind === "conflict")) {
       // Some git versions want an identity even for a merge that doesn't commit yet: the same one the commit gets.
       const conflicted = await startMerge(worktree, fetched.baseSha, plan?.mergeBase, identityArgs({ identity: who.identity }));
@@ -461,6 +488,7 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
           regenFailed = r.failed;
           rest = r.failed ? conflicted.filter((f) => !r.done.includes(f)) : r.rest;
         }
+        toResolve = rest.length;
         const list = rest.length ? rest.map((f) => `- ${f}`).join("\n") : regenerated.length ? "(none left: the generator rebuilt them)" : "(none: the merge went through on its own)";
         const rebuilt = regenerated.length ? `\n\nRebuilt by the project's generator, leave them as they are:\n${regenerated.map((f) => `- ${f}`).join("\n")}` : "";
         items = items.map((i) => (i.kind === "conflict" ? { ...i, text: `${i.text}\n\nFiles with conflicts:\n${list}${rebuilt}` } : i));
@@ -475,14 +503,14 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
     await writeFile(join(ctx, "diff.patch"), await diffText(fetched.mirror, mb, fetched.headSha));
 
     const { language } = languageFor(repo, d);
-    const access = s.fix ? "write" : "read";
+    const access = fix ? "write" : "read";
     const commented = protectedFilesToEdit(items, merging?.conflicted.filter((f) => !regenerated.includes(f)) ?? []);
     // Full autonomy: the project's checks are the only commands the agent may run, and only where its harness can
     // be held to that list. They come from your repository settings, never from the pull request.
-    const full = s.fix && s.autonomy === "full";
+    const full = fix && s.autonomy === "full";
     const commands = full && seat?.harness.capabilities.commands ? s.validate.filter(allowableCommand) : [];
     const extra = full ? { commands, timeoutMs: d.config.limits.fullTimeout } : {};
-    const base = { language, owner: me, fix: s.fix, dir: ATTEND_DIR, protectedFiles: commented, protectedMode: s.protectedFiles, decide: s.decide, autonomy: s.autonomy, commands, title: !!host.updateTitle };
+    const base = { language, owner: me, fix, dir: ATTEND_DIR, protectedFiles: commented, protectedMode: s.protectedFiles, decide: s.decide, autonomy: s.autonomy, commands, title: !!host.updateTitle };
     let parsed: AttendOutput | undefined;
     let removed: string[] = [];
     if (seat) {
@@ -497,7 +525,7 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
       parsed = { decisions: items.map((i) => ({ key: i.key, action: "fixed" as const, reply: "" })), summary: "", remove: [] };
     }
 
-    let changed = s.fix ? await changedPaths(worktree) : [];
+    let changed = fix ? await changedPaths(worktree) : [];
     let validation: ValidationRun[] = [];
     let forcedInbox: AttendPayload["forcedInbox"];
     if (changed.length && s.validate.length) {
@@ -521,6 +549,14 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
 
     let decisions = parsed.decisions;
     let retry: string[] = [];
+    let conflictTry: AttendPayload["conflictTry"];
+    if (unsignedBlock) {
+      // Whatever needed a commit waits: it isn't fixed, and it isn't a failed try either. Answers still go out.
+      const waits = decisions.filter((x) => x.action === "fixed" || (x.action === "needs-human" && !x.reply.trim())).map((x) => x.key);
+      deferred.push(...waits);
+      decisions = decisions.filter((x) => !waits.includes(x.key));
+      if (decisions.length === 0) throw new SignatureRequiredError(d.ui.t("attend.signatureRequired", { branch: pr.baseRef }));
+    }
     if (items.some((i) => i.kind === "conflict")) {
       const conflictKey = items.find((i) => i.kind === "conflict")!.key;
       const unresolved: string[] = [];
@@ -528,19 +564,32 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
         const text = await readFile(join(worktree, f), "utf8").catch(() => "");
         if (MARKERS.test(text)) unresolved.push(f);
       }
+      const asked = decisions.find((x) => x.key === conflictKey) ?? { key: conflictKey, action: "needs-human" as const, reply: "" };
+      const tried = d.store.blockedItems(repo.id, number).find((b) => b.key === conflictKey)?.attempts ?? 0;
       // A generator that failed wrote one side over its files: no markers, but not resolved either.
-      if (!merging || unresolved.length || regenFailed) {
-        // Half a merge is worse than none: undo all of it, and leave the conflict to you.
+      const verdict = conflictVerdict({ merged: !!merging, unresolved, generatorFailed: !!regenFailed, toResolve, edited: merging ? (await agentTouched(worktree)).length > 0 : false, agent: asked, attempts: tried, maxAttempts: s.maxAttempts });
+      if (verdict.kind === "resolved") {
+        decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "fixed" as const } : x));
+      } else {
+        const t = languageFor(repo, d).t;
+        const files = unresolved.length ? unresolved : (merging?.conflicted ?? []);
+        const reason = !merging ? t.t("attend.conflictNothingToMerge", { base: pr.baseRef }) : t.tp("attend.conflictUnresolved", files.length, { base: pr.baseRef, count: files.length, files: files.slice(0, 5).join(", ") + (files.length > 5 ? ", …" : "") });
+        // Half a merge is worse than none: undo all of it.
         if (merging) await git(["merge", "--abort"], worktree);
         merging = undefined;
-        // Only the conflict is yours. The other fixes went with the merge: they're tried again by themselves.
+        // Only the conflict is in question. The other fixes went with the merge: they're tried again by themselves.
         retry = decisions.filter((x) => x.action === "fixed" && x.key !== conflictKey).map((x) => x.key);
-        const why = regenFailed ? languageFor(repo, d).t.t("attend.regenerateFailed", { command: regenFailed.command }) : "";
-        decisions = decisions.filter((x) => !retry.includes(x.key)).map((x) => (x.key === conflictKey ? { ...x, action: "needs-human" as const, reply: why } : x));
+        decisions = decisions.filter((x) => !retry.includes(x.key));
+        const left = (reply: string) => (decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "needs-human" as const, reply } : x)));
+        if (verdict.kind === "human") left(verdict.cause === "generator" ? t.t("attend.regenerateFailed", { command: regenFailed!.command }) : asked.reply.trim());
+        else if (verdict.kind === "give-up") left(reason);
+        else {
+          // A failed try: it comes back at the next check, and is left to you with this reason after the usual attempts.
+          decisions = decisions.filter((x) => x.key !== conflictKey);
+          conflictTry = { key: conflictKey, reason };
+        }
         if (regenFailed) validation = [...validation, regenFailed];
         changed = [];
-      } else {
-        decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "fixed" as const } : x));
       }
     }
     // The title is the agent's proposal for one item: code decides. Only with that item fixed, asking for it as it may
@@ -548,7 +597,7 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
     // user's language, and only that item goes to a person.
     let title: AttendPayload["title"];
     let titleRefused: string | undefined;
-    const proposal = s.fix ? parsed.title : undefined;
+    const proposal = fix ? parsed.title : undefined;
     const titleItem = proposal && decisions.find((x) => x.key === proposal.for && x.action === "fixed") ? items.find((i) => i.key === proposal.for) : undefined;
     if (proposal && titleItem) {
       const { t } = languageFor(repo, d);
@@ -581,16 +630,16 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
       changed = [];
     }
     // A needs-human with no reason isn't a verdict, whatever the agent meant: it's a failed try, and comes back at the
-    // next check (given up with a reason after the usual attempts). A conflict undone above is deliberately wordless.
+    // next check (given up with a reason after the usual attempts).
     let retryReason: string | undefined;
-    const silent = silentHumanKeys(decisions, new Set(items.filter((i) => i.kind === "conflict").map((i) => i.key)));
+    const silent = silentHumanKeys(decisions);
     if (silent.length) {
       retry = [...new Set([...retry, ...silent])];
       decisions = decisions.filter((x) => !silent.includes(x.key));
       retryReason = languageFor(repo, d).t.t("attend.silentHuman");
     }
     // A summary that talks of work while nothing changed and nothing was fixed or answered: say so on the run.
-    const noChange = !merging && s.fix && claimWithoutChange({ summary: parsed.summary, changed: touched ?? changed, decisions, titled: !!title });
+    const noChange = !merging && fix && claimWithoutChange({ summary: parsed.summary, changed: touched ?? changed, decisions, titled: !!title });
     const paths = touched ?? changed;
     // A path rule can't see a symlink or a submodule pointer: git's modes can. During a merge, only what the agent
     // touched counts (a nested repository shows up as "dir/" among the untracked).
@@ -615,9 +664,11 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
       const message = [title, "", ...(lines.length ? [...lines, ""] : []), `Assisted-by: Crewreview ${d.version}${seat ? ` (${harnessId})` : ""}`].join("\n");
       // The message goes to the host with the push: no secret the agent quoted goes with it.
       commitSha = await commitAll(worktree, redactSecrets(message), { signing: d.signing, identity: who.identity, signingConfig: who.signing });
+      // Asked to sign is not signed: where the branch needs signatures, the commit must carry one before it can go.
+      if (required === true && !(await isCommitSigned(worktree, commitSha))) throw new SignatureRequiredError(d.ui.t("attend.signatureMissing", { branch: pr.baseRef }));
     }
 
-    const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(title ? { title } : {}), ...(titleRefused ? { titleRefused } : {}), ...(noChange ? { noChange } : {}), ...(identityNote ? { identityNote } : {}) };
+    const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(conflictTry ? { conflictTry } : {}), ...(deferred.length ? { deferred } : {}), ...(title ? { title } : {}), ...(titleRefused ? { titleRefused } : {}), ...(noChange ? { noChange } : {}), ...(identityNote ? { identityNote } : {}) };
     await writeFile(join(jobDir, "attend.json"), JSON.stringify(payload, null, 2));
     const diff = commitSha ? (await git(["show", "--no-color", "--stat", "--patch", commitSha], worktree)).stdout : "";
     await writeFile(join(jobDir, "diff.patch"), diff);
@@ -651,7 +702,7 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
     if (attendId !== undefined) {
       // A login or quota problem, or a machine with no git identity, isn't the comment's fault: it doesn't use up the
       // item's attempts.
-      if (!(e instanceof NoCommitIdentityError) && !/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
+      if (!(e instanceof NoCommitIdentityError) && !(e instanceof SignatureRequiredError) && !/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
       d.store.updateAttend(attendId, { status: "failed", error: error.slice(0, 2000) });
     }
     if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
@@ -886,6 +937,8 @@ if (!posted.has(dec.key)) {
     d.store.markItems(repo.id, row.number, human, "needs-human");
     // Undone with a merge that couldn't finish: an attempt, not a verdict; given up after maxAttempts like a failure.
     if (payload.retry?.length) d.store.failItems(repo.id, row.number, payload.retry, s.maxAttempts, Date.now(), payload.retryReason);
+    // A conflict nobody resolved: a failed try with its own reason. Past the last one the round left it to you instead.
+    if (payload.conflictTry) d.store.failItems(repo.id, row.number, [payload.conflictTry.key], s.maxAttempts, Date.now(), payload.conflictTry.reason);
 
     let reReview = false;
     if (s.reReview && (row.commitSha || replies > 0)) {

@@ -64,4 +64,10 @@ group("auto-merge", () => {
     expect(e("disabled", { why: "threads" }).text).toBe("health#878: auto-merge turned off: a thread is open.");
     expect(e("failed", { error: "Auto merge is not allowed for this repository" }).tone).toBe("bad");
   });
+
+  test("a conflict left to you is said as such, not as nothing to answer", () => {
+    const line = (outcome: Record<string, unknown>) => describe(t, { type: "attend-outcome", repo: "health", number: 1133, outcome: { kind: "nothing", ...outcome } });
+    expect(line({})).toMatchObject({ text: "health#1133: nothing to answer.", tone: "neutral" });
+    expect(line({ blocked: 1, conflictLeft: true })).toMatchObject({ text: expect.stringContaining("left to you: the conflict with the base"), tone: "warn" });
+  });
 });

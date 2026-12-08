@@ -375,6 +375,26 @@ export interface PullStack {
   loop: boolean;
 }
 
+export interface PullReviewSummary {
+  state: "approved" | "changes-requested" | "waiting";
+  approvedBy: string[];
+  changesBy: string[];
+  staleBy: string[];
+  requested: string[];
+  teams: string[];
+}
+
+/** What the host says about a pull request beyond the listing; a part is missing when it couldn't be read. */
+export interface PullStatus {
+  loading: boolean;
+  failed: boolean;
+  /** Parts shown from an earlier read, because the last try for them failed. */
+  stale?: ("review" | "openThreads" | "ci")[];
+  review?: PullReviewSummary;
+  ci?: { state: "green" | "green-with-warnings" | "running" | "red" | "none" | "unknown"; failing: string[] };
+  openThreads?: number;
+}
+
 export interface PullItem {
   number: number;
   title: string;
@@ -386,6 +406,10 @@ export interface PullItem {
   busy: boolean;
   /** Left alone by the crew: you marked it, or a skip label on the host does. */
   handsOff?: "marked" | "label";
+  autoMerge: { on: boolean; byCrew: boolean };
+  /** Epoch ms of the host's last activity on it. */
+  updatedAt?: number;
+  status: PullStatus;
   stack?: PullStack;
   last?: { status: string; at: number; commit?: string };
   blocked: BlockedItem[];

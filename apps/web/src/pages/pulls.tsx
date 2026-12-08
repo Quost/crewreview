@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { api, type BlockedItem, type PullItem, type PullsRepo } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
+import { statusChips } from "../pull-status.ts";
 import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
 /** Your open pull requests the attendant works on: what's waiting on you, and a way to send the crew again. */
@@ -145,6 +146,7 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
           </button>
         </div>
       </div>
+      <StatusStrip p={p} />
       {p.draft && <p className="muted small">{t.t("web.pulls.draftHint")}</p>}
       {waiting.length > 0 && (
         <ul className="blocked">
@@ -154,6 +156,27 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
         </ul>
       )}
     </div>
+  );
+}
+
+/** One line of badges: review, CI, open threads, auto-merge; then the base branch and when it last moved. */
+function StatusStrip({ p }: { p: PullItem }) {
+  const t = useT();
+  const chips = statusChips(t, p);
+  return (
+    <ul className="pull-status" aria-label={t.t("web.pulls.status.strip")} aria-busy={p.status.loading}>
+      {chips.map((c) => (
+        <li key={c.id}>
+          <Pill tone={c.tone} title={c.title}>
+            <span aria-hidden="true">{c.icon}</span> {c.text}
+            {c.old && <span className="muted small"> ({t.t("web.pulls.status.outdated")})</span>}
+            {c.title && <span className="sr"> ({c.title})</span>}
+          </Pill>
+        </li>
+      ))}
+      <li className="muted small mono">{t.t("web.pulls.status.into", { base: p.baseRef })}</li>
+      {p.updatedAt !== undefined && <li className="muted small">{t.t("web.pulls.status.updated", { when: relative(t, p.updatedAt) })}</li>}
+    </ul>
   );
 }
 

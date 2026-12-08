@@ -8,6 +8,8 @@ import {
   parseRepoUrl,
   repoRef,
   HostError,
+  httpTransport,
+  TtlCache,
   type HostAdapter,
   type RequestOptions,
 } from "../src/index.ts";
@@ -121,6 +123,23 @@ for (const make of [github, gitlab]) {
       // A host that sends no creation time leaves it out; the crew then falls back to when it first saw the pull request.
       expect(list[1]!.createdAt).toBeUndefined();
       expect(await s.host.whoami()).toBe("quost");
+    });
+
+    test("who a review is asked of: people (and teams on GitHub); none when the host lists none", async () => {
+      const s = make();
+      const [first, second] = await s.host.listOpenPullRequests();
+      expect(first!.requestedReviewers).toEqual([]);
+      expect(first!.requestedTeams ?? []).toEqual([]);
+      expect(second!.requestedReviewers).toEqual([]);
+
+      const asked = make.name === "github" ? github : gitlab;
+      const withAsked =
+        asked === github
+          ? github({ "GET /repos/acme/shop/pulls": [{ number: 7, title: "t", user: { login: "ana" }, state: "open", head: { sha: "h7", ref: "x" }, base: { ref: "main" }, labels: [], requested_reviewers: [{ login: "bia" }, { login: "caio" }], requested_teams: [{ slug: "core", name: "Core team" }] }] })
+          : gitlab({ "GET /projects/acme%2Fshop/merge_requests": [{ iid: 7, title: "t", author: { username: "ana" }, state: "opened", sha: "h7", source_branch: "x", target_branch: "main", labels: [], reviewers: [{ username: "bia" }, { username: "caio" }] }] });
+      const [pr] = await withAsked.host.listOpenPullRequests();
+      expect(pr!.requestedReviewers).toEqual(["bia", "caio"]);
+      expect(pr!.requestedTeams ?? []).toEqual(asked === github ? ["core"] : []);
     });
 
     test("threads: inline discussions and conversation comments, system notes left out", async () => {
@@ -444,5 +463,93 @@ describe("the identity commits carry for the signed-in account", () => {
 
   test("GitLab: no email at all gives nothing", async () => {
     expect(await gl({ username: "quost", name: "Quost Dev" }).commitIdentity!()).toBeUndefined();
+  });
+});
+
+describe("rate limit hints", () => {
+  const limited = (headers: Record<string, string>) =>
+    httpTransport({ baseUrl: "https://h.test", auth: () => ({}), token: "t", fetch: (async () => new Response("{}", { status: 429, headers })) as unknown as typeof fetch });
+  const caught = async (headers: Record<string, string>) => {
+    try {
+      await limited(headers).request("GET", "/x");
+    } catch (e) {
+      return e as HostError;
+    }
+    throw new Error("should have thrown");
+  };
+
+  test("Retry-After (seconds) gives retryAt; it wins over the reset header", async () => {
+    const before = Date.now();
+    const e = await caught({ "retry-after": "90", "x-ratelimit-reset": "1" });
+    expect(e.kind).toBe("rate-limit");
+    expect(e.retryAt).toBeGreaterThanOrEqual(before + 90_000);
+    expect(e.retryAt).toBeLessThan(before + 95_000);
+  });
+
+  test("without it, the reset time is used", async () => {
+    expect((await caught({ "x-ratelimit-reset": "2000000000" })).retryAt).toBe(2_000_000_000_000);
+  });
+});
+
+describe("required signatures", () => {
+  const ghRepo = repoRef("github", "github.com", "acme/shop");
+  const glRepo = repoRef("gitlab", "gitlab.com", "acme/shop");
+  const denied = { status: 403, data: { message: "Forbidden" } };
+  const missing = { status: 404, data: { message: "Not Found" } };
+
+  test("GitHub: a required_signatures rule on the branch", async () => {
+    const t = fixtureTransport({ "GET /repos/acme/shop/rules/branches/develop": [{ type: "required_linear_history" }, { type: "required_signatures" }] });
+    expect(await createHost(ghRepo, t).requiresSignedCommits!("develop")).toBe(true);
+  });
+
+  test("GitHub: rules without it, and no classic protection, mean no", async () => {
+    const t = fixtureTransport({ "GET /repos/acme/shop/rules/branches/develop": [{ type: "required_linear_history" }], "GET /repos/acme/shop/branches/develop/protection/required_signatures": missing });
+    expect(await createHost(ghRepo, t).requiresSignedCommits!("develop")).toBe(false);
+  });
+
+  test("GitHub: classic branch protection counts too, and a branch with a slash is encoded", async () => {
+    const t = fixtureTransport({ "GET /repos/acme/shop/rules/branches/release%2F1": [], "GET /repos/acme/shop/branches/release%2F1/protection/required_signatures": { enabled: true } });
+    expect(await createHost(ghRepo, t).requiresSignedCommits!("release/1")).toBe(true);
+  });
+
+  test("GitHub: what the account may not read is no, not an error", async () => {
+    const t = fixtureTransport({ "GET /repos/acme/shop/rules/branches/develop": denied, "GET /repos/acme/shop/branches/develop/protection/required_signatures": denied });
+    expect(await createHost(ghRepo, t).requiresSignedCommits!("develop")).toBe(false);
+    const gone = fixtureTransport({ "GET /repos/acme/shop/rules/branches/develop": missing, "GET /repos/acme/shop/branches/develop/protection/required_signatures": { enabled: false } });
+    expect(await createHost(ghRepo, gone).requiresSignedCommits!("develop")).toBe(false);
+  });
+
+  test("GitHub: a server error is an error, not a no", async () => {
+    const t = fixtureTransport({ "GET /repos/acme/shop/rules/branches/develop": { status: 500, data: {} } });
+    await expect(createHost(ghRepo, t).requiresSignedCommits!("develop")).rejects.toBeInstanceOf(HostError);
+  });
+
+  test("GitHub: the answer is kept per branch, so a second ask makes no call", async () => {
+    const t = fixtureTransport({ "GET /repos/acme/shop/rules/branches/develop": [{ type: "required_signatures" }], "GET /repos/acme/shop/rules/branches/main": [] , "GET /repos/acme/shop/branches/main/protection/required_signatures": missing });
+    const h = createHost(ghRepo, t);
+    expect(await h.requiresSignedCommits!("develop")).toBe(true);
+    expect(await h.requiresSignedCommits!("develop")).toBe(true);
+    expect(t.calls).toHaveLength(1);
+    expect(await h.requiresSignedCommits!("main")).toBe(false);
+  });
+
+  test("GitLab: the project's push rule", async () => {
+    const p = "/projects/acme%2Fshop/push_rule";
+    expect(await createHost(glRepo, fixtureTransport({ [`GET ${p}`]: { reject_unsigned_commits: true } })).requiresSignedCommits!("main")).toBe(true);
+    expect(await createHost(glRepo, fixtureTransport({ [`GET ${p}`]: { reject_unsigned_commits: false } })).requiresSignedCommits!("main")).toBe(false);
+    expect(await createHost(glRepo, fixtureTransport({ [`GET ${p}`]: missing })).requiresSignedCommits!("main")).toBe(false);
+    expect(await createHost(glRepo, fixtureTransport({ [`GET ${p}`]: denied })).requiresSignedCommits!("main")).toBe(false);
+  });
+
+  test("the memory forgets after its time", async () => {
+    let now = 0;
+    const cache = new TtlCache<number>(1000, () => now);
+    let calls = 0;
+    const load = async () => ++calls;
+    expect(await cache.get("k", load)).toBe(1);
+    now = 999;
+    expect(await cache.get("k", load)).toBe(1);
+    now = 1000;
+    expect(await cache.get("k", load)).toBe(2);
   });
 });

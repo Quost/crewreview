@@ -175,6 +175,13 @@ export async function runCycle(
           failed(repo.id, err);
         }
         // CI left to you after its rounds of fixes is said once: the head is marked, so the next check is quiet.
+        // A conflict left to you is said once per head too: the next check of the same head is quiet.
+        if (outcome.kind === "nothing" && outcome.conflictLeft) {
+          const key = `attend-conflict:${repo.id}#${pr.number}`;
+          if (d.skipsSaid?.get(key) !== pr.headSha) log({ type: "attend-outcome", repo: repo.id, number: pr.number, outcome });
+          d.skipsSaid?.set(key, pr.headSha);
+          continue;
+        }
         if ((outcome.kind === "nothing" && outcome.ciCapped === undefined) || (outcome.kind === "waiting" && outcome.reason === "not-yours")) continue;
         if (outcome.kind === "harness") {
           // No harness can answer here: that's about the repository, not this pull request. Said once until it changes.

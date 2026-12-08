@@ -162,6 +162,25 @@ export const ConfigSchema = z
       })
       .strict()
       .prefault({}),
+    /**
+     * Who Crewreview's commits are by, and whether they are signed, on a machine where git has no identity of its own.
+     * Git's own config in the checkout, then the linked clone, come first; this comes before the host account's.
+     */
+    git: z
+      .object({
+        name: z.string().trim().min(1).optional(),
+        email: z.string().trim().min(1).optional(),
+        /** `user.signingkey`: a key id, or the path of an SSH public key. Setting it turns signing on. */
+        signingKey: z.string().trim().min(1).optional(),
+        /** `gpg.format`. */
+        gpgFormat: z.enum(["openpgp", "ssh", "x509"]).optional(),
+        /** Sign every commit. Unset: sign when a signingKey is set. `false` never signs. */
+        sign: z.boolean().optional(),
+        /** The program that signs: `gpg.program`, or `gpg.ssh.program` when gpgFormat is ssh. */
+        gpgProgram: z.string().trim().min(1).optional(),
+      })
+      .strict()
+      .prefault({}),
     attend: z
       .object({
         /** Wait until the newest comment is this old, so a whole review lands first. */

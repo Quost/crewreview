@@ -51,6 +51,7 @@ export function describe(t: Translator, e: any): { text: string; tone: "neutral"
       }
       if (o.kind === "nothing") {
         if (o.ciCapped !== undefined) return { text: t.tp("attend.ciCapped", o.ciCapped, ref(e)), tone: "warn" };
+        if (o.conflictLeft) return { text: t.t("attend.nothingConflict", ref(e)), tone: "warn" };
         return { text: o.blocked ? t.tp("attend.nothingBlocked", o.blocked, ref(e)) : t.t("attend.nothing", ref(e)), tone: "neutral" };
       }
       if (o.kind === "pending") return { text: `${t.t("web.log.answerWaiting", { ...ref(e), fixed: o.fixed, replies: o.replies })}${o.title ? ` ${t.t("attend.titleWillChange", { title: o.title })}` : ""}${leftText(t, o.left)}`, tone: "warn" };

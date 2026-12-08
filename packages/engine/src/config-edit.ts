@@ -25,6 +25,12 @@ export const EDITABLE = {
   "harness.default": "name",
   "harness.verifier": "name?",
   "updates.check": "flag",
+  "git.name": "text?",
+  "git.email": "text?",
+  "git.signingKey": "text?",
+  "git.gpgFormat": "format?",
+  "git.sign": "flag?",
+  "git.gpgProgram": "text?",
 } as const;
 
 export type EditableKey = keyof typeof EDITABLE;
@@ -53,8 +59,12 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
     case "order":
       if (!WORK_ORDERS.includes(value as never)) throw new Error(`${key}: one of ${WORK_ORDERS.join(", ")}`);
       return JSON.stringify(value);
+    case "format":
+      if (!["openpgp", "ssh", "x509"].includes(String(value))) throw new Error(`${key}: openpgp, ssh or x509`);
+      return JSON.stringify(String(value));
     case "hours":
     case "name":
+    case "text":
       return JSON.stringify(String(value).trim());
   }
   throw new Error(`can't edit ${key}`);

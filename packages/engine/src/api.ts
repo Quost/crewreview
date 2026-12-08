@@ -188,7 +188,7 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       // Past the point of no return: the push or the post is on its way and can't be taken back.
       return crew.jobPublishing(repo, Number(n)) ? json({ error: "publishing" }, 409) : json({ error: "not-running" }, 404);
     }
-    if (p === "/api/pulls" && m === "GET") return json(await crew.pulls());
+    if (p === "/api/pulls" && m === "GET") return json(await crew.pulls({ status: url.searchParams.get("status") === "1" }));
     const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss|hands-off)$/.exec(p);
     if (pullMatch && m === "POST") {
       const [, repo, n, action] = pullMatch as unknown as [string, string, string, string];

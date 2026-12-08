@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeMarker, parseMarker, type PullRequest } from "@crewreview/core";
@@ -98,6 +98,13 @@ class FakeHost implements HostAdapter {
   }
   comments: string[] = [];
   commitIdentity?: () => Promise<{ name: string; email: string } | undefined>;
+  /** The base branch needs signed commits. */
+  signed = false;
+  asked: string[] = [];
+  async requiresSignedCommits(branch: string) {
+    this.asked.push(branch);
+    return this.signed;
+  }
   async comment(_pr: PullRequest, body: string) {
     this.comments.push(body);
   }
@@ -126,6 +133,20 @@ function writer(script: Script): Harness & { prompts: string[] } {
     async run(req): Promise<RunResult> {
       prompts.push(req.prompt);
       expect(req.access).toBe("write");
+      const items = JSON.parse(await readFile(join(req.cwd, ".crewreview-attend", "items.json"), "utf8"));
+      return { ok: true, text: await script(req, items), exitCode: 0, durationMs: 1 };
+    },
+  };
+}
+
+/** A harness that may only read: the answer it gets when the round can't commit. */
+function reader(script: Script): Harness & { prompts: string[] } {
+  const w = writer(script);
+  return {
+    ...w,
+    async run(req): Promise<RunResult> {
+      w.prompts.push(req.prompt);
+      expect(req.access).toBe("read");
       const items = JSON.parse(await readFile(join(req.cwd, ".crewreview-attend", "items.json"), "utf8"));
       return { ok: true, text: await script(req, items), exitCode: 0, durationMs: 1 };
     },
@@ -432,7 +453,7 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(h.prompts[0]).toContain('Items of kind "conflict"');
   });
 
-  test("a conflict left half-resolved is undone and left to you", async () => {
+  test("a conflict left half-resolved is undone, and counts as a failed try instead of being forgotten", async () => {
     await sh(["checkout", "-q", "-B", "conflict-b", "main~1"], work);
     await writeFile(join(work, "src", "cart.ts"), "export const half = 1;\n");
     await sh(["commit", "-qam", "half"], work);
@@ -446,7 +467,79 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(o).toMatchObject({ kind: "pending", fixed: 0 });
     const row = store.getAttend((o as { attendId: number }).attendId)!;
     expect(row.commitSha).toBeNull();
-    expect(JSON.parse(row.payload!).decisions[0]).toMatchObject({ key: `conflict:${sha}`, action: "needs-human" });
+    const payload = JSON.parse(row.payload!);
+    expect(payload.decisions).toEqual([]);
+    expect(payload.conflictTry).toMatchObject({ key: `conflict:${sha}` });
+    expect(payload.conflictTry.reason).toContain("couldn't resolve the conflict with main in 1 file: src/cart.ts");
+  });
+
+  test("#1133: an agent that answers needs-human with no reason and changes nothing doesn't make the conflict handled", async () => {
+    await sh(["checkout", "-q", "-B", "conflict-1133", "main~1"], work);
+    for (const f of ["a", "b", "c", "cart"]) await writeFile(join(work, "src", `${f}.ts`), `export const ${f} = "branch";\n`);
+    await sh(["add", "-A"], work);
+    await sh(["commit", "-qm", "branch side"], work);
+    await sh(["push", "-q", "-f", "origin", "conflict-1133:refs/heads/conflict-1133"], work);
+    const sha = await sh(["rev-parse", "conflict-1133"], work);
+    await sh(["update-ref", "refs/pull/1133/head", sha], remote);
+    // main touches the same files the other way.
+    await sh(["checkout", "-q", "main"], work);
+    for (const f of ["a", "b", "c", "cart"]) await writeFile(join(work, "src", `${f}.ts`), `export const ${f} = "main";\n`);
+    await sh(["add", "-A"], work);
+    await sh(["commit", "-qm", "main side"], work);
+    await sh(["push", "-q", "origin", "main"], work);
+
+    // The agent gives up without a word and edits nothing: the markers stay.
+    const h = writer(async (_req, items) => JSON.stringify({ items: items.map((it) => ({ key: it.key, action: "needs-human", reply: "" })), summary: "" }));
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", conflicts: true });
+    const host = new FakeHost(ref, mkPr(1133, sha, "conflict-1133", { conflicts: true }), []);
+    const target: PrTarget = { repo, host, token: "t" };
+    const key = `conflict:${sha}`;
+    const item = () => store.blockedItems(repo.id, 1133).find((b) => b.key === key);
+
+    for (const n of [1, 2]) {
+      const o = await attendPullRequest(d, target, 1133, "auto");
+      expect(o).toMatchObject({ kind: "done", needsHuman: 0 });
+      // A failed try: not handled, not left, and it comes back at the next check.
+      expect(item()).toMatchObject({ status: "trying", attempts: n });
+      expect(item()?.reason).toContain("couldn't resolve the conflict with main in 4 files: src/a.ts, src/b.ts, src/c.ts, src/cart.ts");
+      expect(store.attendDone(repo.id, 1133).has(key)).toBe(false);
+      expect(host.comments).toEqual([]);
+      expect(await sh(["rev-parse", "refs/heads/conflict-1133"], remote)).toBe(sha);
+    }
+    expect(h.prompts).toHaveLength(2);
+
+    // The last try: left to you, with the reason written where the PR's owner sees it.
+    const last = await attendPullRequest(d, target, 1133, "auto");
+    expect(last).toMatchObject({ kind: "done", needsHuman: 1, left: [{ kind: "conflict" }] });
+    expect(item()).toMatchObject({ status: "needs-human" });
+    expect(host.comments).toHaveLength(1);
+    expect(host.comments[0]).toContain("couldn't resolve the conflict with main in 4 files");
+    expect(host.comments[0]).toContain("It is left to you.");
+    expect(await sh(["rev-parse", "refs/heads/conflict-1133"], remote)).toBe(sha);
+
+    // Still conflicted at this head: the check says it waits on you, and the agent doesn't run again.
+    const again = await attendPullRequest(d, target, 1133, "auto");
+    expect(again).toEqual({ kind: "nothing", blocked: 1, conflictLeft: true });
+    expect(h.prompts).toHaveLength(3);
+    // The host no longer reports a conflict: plain nothing-to-answer, not a claim that it waits on you.
+    host.pr = mkPr(1133, sha, "conflict-1133", { conflicts: false });
+    expect(await attendPullRequest(d, target, 1133, "auto")).toEqual({ kind: "nothing", blocked: 1 });
+  });
+
+  test("an agent that explains why two sides can't be merged is believed at once, with its words", async () => {
+    await sh(["checkout", "-q", "-B", "conflict-why", "main~1"], work);
+    await writeFile(join(work, "src", "cart.ts"), "export const why = 1;\n");
+    await sh(["commit", "-qam", "why"], work);
+    await sh(["push", "-q", "-f", "origin", "conflict-why:refs/heads/conflict-why"], work);
+    const sha = await sh(["rev-parse", "conflict-why"], work);
+    await sh(["update-ref", "refs/pull/1134/head", sha], remote);
+    const h = writer(async (_req, items) => JSON.stringify({ items: items.map((it) => ({ key: it.key, action: "needs-human", reply: "This branch rounds totals up and main rounds them down: pick one." })), summary: "" }));
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", conflicts: true });
+    const host = new FakeHost(ref, mkPr(1134, sha, "conflict-why", { conflicts: true }), []);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 1134, "auto");
+    expect(o).toMatchObject({ kind: "done", needsHuman: 1 });
+    expect(store.blockedItems(repo.id, 1134)[0]).toMatchObject({ key: `conflict:${sha}`, status: "needs-human" });
+    expect(host.comments[0]).toContain("rounds totals up");
   });
 
   test("a nit fixed in the same round as a conflict left half-resolved isn't left for you: it's tried again", async () => {
@@ -464,15 +557,16 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     const { d, repo, ref, store } = await setup(h, { mode: "auto", conflicts: true });
     const host = new FakeHost(ref, mkPr(23, sha, "conflict-c", { conflicts: true }), [thread("T1", "bia", "NIT: fix the comment.", "README.md")]);
     const o = await attendPullRequest(d, { repo, host, token: "t" }, 23, "auto");
-    expect(o).toMatchObject({ kind: "done", replies: 0, needsHuman: 1 });
+    expect(o).toMatchObject({ kind: "done", replies: 0, needsHuman: 0 });
     const row = store.getAttend((o as { attendId: number }).attendId)!;
     expect(row.commitSha).toBeNull();
     const payload = JSON.parse(row.payload!);
-    expect(payload.decisions.map((x: { key: string }) => x.key)).toEqual([`conflict:${sha}`]);
+    expect(payload.decisions).toEqual([]);
     expect(payload.retry).toEqual(["thread:T1:T1-c1"]);
+    expect(payload.conflictTry.key).toBe(`conflict:${sha}`);
+    // Neither is decided: the next check offers both again.
     const done = store.attendDone(repo.id, 23);
-    expect(done.has(`conflict:${sha}`)).toBe(true);
-    // The nit wasn't decided: the next check offers it again.
+    expect(done.has(`conflict:${sha}`)).toBe(false);
     expect(done.has("thread:T1:T1-c1")).toBe(false);
     expect(host.replies).toEqual([]);
   });
@@ -1361,6 +1455,95 @@ describe("a commit when git has no identity to give", () => {
     expect(error.split("\n")[0]).toContain("git config --global user.email");
     expect(error).not.toContain("Author identity unknown");
     expect(h.prompts).toHaveLength(0);
+  });
+
+  // A host account has no key here, so what it commits is unsigned: a branch that needs signatures can't take it.
+  const signedHost = (ref: RepoRef, pr: PullRequest, threads: Thread[] = []) => {
+    const host = new FakeHost(ref, pr, threads);
+    host.signed = true;
+    host.commitIdentity = async () => ({ name: "quost", email: "7+quost@users.noreply.github.com" });
+    return host;
+  };
+  const conflictBranch = async (name: string, n: number) => {
+    await sh(["checkout", "-q", "-B", name, "main~1"], work);
+    await writeFile(join(work, "src", "cart.ts"), `export const side = "${name}";\n`);
+    await sh(["commit", "-qam", name], work);
+    await sh(["push", "-q", "-f", "origin", `${name}:refs/heads/${name}`], work);
+    const sha = await sh(["rev-parse", name], work);
+    await sh(["update-ref", `refs/pull/${n}/head`, sha], remote);
+    return sha;
+  };
+
+  test("unsigned commits never reach a branch that needs signatures: no commit, no push, no attempt used", async () => {
+    const sha = await conflictBranch("signed-conflict", 90);
+    const h = writer(async () => "{}");
+    const { d, repo, ref, store } = await setup(h, { mode: "auto", conflicts: true });
+    const host = signedHost(ref, mkPr(90, sha, "signed-conflict", { conflicts: true }));
+    for (let i = 0; i < 5; i++) {
+      const o = await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 90, "auto");
+      expect(o.kind).toBe("failed");
+      const error = (o as { error: string }).error;
+      expect(error).toContain("requires signed commits");
+      expect(error).toContain("[git]");
+    }
+    expect(host.asked).toContain("main");
+    expect(await sh(["rev-parse", "refs/heads/signed-conflict"], remote)).toBe(sha);
+    expect(h.prompts).toHaveLength(0);
+    // The conflict waits, untouched: it is not tried, not given up, not marked.
+    expect(store.blockedItems(repo.id, 90)).toEqual([]);
+    expect(store.attendDone(repo.id, 90).size).toBe(0);
+  });
+
+  test("a round that only answers still works, and what needs a commit waits for signing", async () => {
+    const sha = await branchAt("signed-replies", 91);
+    const h = reader(async (_req, items) => JSON.stringify({ items: items.map((it) => (it.key.includes("T1") ? { key: it.key, action: "fixed", reply: "Clamped." } : { key: it.key, action: "replied", reply: "It stays a number on purpose." })), summary: "x" }));
+    const { d, repo, ref, store } = await setup(h, { mode: "auto" });
+    const host = signedHost(ref, mkPr(91, sha, "signed-replies"), [thread("T1", "bia", "A pct above 1 gives a negative total."), thread("T2", "bia", "Why not a Money type?")]);
+    const notes: string[] = [];
+    const o = await attendPullRequest({ ...noIdentity(d), onEvent: (e) => e.type === "attendant-note" && notes.push(e.text) }, { repo, host, token: "t" }, 91, "auto");
+    expect(o).toMatchObject({ kind: "done", replies: 1, commit: undefined });
+    expect(host.replies.map((r) => r.threadId)).toEqual(["T2"]);
+    expect(await sh(["rev-parse", "refs/heads/signed-replies"], remote)).toBe(sha);
+    expect(notes.join("\n")).toContain("requires signed commits");
+    // The fix that needs a commit isn't marked and isn't a failed try: it comes back when signing is set up.
+    expect(store.attendDone(repo.id, 91).has("thread:T1:T1-c1")).toBe(false);
+    expect(store.blockedItems(repo.id, 91).some((b) => b.key === "thread:T1:T1-c1")).toBe(false);
+  });
+
+  test("a host that can't say whether signatures are required doesn't stop the round", async () => {
+    const sha = await branchAt("signed-unknown", 92);
+    const { d, repo, ref } = await setup(writer(fixCart), { mode: "inbox" });
+    const host = signedHost(ref, mkPr(92, sha, "signed-unknown"), [thread("T1", "bia", "Clamp pct.")]);
+    host.requiresSignedCommits = async () => {
+      throw new Error("offline");
+    };
+    const o = await attendPullRequest(noIdentity(d), { repo, host, token: "t" }, 92, "inbox");
+    expect(o).toMatchObject({ kind: "pending", fixed: 1 });
+  });
+
+  test.skipIf(process.platform === "win32")("with [git] signing set, the commit is signed and goes out where signatures are required", async () => {
+    const sha = await branchAt("signed-ok", 93);
+    const fake = join(lonely, "fake-gpg.sh");
+    await writeFile(fake, '#!/bin/sh\ncat >/dev/null\necho "[GNUPG:] SIG_CREATED D 1 8 00 1 00 ABC" >&2\nprintf -- "-----BEGIN PGP SIGNATURE-----\\n\\nZmFrZQ==\\n-----END PGP SIGNATURE-----\\n"\n');
+    await chmod(fake, 0o755);
+    const { d, repo, ref, store } = await setup(writer(fixCart), { mode: "auto" });
+    const signing: AttendDeps = { ...noIdentity(d), signing: undefined, config: parseConfig({ git: { name: "Ana", email: "ana@example.com", signingKey: "FAKEKEY", gpgProgram: fake } }) };
+    const host = signedHost(ref, mkPr(93, sha, "signed-ok"), [thread("T1", "bia", "Clamp pct.")]);
+    const o = await attendPullRequest(signing, { repo, host, token: "t" }, 93, "auto");
+    expect(o).toMatchObject({ kind: "done" });
+    const pushed = await sh(["rev-parse", "refs/heads/signed-ok"], remote);
+    expect(pushed).not.toBe(sha);
+    expect(await sh(["cat-file", "commit", pushed], remote)).toContain("gpgsig -----BEGIN PGP SIGNATURE-----");
+    expect(await sh(["log", "-1", "--format=%an <%ae>", pushed], remote)).toBe("Ana <ana@example.com>");
+    expect(store.blockedItems(repo.id, 93)).toEqual([]);
+  });
+
+  test("[git] with sign=false on a branch that needs signatures is refused like no signing at all", async () => {
+    const sha = await conflictBranch("signed-off", 94);
+    const { d, repo, ref } = await setup(writer(async () => "{}"), { mode: "auto", conflicts: true });
+    const cfg: AttendDeps = { ...noIdentity(d), signing: undefined, config: parseConfig({ git: { name: "Ana", email: "ana@example.com", signingKey: "K", sign: false } }) };
+    const host = signedHost(ref, mkPr(94, sha, "signed-off", { conflicts: true }));
+    expect((await attendPullRequest(cfg, { repo, host, token: "t" }, 94, "auto")).kind).toBe("failed");
   });
 
   test("a host that can't answer counts as none, and the message names the clone to set it in", async () => {
