@@ -211,6 +211,9 @@ export function redactCommandLine(line: string, hide?: Hide): string {
   return redactCommand(splitCommandLine(line), hide).join(" ");
 }
 
+/** Keys of the `[git]` table that name a person or a key. */
+const GIT_PRIVATE = /^(name|email|signingKey)$/;
+
 /**
  * A copy of the configuration that is safe to show. Keys stay. Under a secret-looking key (`tokens`, `credentials`,
  * `apiKey`) every value below it goes, however deep. Every value of an `env` table or list goes. Programs and their
@@ -233,7 +236,9 @@ export function redactConfig(value: unknown, hide?: Hide, key = "", secret = fal
   if (typeof value === "object") {
     const out: Record<string, unknown> = {};
     const env = hidden || ENV_TABLE.test(key);
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[scrub(k, 80, hide)] = redactConfig(v, hide, k, env);
+    // `[git]` holds who commits are by and which key signs them: a person's name and email, and a key id or path.
+    const git = key === "git";
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[scrub(k, 80, hide)] = redactConfig(v, hide, k, env || (git && GIT_PRIVATE.test(k)));
     return out;
   }
   return String(value);

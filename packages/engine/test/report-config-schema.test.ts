@@ -18,12 +18,12 @@ const SHOWN = new Set([
   "roles.attend.seats[]", "roles.attend[]", "roles.build.seats[]", "roles.build[]", "roles.plan.seats[]", "roles.plan[]", "roles.review.seats[]", "roles.review[]", "roles.verify.seats[]", "roles.verify[]",
   "seats.*.effort", "seats.*.harness", "seats.*.model",
   // paths of programs and folders (the home folder is hidden by the report), durations, hours, prefixes, languages
-  "harness.claude.executable", "harness.codex.executable", "harness.kilo-gateway.executable", "harness.kiro.executable", "clone",
+  "git.gpgProgram", "harness.claude.executable", "harness.codex.executable", "harness.kilo-gateway.executable", "harness.kiro.executable", "clone",
   "attend.quiet", "attend.validateTimeout", "limits.agentTimeout", "limits.fullTimeout", "limits.stallTimeout", "review.ciMaxWait", "review.settle",
   "schedule.interval", "schedule.offHoursInterval", "schedule.peakHours", "task.branchPrefix",
   "language", "review.commentLanguage", "attend.commentLanguage",
   // a linked repository's own settings
-  "id", "url", "include[]", "exclude[]", "attend.harness", "review.harness", "review.verifier", "review.account", "review.lenses[]", "review.baseBranches[]", "review.guidelines[]", "review.skipLabels[]", "attend.trustedBots[]", "attend.regenerate[].paths[]",
+  "id", "url", "include[]", "exclude[]", "attend.harness", "review.harness", "review.verifier", "review.account", "review.lenses[]", "review.baseBranches[]", "review.guidelines[]", "attend.skipLabels[]", "review.skipLabels[]", "attend.trustedBots[]", "attend.regenerate[].paths[]",
 ]);
 
 /** Settings that hold a command: the program is shown, so the secret goes after it. */
