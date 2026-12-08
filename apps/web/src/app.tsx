@@ -5,6 +5,7 @@ import { AccountPage } from "./pages/account.tsx";
 import { HistoryPage } from "./pages/history.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
 import { LimitsPage } from "./pages/limits.tsx";
+import { StatsPage } from "./pages/stats.tsx";
 import { TasksPage } from "./pages/tasks.tsx";
 import { TeamPage } from "./pages/team.tsx";
 import { NowPage } from "./pages/now.tsx";
@@ -12,7 +13,7 @@ import { PullsPage } from "./pages/pulls.tsx";
 import { ReposPage } from "./pages/repos.tsx";
 import { SetupPage } from "./pages/setup.tsx";
 
-const PAGES = ["setup", "now", "pulls", "inbox", "tasks", "history", "repos", "team", "limits", "account"] as const;
+const PAGES = ["setup", "now", "pulls", "inbox", "tasks", "history", "stats", "repos", "team", "limits", "account"] as const;
 type Page = (typeof PAGES)[number];
 
 function pageFromHash(): Page {
@@ -92,12 +93,14 @@ export function App() {
   }, [token, live.version.tasks]);
   // Your open pull requests and what waits on you there: loaded when it changes, and on the pull requests page.
   const [pulls, setPulls] = useState<PullsRepo[] | undefined>();
+  // Only that page asks for each pull request's status: the host is called for it, and the badge doesn't need it.
+  const onPulls = page === "pulls";
   const loadPulls = useCallback(() => {
-    api.get<PullsRepo[]>("/api/pulls").then(setPulls, () => setPulls((p) => p ?? []));
-  }, []);
+    api.get<PullsRepo[]>(onPulls ? "/api/pulls?status=1" : "/api/pulls").then(setPulls, () => setPulls((p) => p ?? []));
+  }, [onPulls]);
   useEffect(() => {
     if (token) loadPulls();
-  }, [token, live.version.pulls, live.version.repos, page === "pulls", loadPulls]);
+  }, [token, live.version.pulls, live.version.repos, loadPulls]);
   const pullsWaiting = (pulls ?? []).reduce((n, r) => n + r.pulls.reduce((m, p) => m + p.blocked.filter((b) => b.status === "needs-human" || b.status === "gave-up").length, 0), 0);
   const [firstRun, setFirstRun] = useState(() => !location.hash.replace(/^#\/?/, ""));
   useEffect(() => {
@@ -138,6 +141,7 @@ export function App() {
     { id: "inbox", label: t.t("web.nav.inbox"), badge: st?.inbox || undefined },
     { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined },
     { id: "history", label: t.t("web.nav.history") },
+    { id: "stats", label: t.t("web.nav.stats") },
     { id: "repos", label: t.t("web.nav.repos") },
     { id: "team", label: t.t("web.nav.team") },
     { id: "limits", label: t.t("web.nav.limits") },
@@ -193,6 +197,7 @@ export function App() {
           {page === "pulls" && <PullsPage data={pulls} reload={loadPulls} />}
           {page === "inbox" && <InboxPage version={live.version.inbox} />}
           {page === "history" && <HistoryPage version={live.version.history} />}
+          {page === "stats" && <StatsPage version={live.version.history + live.version.repos} />}
           {page === "repos" && <ReposPage version={live.version.repos} />}
           {page === "limits" && <LimitsPage version={live.version.settings} agentsVersion={live.version.harnesses} />}
           {page === "account" && <AccountPage />}

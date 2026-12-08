@@ -23,6 +23,12 @@ describe("auto-merge", () => {
     expect(autoMergeDecision(ready({ ci: "none" })).action).toBe("enable");
   });
 
+  test("hands off: never turned on, and taken back when the crew had turned it on", () => {
+    expect(autoMergeDecision(ready({ handsOff: true }))).toEqual({ action: "none", why: "hands-off" });
+    expect(autoMergeDecision(ready({ handsOff: true, enabled: true, enabledByCrew: true }))).toEqual({ action: "disable", why: "hands-off" });
+    expect(autoMergeDecision(ready({ handsOff: true, enabled: true }))).toEqual({ action: "none", why: "hands-off" });
+  });
+
   test("already on: nothing to do", () => {
     expect(autoMergeDecision(ready({ enabled: true }))).toEqual({ action: "none" });
   });

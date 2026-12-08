@@ -38,3 +38,5 @@ export * from "./automerge.ts";
 export * from "./service.ts";
 export * from "./shell-env.ts";
 export * from "./tech-report.ts";
+export * from "./stats.ts";
+export * from "./cancel.ts";

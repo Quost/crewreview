@@ -1,4 +1,6 @@
 import { parseMarker, type CiState, type PullRequest } from "@crewreview/core";
+import { unreadable } from "./github.ts";
+import { SIGNATURE_RULE_TTL_MS, TtlCache } from "./ttl.ts";
 import { HostError, paginate, type HttpResponse, type Transport } from "./transport.ts";
 import type { Checks, HostAdapter, InlineComment, Permission, PostResult, RepoRef, Thread } from "./types.ts";
 
@@ -26,11 +28,13 @@ function mapMr(m: any): PullRequest {
     baseSha: m.diff_refs?.base_sha,
     labels: (m.labels ?? []).map((l: any) => (typeof l === "string" ? l : l.name)),
     updatedAt: m.updated_at ?? "",
+    ...(m.created_at ? { createdAt: m.created_at } : {}),
     url: m.web_url ?? "",
     fromFork: m.source_project_id !== undefined && m.target_project_id !== undefined && m.source_project_id !== m.target_project_id,
     diffRefs: m.diff_refs ? { baseSha: m.diff_refs.base_sha, startSha: m.diff_refs.start_sha, headSha: m.diff_refs.head_sha } : undefined,
     conflicts: m.has_conflicts === true || m.detailed_merge_status === "conflict" ? true : m.has_conflicts === false ? false : undefined,
     autoMerge: m.merge_when_pipeline_succeeds === true,
+    requestedReviewers: (m.reviewers ?? []).map((u: any) => u?.username).filter(Boolean),
   };
 }
 
@@ -51,9 +55,22 @@ export function gitlabCiState(jobs: any[]): Checks {
 export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
   const project = `/projects/${encodeURIComponent(repo.slug)}`;
   let me: string | undefined;
+  const signatures = new TtlCache<boolean>(SIGNATURE_RULE_TTL_MS);
 
   const self: HostAdapter = {
     repo,
+
+    // GitLab's push rule belongs to the project, not to a branch.
+    requiresSignedCommits() {
+      return signatures.get("project", async () => {
+        try {
+          return (await t.request("GET", `${project}/push_rule`)).data?.reject_unsigned_commits === true;
+        } catch (e) {
+          if (unreadable(e)) return false;
+          throw e;
+        }
+      });
+    },
 
     async whoami() {
       me ??= (await t.request("GET", "/user")).data.username as string;

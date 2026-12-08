@@ -11,6 +11,7 @@ import {
   parsePlan,
   planMarkdown,
   redactSecrets,
+  signatureGate,
   type Handoff,
   type TaskAction,
   type TaskState,
@@ -402,11 +403,14 @@ async function build(d: TaskDeps, x: PrTarget, rec0: TaskRecord, stepId: string,
   const actor = await actorFor(d, x, rec);
   let who: ResolvedIdentity;
   try {
-    who = await resolveCommitIdentity(dir, { clone: x.repo.clone, host: actor.host, explicit: actor.identity, t: d.ui });
+    who = await resolveCommitIdentity(dir, { clone: x.repo.clone, host: actor.host, config: d.config.git, explicit: actor.identity, t: d.ui });
   } catch (e) {
     if (e instanceof NoCommitIdentityError) return { ...rec, stage: "failed", error: e.message };
     throw e;
   }
+  // A branch that needs signed commits never gets an unsigned one: the task stops before an agent spends anything.
+  const required = await actor.host.requiresSignedCommits?.(rec.base).catch(() => undefined);
+  if (!signatureGate({ required, willSign: who.signs === true && actor.signing !== "off" }).ok) return { ...rec, stage: "failed", error: d.ui.t("attend.signatureRequired", { branch: rec.base }) };
   const picker = await seatFor(d, "build");
   if (isPickError(picker)) return noSeat(rec, picker);
   const c = await picker([]);

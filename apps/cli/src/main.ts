@@ -8,11 +8,13 @@ import { attendOne } from "./commands/attend.ts";
 import { doctor } from "./commands/doctor.ts";
 import { evaluate } from "./commands/evaluate.ts";
 import { mcp, mcpSetup } from "./commands/mcp.ts";
+import { cancel } from "./commands/cancel.ts";
 import { inbox } from "./commands/inbox.ts";
 import { local } from "./commands/local.ts";
 import { repo } from "./commands/repo.ts";
 import { task } from "./commands/task.ts";
 import { daemon, status, ui } from "./commands/daemon.ts";
+import { stats } from "./commands/stats.ts";
 import { service, update } from "./commands/system.ts";
 import { report } from "./commands/report.ts";
 import { reviewOne } from "./commands/review.ts";
@@ -41,10 +43,12 @@ function help(t: Translator): string {
     row("review <repo> <number>", t.t("cli.cmd.review")),
     row('task "<what to do>" --repo <id>', t.t("cli.cmd.task")),
     row("attend <repo> <number>", t.t("cli.cmd.attend")),
+    row("cancel <repo> <number>", t.t("cli.cmd.cancel")),
     row("inbox [show|approve|discard]", t.t("cli.cmd.inbox")),
     row("once", t.t("cli.cmd.once")),
     row("run [--open] [--no-ui]", t.t("cli.cmd.run")),
     row("status", t.t("cli.cmd.status")),
+    row("stats [--days <n>|all] [--repo <id>]", t.t("cli.cmd.stats")),
     row("ui", t.t("cli.cmd.ui")),
     row("service [install|uninstall]", t.t("cli.cmd.service")),
     row("update [--check]", t.t("cli.cmd.update")),
@@ -101,6 +105,10 @@ function help(t: Translator): string {
     row("--days <n>", t.t("cli.opt.reportDays")),
     row("--repo <id>", t.t("cli.opt.reportRepo")),
     row("--out <file>", t.t("cli.opt.reportOut")),
+    `${t.t("cli.options")} (stats):`,
+    row("--days <n>|all", t.t("cli.opt.days")),
+    row("--repo <id>", t.t("cli.opt.repo")),
+    row("--json", t.t("cli.opt.json")),
   ].join("\n");
 }
 
@@ -210,6 +218,8 @@ async function main(argv: string[]): Promise<number> {
         return await attendOne(c, rest[0], rest[1], { post: v.post, dryRun: v["dry-run"], retry: v.retry });
       case "report":
         return await report(c, { days: v.days, repo: v.repo, out: v.out });
+      case "cancel":
+        return await cancel(c, rest[0], rest[1]);
       case "mcp":
         return rest[0] === "setup" ? mcpSetup(c) : await mcp(c);
       case "eval":
@@ -226,6 +236,8 @@ async function main(argv: string[]): Promise<number> {
         return await daemon(c, { loop: true, ui: !v["no-ui"], open: v.open, port: v.port ? Number(v.port) : undefined, desktop: v.desktop });
       case "status":
         return await status(c);
+      case "stats":
+        return await stats(c, { days: v.days, repo: v.repo, json: v.json });
       case "ui":
         return await ui(c, v.port ? Number(v.port) : undefined);
       default:

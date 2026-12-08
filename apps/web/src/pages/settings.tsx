@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { WORK_ORDERS } from "@crewreview/core/order";
 import { api, ApiError, unreachable } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Toggle, SectionHead } from "../ui.tsx";
@@ -11,7 +12,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "duration" | "count" | "count?" | "hours" | "flag" | "harness" | "harness?";
+type Kind = "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order";
 interface Field {
   key: string;
   kind: Kind;
@@ -55,6 +56,7 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "schedule.peakHours", kind: "hours", label: t.t("web.limits.peak"), help: t.t("web.settings.help.peak") },
         { key: "schedule.maxReviewsPerCycle", kind: "count", label: t.t("web.settings.reviewsPerCycle"), help: t.t("web.settings.help.reviewsPerCycle") },
         { key: "attend.maxPerCycle", kind: "count", label: t.t("web.settings.answersPerCycle"), help: t.t("web.settings.help.answersPerCycle") },
+        { key: "schedule.order", kind: "order", label: t.t("web.settings.order"), help: t.t("web.settings.help.order") },
         { key: "schedule.keepAwake", kind: "flag", label: t.t("web.settings.keepAwake"), help: t.t("web.settings.help.keepAwake") },
       ],
     },
@@ -78,6 +80,26 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), help: t.t("web.settings.help.quiet") },
         { key: "review.ciMaxWait", kind: "duration", label: t.t("web.limits.ciWait"), help: t.t("web.settings.help.ciWait") },
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
+      ],
+    },
+    {
+      title: t.t("web.settings.stats"),
+      fields: [
+        { key: "stats.minutesPerReview", kind: "minutes", label: t.t("web.settings.minutesPerReview"), help: t.t("web.settings.help.minutesPerReview") },
+        { key: "stats.minutesPerReply", kind: "minutes", label: t.t("web.settings.minutesPerReply"), help: t.t("web.settings.help.minutesPerReply") },
+        { key: "stats.minutesPerFix", kind: "minutes", label: t.t("web.settings.minutesPerFix"), help: t.t("web.settings.help.minutesPerFix") },
+        { key: "stats.minutesPerConflict", kind: "minutes", label: t.t("web.settings.minutesPerConflict"), help: t.t("web.settings.help.minutesPerConflict") },
+      ],
+    },
+    {
+      title: t.t("web.settings.git"),
+      fields: [
+        { key: "git.name", kind: "text?", label: t.t("web.settings.gitName"), help: t.t("web.settings.help.gitName") },
+        { key: "git.email", kind: "text?", label: t.t("web.settings.gitEmail"), help: t.t("web.settings.help.gitEmail") },
+        { key: "git.signingKey", kind: "text?", label: t.t("web.settings.gitSigningKey"), help: t.t("web.settings.help.gitSigningKey") },
+        { key: "git.gpgFormat", kind: "format?", label: t.t("web.settings.gitFormat"), help: t.t("web.settings.help.gitFormat") },
+        { key: "git.sign", kind: "flag?", label: t.t("web.settings.gitSign"), help: t.t("web.settings.help.gitSign") },
+        { key: "git.gpgProgram", kind: "text?", label: t.t("web.settings.gitProgram"), help: t.t("web.settings.help.gitProgram") },
       ],
     },
   ];
@@ -113,6 +135,35 @@ export function SettingsCard({ version }: { version: number }) {
   const input = (f: Field): ReactNode => {
     const v = draft[f.key];
     if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
+    if (f.kind === "order")
+      return (
+        <select value={(v as string) ?? "oldest"} onChange={(e) => set(f.key, e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
+          {WORK_ORDERS.map((o) => (
+            <option key={o} value={o}>
+              {t.t(`web.settings.order.${o}` as never)}
+            </option>
+          ))}
+        </select>
+      );
+    if (f.kind === "format?")
+      return (
+        <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
+          <option value="">{t.t("web.settings.gitFormatDefault")}</option>
+          {["openpgp", "ssh", "x509"].map((x) => (
+            <option key={x} value={x}>
+              {x}
+            </option>
+          ))}
+        </select>
+      );
+    if (f.kind === "flag?")
+      return (
+        <select value={v === true ? "on" : v === false ? "off" : ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value === "on")} aria-label={f.label} aria-describedby={hintId(f)}>
+          <option value="">{t.t("web.settings.gitSignAuto")}</option>
+          <option value="on">{t.t("web.on")}</option>
+          <option value="off">{t.t("web.off")}</option>
+        </select>
+      );
     if (f.kind === "harness" || f.kind === "harness?")
       return (
         <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
@@ -127,10 +178,10 @@ export function SettingsCard({ version }: { version: number }) {
     return (
       <input
         className={`mono ${result.key === f.key ? "invalid" : ""}`}
-        inputMode={f.kind.startsWith("count") ? "numeric" : undefined}
+        inputMode={f.kind.startsWith("count") || f.kind === "minutes" ? "numeric" : undefined}
         value={v === null || v === undefined ? "" : String(v)}
         placeholder={f.kind === "count?" ? (f.key === "limits.dailyRuns" ? t.t("web.settings.none") : t.t("web.limits.auto")) : undefined}
-        onChange={(e) => set(f.key, f.kind.startsWith("count") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
+        onChange={(e) => set(f.key, (f.kind.startsWith("count") || f.kind === "minutes") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
         aria-label={f.label}
         aria-describedby={hintId(f)}
         spellCheck={false}

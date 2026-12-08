@@ -1,10 +1,10 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { StackLink } from "@crewreview/core";
+import { statsPayload, type StackLink, type StatsAttend, type StatsHead, type StatsItem, type StatsReview } from "@crewreview/core";
 
 /** `posting`: an approval took it and is posting it right now. */
-export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale";
+export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale" | "cancelled";
 
 export interface ReviewRow {
   id: number;
@@ -48,17 +48,21 @@ CREATE TABLE IF NOT EXISTS attends (
   error TEXT, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attends_pr ON attends (repo, number);
+CREATE INDEX IF NOT EXISTS reviews_updated ON reviews (updated_at);
+CREATE INDEX IF NOT EXISTS attends_updated ON attends (updated_at);
+CREATE INDEX IF NOT EXISTS heads_first_seen ON heads (first_seen);
 CREATE TABLE IF NOT EXISTS attend_items (
   repo TEXT NOT NULL, number INTEGER NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL, reason TEXT, PRIMARY KEY (repo, number, key)
 );
+CREATE INDEX IF NOT EXISTS attend_items_updated ON attend_items (updated_at);
 CREATE TABLE IF NOT EXISTS stack_links (
   repo TEXT NOT NULL, number INTEGER NOT NULL, parent INTEGER NOT NULL, parent_ref TEXT NOT NULL, parent_sha TEXT NOT NULL,
   updated_at INTEGER NOT NULL, PRIMARY KEY (repo, number)
 );
 `;
 
-export type AttendStatus = "running" | "pending" | "posting" | "done" | "discarded" | "failed" | "stale";
+export type AttendStatus = "running" | "pending" | "posting" | "done" | "discarded" | "failed" | "stale" | "cancelled";
 /** handled: answered or fixed. needs-human: left for you. ignored: author can't steer the agent. gave-up: too many failures. */
 export type ItemStatus = "handled" | "needs-human" | "ignored" | "gave-up" | "trying";
 
@@ -117,10 +121,13 @@ export class Store {
     return row.t;
   }
 
-  /** The latest review that counts as done for its head: posted, waiting, discarded or skipped. */
+  /**
+   * The latest review that counts as done for its head: posted, waiting, discarded, skipped or cancelled by you (a
+   * cancelled head isn't reviewed again until a new commit, or until you ask for it).
+   */
   lastDone(repo: string, number: number): ReviewRow | undefined {
     return (this.db
-      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','posting','pending','discarded','skipped','stale') ORDER BY id DESC LIMIT 1`)
+      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','posting','pending','discarded','skipped','stale','cancelled') ORDER BY id DESC LIMIT 1`)
       .get(repo, number) ?? undefined) as ReviewRow | undefined;
   }
 
@@ -196,6 +203,41 @@ export class Store {
   /** Take a fix to publish it, like `claimReview`. */
   claimAttend(id: number, from: AttendStatus, now = Date.now()): boolean {
     return this.db.query("UPDATE attends SET status = 'posting', updated_at = ? WHERE id = ? AND status = ?").run(now, id, from).changes === 1;
+  }
+
+  // ---- statistics (read only) ----
+
+  /**
+   * The rows statistics count, for one repository or all, changed since `since` (ms) or ever. Nothing is written.
+   * Only runs that published (status 'done') have their payload parsed, and a damaged one leaves the run without
+   * detail instead of failing the query. Items are the ones waiting on you or given up right now, whatever the period.
+   */
+  statsRows(o: { repo?: string; since?: number | null } = {}): { reviews: StatsReview[]; attends: StatsAttend[]; items: StatsItem[]; heads: StatsHead[] } {
+    const since = o.since ?? 0;
+    // Two shapes, with and without the repository, so each can use its index.
+    const where = (time: string): { sql: string; args: (string | number)[] } =>
+      o.repo === undefined ? { sql: `${time} >= ?`, args: [since] } : { sql: `${time} >= ? AND repo = ?`, args: [since, o.repo] };
+    const w = where("updated_at");
+    const reviews = this.db
+      .query(`SELECT repo, number, status, event, findings, updated_at AS updatedAt FROM reviews WHERE ${w.sql}`)
+      .all(...w.args) as StatsReview[];
+    const attends = (
+      this.db
+        .query(
+          `SELECT repo, number, status, commit_sha AS commitSha, updated_at AS updatedAt,
+             CASE WHEN status = 'done' THEN payload END AS payload,
+             CASE WHEN json_valid(payload) THEN json_extract(payload, '$.harness') END AS harness
+           FROM attends WHERE ${w.sql}`,
+        )
+        .all(...w.args) as { repo: string; number: number; status: string; commitSha: string | null; updatedAt: number; payload: string | null; harness: unknown }[]
+    ).map(({ payload, harness, ...a }) => ({ ...a, ...(typeof harness === "string" && harness ? { harness } : {}), payload: statsPayload(payload) }));
+    const itemsWhere = o.repo === undefined ? "" : " AND repo = ?";
+    const items = this.db
+      .query(`SELECT repo, number, status, updated_at AS updatedAt FROM attend_items WHERE status IN ('needs-human', 'gave-up')${itemsWhere}`)
+      .all(...(o.repo === undefined ? [] : [o.repo])) as StatsItem[];
+    const h = where("first_seen");
+    const heads = this.db.query(`SELECT repo, number, first_seen AS firstSeen FROM heads WHERE ${h.sql}`).all(...h.args) as StatsHead[];
+    return { reviews, attends, items, heads };
   }
 
   // ---- stacks ----
@@ -329,6 +371,26 @@ export class Store {
 
   setAutoMergeQuiet(repo: string, number: number, mark: string | undefined): void {
     this.setMeta(`auto-merge-quiet:${repo}#${number}`, mark);
+  }
+
+  // ---- what you told the crew ----
+
+  /** You marked this pull request: the crew neither reviews nor answers it, and doesn't auto-merge it. */
+  handsOff(repo: string, number: number): boolean {
+    return this.meta(`hands-off:${repo}#${number}`) !== undefined;
+  }
+
+  setHandsOff(repo: string, number: number, on: boolean, now = Date.now()): void {
+    this.setMeta(`hands-off:${repo}#${number}`, on ? String(now) : undefined);
+  }
+
+  /** The head whose answer you cancelled: the attendant leaves that head alone until it changes or you ask. */
+  attendCancelledAt(repo: string, number: number): string | undefined {
+    return this.meta(`attend-cancelled:${repo}#${number}`);
+  }
+
+  setAttendCancelledAt(repo: string, number: number, headSha: string | undefined): void {
+    this.setMeta(`attend-cancelled:${repo}#${number}`, headSha);
   }
 
   private meta(key: string): string | undefined {

@@ -1,4 +1,5 @@
-import type { LiveAgent } from "../api.ts";
+import { useState } from "react";
+import { api, type LiveAgent } from "../api.ts";
 import type { Live } from "../app.tsx";
 import { describeEntry, foldQuiet } from "../describe.ts";
 import { clock, duration, lensName, useT } from "../i18n.ts";
@@ -19,11 +20,27 @@ export function NowPage({ live, onCheckNow }: { live: Live; onCheckNow: () => vo
     const k = a.job.task ? `${a.job.repo} · ${a.job.task}` : `${a.job.repo}#${a.job.number}`;
     jobs.set(k, [...(jobs.get(k) ?? []), a]);
   }
+  const [cancelling, setCancelling] = useState<string | undefined>();
+  const [note, setNote] = useState<string | undefined>();
+  const cancel = async (repo: string, number: number) => {
+    const id = `${repo}#${number}`;
+    setCancelling(id);
+    setNote(undefined);
+    try {
+      await api.post(`/api/jobs/${repo}/${number}/cancel`);
+    } catch (e: any) {
+      if (e?.body?.error === "not-running") setNote(t.t("web.now.cancelGone"));
+      else if (e?.body?.error === "publishing") setNote(t.t("web.now.cancelPublishing"));
+    } finally {
+      setCancelling(undefined);
+    }
+  };
   const log = foldQuiet(live.log).reverse().slice(0, 60);
   return (
     <>
       <SectionHead title={t.t("web.nav.now")} actions={<button className="btn primary" onClick={onCheckNow} disabled={!live.connected || live.status?.cycleRunning}>{t.t("web.checkNow")}</button>} />
       <Card title={t.t("web.now.agents")}>
+        {note && <p className="muted small">{note}</p>}
         {jobs.size === 0 ? (
           <Empty>{t.t("web.now.noAgents")}</Empty>
         ) : (
@@ -35,6 +52,11 @@ export function NowPage({ live, onCheckNow }: { live: Live; onCheckNow: () => vo
                   <header>
                     <strong>{k}</strong>
                     <span className="muted">{job.title}</span>
+                    {(job.kind === "review" || job.kind === "attend") && agents.some((a) => a.status === "running") && (
+                      <button className="btn ghost" disabled={cancelling === `${job.repo}#${job.number}`} title={t.t("web.now.cancelHint")} onClick={() => cancel(job.repo, job.number)}>
+                        {t.t("web.now.cancel")}
+                      </button>
+                    )}
                     <Pill tone={job.kind === "review" ? "accent" : "live"}>{job.kind === "review" ? t.t("inbox.kind.review") : job.kind === "task" ? t.t("web.tasks.kind") : t.t("inbox.kind.fix")}</Pill>
                   </header>
                   <ul className="agents">

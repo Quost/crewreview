@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EFFORT_LEVELS } from "../packages/core/src/seat-choices.ts";
+import { WORK_ORDERS } from "../packages/core/src/order.ts";
 
 const dir = join(import.meta.dir, "..", "packages", "i18n", "locales");
 const load = (f: string): Record<string, string> => {
@@ -26,6 +27,12 @@ const enBases = new Set(Object.keys(en).map(base));
 for (const level of EFFORT_LEVELS) {
   const key = `web.team.effortValue.${level}`;
   if (!en[key]?.trim()) errors.push(`en.json: no label for the effort level ${level} (${key})`);
+}
+
+// The Settings page labels every work order: one without a label would show up in English.
+for (const order of WORK_ORDERS) {
+  const key = `web.settings.order.${order}`;
+  if (!en[key]?.trim()) errors.push(`en.json: no label for the work order ${order} (${key})`);
 }
 
 for (const file of readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "en.json")) {

@@ -202,7 +202,7 @@ crewreview local                                             # review the curren
 
 What it does for each pull request:
 
-- Skips drafts, bots, your own pull requests (`--authors all` reviews them too), a `no-ai-review` label, commits it already reviewed, and pushes that only merged the base branch.
+- Skips drafts, bots, your own pull requests (`--authors all` reviews them too), a `no-ai-review` label, a `crewreview:skip` label (`attend.skipLabels`) or a pull request you marked hands-off in the dashboard, commits it already reviewed, and pushes that only merged the base branch.
 - Waits a few minutes for a series of pushes to settle, and for CI to finish.
 - Fetches into its own mirror (your clones are never touched), reads the project rules from the base branch, the description, the discussion so far, CI, and what changed since its last review.
 - Posts one review: inline comments on lines the diff shows, everything else in the summary. Hidden markers let it recognize its own comments later; points already made in the discussion aren't repeated.
@@ -339,6 +339,7 @@ offHoursInterval = "20m"
 peakHours = "8-19"
 maxReviewsPerCycle = 2
 keepAwake = true              # keep the computer from sleeping (not the screen) while agents work
+order = "oldest"              # which pull request goes first: oldest, newest, stale (longest without activity) or recent
 
 [updates]
 check = true                  # look for a new release once a day
@@ -350,6 +351,12 @@ maxConcurrentAgents = 3
 agentTimeout = "20m"
 maxDiffLines = 50000
 dailyRuns = 200               # most agent runs a day (each lens, verifier or attendant run counts one)
+
+[stats]                         # the time-saved estimate on the Statistics page (crewreview stats)
+minutesPerReview = 15           # minutes of your time each kind of work is worth: a guess, change it to your pace
+minutesPerReply = 3
+minutesPerFix = 10
+minutesPerConflict = 10         # a conflict or red-CI round fixed
 
 [review]
 settle = "3m"                 # wait after a new push

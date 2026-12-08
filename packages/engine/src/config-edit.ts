@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { TEAM_ROLES, type TeamDraft } from "@crewreview/core";
+import { TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -10,6 +10,7 @@ export const EDITABLE = {
   "schedule.peakHours": "hours",
   "schedule.maxReviewsPerCycle": "count",
   "schedule.keepAwake": "flag",
+  "schedule.order": "order",
   "limits.maxConcurrentAgents": "count?",
   "limits.agentTimeout": "duration",
   "limits.stallTimeout": "duration",
@@ -24,14 +25,32 @@ export const EDITABLE = {
   "harness.default": "name",
   "harness.verifier": "name?",
   "updates.check": "flag",
+  "stats.minutesPerReview": "minutes",
+  "stats.minutesPerReply": "minutes",
+  "stats.minutesPerFix": "minutes",
+  "stats.minutesPerConflict": "minutes",
+  "git.name": "text?",
+  "git.email": "text?",
+  "git.signingKey": "text?",
+  "git.gpgFormat": "format?",
+  "git.sign": "flag?",
+  "git.gpgProgram": "text?",
 } as const;
 
 export type EditableKey = keyof typeof EDITABLE;
 
+/** A number typed or sent: empty or blank text is no number (it would read as 0), not a value to save. */
+function whole(key: string, value: unknown): number {
+  if (typeof value === "number") return value;
+  const text = String(value).trim();
+  if (text === "") throw new Error(`${key} needs a value`);
+  return Number(text);
+}
+
 /** A value as the dashboard sends it, as TOML text; undefined removes the key (back to the default). */
 export function tomlFor(key: EditableKey, value: unknown): string | undefined {
   const kind = EDITABLE[key];
-  if (value === null || value === "") {
+  if (value === null || (typeof value === "string" && value.trim() === "")) {
     if (kind.endsWith("?")) return undefined;
     throw new Error(`${key} needs a value`);
   }
@@ -42,15 +61,27 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
       return JSON.stringify(text);
     }
     case "count": {
-      const n = typeof value === "number" ? value : Number(String(value).trim());
+      const n = whole(key, value);
       if (!Number.isInteger(n) || n < 1) throw new Error(`${key}: a whole number from 1`);
+      return String(n);
+    }
+    case "minutes": {
+      const n = whole(key, value);
+      if (!Number.isInteger(n) || n < 0 || n > 600) throw new Error(`${key}: whole minutes from 0 to 600`);
       return String(n);
     }
     case "flag":
       if (typeof value !== "boolean") throw new Error(`${key}: on or off`);
       return String(value);
+    case "order":
+      if (!WORK_ORDERS.includes(value as never)) throw new Error(`${key}: one of ${WORK_ORDERS.join(", ")}`);
+      return JSON.stringify(value);
+    case "format":
+      if (!["openpgp", "ssh", "x509"].includes(String(value))) throw new Error(`${key}: openpgp, ssh or x509`);
+      return JSON.stringify(String(value));
     case "hours":
     case "name":
+    case "text":
       return JSON.stringify(String(value).trim());
   }
   throw new Error(`can't edit ${key}`);

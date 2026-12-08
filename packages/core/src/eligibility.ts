@@ -15,6 +15,8 @@ export interface PullRequest {
   baseSha?: string;
   labels: string[];
   updatedAt: string;
+  /** When the host says it was opened (ISO). Optional: the crew falls back to when it first saw it. */
+  createdAt?: string;
   url: string;
   fromFork: boolean;
   /** GitLab needs these to place inline comments. */
@@ -23,6 +25,10 @@ export interface PullRequest {
   conflicts?: boolean;
   /** The host merges it by itself once its checks pass (GitHub auto-merge, GitLab merge when the pipeline succeeds). */
   autoMerge?: boolean;
+  /** People the host is waiting on for a review (logins). */
+  requestedReviewers?: string[];
+  /** Teams the host is waiting on for a review (GitHub; the team's slug). */
+  requestedTeams?: string[];
   /** The host's global id, when it has one apart from the number (GitHub's GraphQL node id). */
   nodeId?: string;
 }
@@ -64,6 +70,8 @@ export type SkipReason =
   | "own"
   | "not-own"
   | "label"
+  /** You marked it by hand: the crew leaves it alone until you unmark it. */
+  | "hands-off"
   | "base-branch"
   | "already-reviewed"
   | "too-many-failures"
