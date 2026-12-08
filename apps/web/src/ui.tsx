@@ -2,8 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "./api.ts";
 import { useT } from "./i18n.ts";
 
-export function Pill({ tone = "neutral", children }: { tone?: "neutral" | "ok" | "warn" | "bad" | "accent" | "live"; children: ReactNode }) {
-  return <span className={`pill pill-${tone}`}>{children}</span>;
+export function Pill({ tone = "neutral", title, children }: { tone?: "neutral" | "ok" | "warn" | "bad" | "accent" | "live"; title?: string; children: ReactNode }) {
+  return (
+    <span className={`pill pill-${tone}`} title={title}>
+      {children}
+    </span>
+  );
 }
 
 export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {

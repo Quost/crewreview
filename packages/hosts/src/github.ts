@@ -35,6 +35,8 @@ function mapPull(p: any): PullRequest {
     // Only the single pull request carries these; GitHub may still be working it out (null).
     conflicts: p.mergeable_state === "dirty" || p.mergeable === false ? true : p.mergeable === true ? false : undefined,
     autoMerge: p.auto_merge != null,
+    requestedReviewers: (p.requested_reviewers ?? []).map((u: any) => u?.login).filter(Boolean),
+    requestedTeams: (p.requested_teams ?? []).map((x: any) => x?.slug ?? x?.name).filter(Boolean),
     ...(p.node_id ? { nodeId: p.node_id } : {}),
   };
 }

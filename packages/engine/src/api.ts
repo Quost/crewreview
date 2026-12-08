@@ -178,7 +178,7 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const count = await crew.resetAttendItems(resetMatch[1]!, Number(resetMatch[2]!));
       return json({ ok: true, reset: count });
     }
-    if (p === "/api/pulls" && m === "GET") return json(await crew.pulls());
+    if (p === "/api/pulls" && m === "GET") return json(await crew.pulls({ status: url.searchParams.get("status") === "1" }));
     const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss)$/.exec(p);
     if (pullMatch && m === "POST") {
       const [, repo, n, action] = pullMatch as unknown as [string, string, string, string];

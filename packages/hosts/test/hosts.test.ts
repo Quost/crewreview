@@ -8,6 +8,7 @@ import {
   parseRepoUrl,
   repoRef,
   HostError,
+  httpTransport,
   TtlCache,
   type HostAdapter,
   type RequestOptions,
@@ -120,6 +121,23 @@ for (const make of [github, gitlab]) {
       expect(list[0]).toMatchObject({ number: 7, title: "Add search", author: "ana", authorIsBot: false, draft: false, state: "open", headSha: "h7", headRef: "search", baseRef: "main", labels: ["feature"], fromFork: true });
       expect(list[1]).toMatchObject({ number: 8, authorIsBot: true, draft: true, body: "" });
       expect(await s.host.whoami()).toBe("quost");
+    });
+
+    test("who a review is asked of: people (and teams on GitHub); none when the host lists none", async () => {
+      const s = make();
+      const [first, second] = await s.host.listOpenPullRequests();
+      expect(first!.requestedReviewers).toEqual([]);
+      expect(first!.requestedTeams ?? []).toEqual([]);
+      expect(second!.requestedReviewers).toEqual([]);
+
+      const asked = make.name === "github" ? github : gitlab;
+      const withAsked =
+        asked === github
+          ? github({ "GET /repos/acme/shop/pulls": [{ number: 7, title: "t", user: { login: "ana" }, state: "open", head: { sha: "h7", ref: "x" }, base: { ref: "main" }, labels: [], requested_reviewers: [{ login: "bia" }, { login: "caio" }], requested_teams: [{ slug: "core", name: "Core team" }] }] })
+          : gitlab({ "GET /projects/acme%2Fshop/merge_requests": [{ iid: 7, title: "t", author: { username: "ana" }, state: "opened", sha: "h7", source_branch: "x", target_branch: "main", labels: [], reviewers: [{ username: "bia" }, { username: "caio" }] }] });
+      const [pr] = await withAsked.host.listOpenPullRequests();
+      expect(pr!.requestedReviewers).toEqual(["bia", "caio"]);
+      expect(pr!.requestedTeams ?? []).toEqual(asked === github ? ["core"] : []);
     });
 
     test("threads: inline discussions and conversation comments, system notes left out", async () => {
@@ -443,6 +461,31 @@ describe("the identity commits carry for the signed-in account", () => {
 
   test("GitLab: no email at all gives nothing", async () => {
     expect(await gl({ username: "quost", name: "Quost Dev" }).commitIdentity!()).toBeUndefined();
+  });
+});
+
+describe("rate limit hints", () => {
+  const limited = (headers: Record<string, string>) =>
+    httpTransport({ baseUrl: "https://h.test", auth: () => ({}), token: "t", fetch: (async () => new Response("{}", { status: 429, headers })) as unknown as typeof fetch });
+  const caught = async (headers: Record<string, string>) => {
+    try {
+      await limited(headers).request("GET", "/x");
+    } catch (e) {
+      return e as HostError;
+    }
+    throw new Error("should have thrown");
+  };
+
+  test("Retry-After (seconds) gives retryAt; it wins over the reset header", async () => {
+    const before = Date.now();
+    const e = await caught({ "retry-after": "90", "x-ratelimit-reset": "1" });
+    expect(e.kind).toBe("rate-limit");
+    expect(e.retryAt).toBeGreaterThanOrEqual(before + 90_000);
+    expect(e.retryAt).toBeLessThan(before + 95_000);
+  });
+
+  test("without it, the reset time is used", async () => {
+    expect((await caught({ "x-ratelimit-reset": "2000000000" })).retryAt).toBe(2_000_000_000_000);
   });
 });
 

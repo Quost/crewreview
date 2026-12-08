@@ -33,6 +33,7 @@ function mapMr(m: any): PullRequest {
     diffRefs: m.diff_refs ? { baseSha: m.diff_refs.base_sha, startSha: m.diff_refs.start_sha, headSha: m.diff_refs.head_sha } : undefined,
     conflicts: m.has_conflicts === true || m.detailed_merge_status === "conflict" ? true : m.has_conflicts === false ? false : undefined,
     autoMerge: m.merge_when_pipeline_succeeds === true,
+    requestedReviewers: (m.reviewers ?? []).map((u: any) => u?.username).filter(Boolean),
   };
 }
 

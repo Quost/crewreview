@@ -23,6 +23,10 @@ export interface PullRequest {
   conflicts?: boolean;
   /** The host merges it by itself once its checks pass (GitHub auto-merge, GitLab merge when the pipeline succeeds). */
   autoMerge?: boolean;
+  /** People the host is waiting on for a review (logins). */
+  requestedReviewers?: string[];
+  /** Teams the host is waiting on for a review (GitHub; the team's slug). */
+  requestedTeams?: string[];
   /** The host's global id, when it has one apart from the number (GitHub's GraphQL node id). */
   nodeId?: string;
 }
