@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
+import { handsOff, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -12,10 +12,12 @@ import { checkAccount, saveAccountToken, type AccountProblem, type TokenSaved } 
 import { editConfig, editTeam, type EditableKey } from "./config-edit.ts";
 import { AccountSignIn, type SignInState } from "./account-setup.ts";
 import { keepAwake, type KeepAwake } from "./awake.ts";
+import { JobControl } from "./cancel.ts";
 import { connect, nextInterval, runCycle, sleep, type DaemonEvent } from "./daemon.ts";
 import { reviewable, signInOf } from "./harnesses.ts";
 import { prepareLink } from "./link.ts";
 import { configFile, type AppDirs } from "./paths.ts";
+import { PullFactsCache } from "./pull-status.ts";
 import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
@@ -116,6 +118,8 @@ export interface CrewOptions {
   registry: Map<string, Harness>;
   signing?: AttendDeps["signing"];
   configPath?: string;
+  /** How to reach a repository's host; the default looks for a token on this machine. Tests give a fake one. */
+  connect?: typeof connect;
   /** Checks for a newer release; returns its version, installs it when asked. Wired by the CLI. */
   updater?: { check(): Promise<string | undefined>; install(): Promise<void> };
 }
@@ -150,6 +154,17 @@ export interface PullView {
   pulls: PullItemView[];
 }
 
+export interface PullStatusView {
+  loading: boolean;
+  /** Every request to the host failed the last time. */
+  failed: boolean;
+  /** Parts shown from an earlier read, because the last try for them failed. */
+  stale: ("review" | "openThreads" | "ci")[];
+  review?: ReviewSummary;
+  ci?: { state: CiState; failing: string[] };
+  openThreads?: number;
+}
+
 export interface PullItemView {
   number: number;
   title: string;
@@ -159,6 +174,18 @@ export interface PullItemView {
   draft: boolean;
   conflicts: boolean;
   busy: boolean;
+  /** Left alone by the crew: marked by you, or carrying a skip label. */
+  handsOff?: "marked" | "label";
+  /** The host's auto-merge is on; `byCrew`: the crew turned it on, so the crew may turn it off again. */
+  autoMerge: { on: boolean; byCrew: boolean };
+  /** When the host last saw activity on it (epoch ms), when it says. */
+  updatedAt?: number;
+  /**
+   * Reviews, CI and open threads. Read from the host a few at a time and kept for a minute: `loading` until the
+   * first read lands, and a part is absent when the host couldn't give it. Not read at all (`loading` stays
+   * true) unless the caller asks for the status.
+   */
+  status: PullStatusView;
   /** Where it sits in its stack; absent when it stands on its own. */
   stack?: StackPlace;
   last?: { status: string; at: number; commit?: string };
@@ -178,6 +205,8 @@ export class CrewDaemon {
 
   private seatBook?: { config: Config; book: SeatBook };
   private readonly skipsSaid = new Map<string, string>();
+  /** The reviews and answers running, so one can be cancelled by itself. */
+  readonly control = new JobControl();
 
   /** Hands out seats per job; a new one when the config changes, so it always follows the file. */
   get seats(): SeatBook {
@@ -274,7 +303,38 @@ export class CrewDaemon {
 
   private deps(signal?: AbortSignal): AttendDeps {
     const { dirs, config, store, conformance, registry, version, ui, signing } = this.o;
-    return { dirs, config, store, conformance, registry, version, ui, signing, signal, quota: this.quota, seats: this.seats, skipsSaid: this.skipsSaid, onJobEvent: (job, e) => this.onJobEvent(job, e) };
+    return { dirs, config, store, conformance, registry, version, ui, signing, signal, quota: this.quota, seats: this.seats, skipsSaid: this.skipsSaid, control: this.control, onJobEvent: (job, e) => this.onJobEvent(job, e) };
+  }
+
+  /**
+   * Stop the review or the answer running on one pull request: its agents are killed, its worktree goes, and the run
+   * is recorded as cancelled, not failed. Returns how many jobs it stopped.
+   */
+  cancelJob(repo: string, number: number): number {
+    const stopped = this.control.cancel(repo, number);
+    if (stopped) this.emit({ type: "agents", agents: this.liveAgents() });
+    return stopped;
+  }
+
+  /** Whether a job on this pull request has started publishing: cancelling it does nothing any more. */
+  jobPublishing(repo: string, number: number): boolean {
+    return this.control.publishing(repo, number);
+  }
+
+  /** Whether `repo` is a linked repository (one that has pull requests), as the dashboard names it. */
+  async knowsRepo(repo: string): Promise<boolean> {
+    return (await this.repos()).some((r) => r.id === repo && !isOrg(r));
+  }
+
+  /**
+   * Tell the crew to leave a pull request alone (or take it back): it isn't reviewed, answered or auto-merged until
+   * you unmark it. Marking it also cancels whatever is running on it. Returns how many jobs that stopped.
+   */
+  setHandsOff(repo: string, number: number, on: boolean): number {
+    this.o.store.setHandsOff(repo, number, on);
+    const stopped = on ? this.cancelJob(repo, number) : 0;
+    this.emit({ type: "changed", what: "pulls" });
+    return stopped;
   }
 
   /** Run one cycle now (or right after the current one). */
@@ -516,6 +576,7 @@ export class CrewDaemon {
       "schedule.peakHours": c.schedule.peakHours,
       "schedule.maxReviewsPerCycle": c.schedule.maxReviewsPerCycle,
       "schedule.keepAwake": c.schedule.keepAwake,
+      "schedule.order": c.schedule.order,
       "limits.maxConcurrentAgents": c.limits.maxConcurrentAgents ?? null,
       "limits.agentTimeout": durationText(c.limits.agentTimeout),
       "limits.stallTimeout": durationText(c.limits.stallTimeout),
@@ -534,6 +595,12 @@ export class CrewDaemon {
       "stats.minutesPerReply": c.stats.minutesPerReply,
       "stats.minutesPerFix": c.stats.minutesPerFix,
       "stats.minutesPerConflict": c.stats.minutesPerConflict,
+      "git.name": c.git.name ?? null,
+      "git.email": c.git.email ?? null,
+      "git.signingKey": c.git.signingKey ?? null,
+      "git.gpgFormat": c.git.gpgFormat ?? null,
+      "git.sign": c.git.sign ?? null,
+      "git.gpgProgram": c.git.gpgProgram ?? null,
     };
     return { values, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
   }
@@ -817,12 +884,18 @@ export class CrewDaemon {
   /**
    * Your open pull requests in the linked repositories the attendant works on, each with what's waiting: the items
    * left for you or given up, with the item and the agent's last word on it. One host call per repository.
+   * `status`: also read each pull request's reviews, threads and CI (the pull requests page does; the badge in the
+   * navigation doesn't, as those cost host requests per pull request).
    */
-  async pulls(): Promise<PullView[]> {
+  private readonly pullFacts = new PullFactsCache({ onChange: () => this.emit({ type: "changed", what: "pulls" }) });
+
+  async pulls(o: { status?: boolean } = {}): Promise<PullView[]> {
     const out: PullView[] = [];
-    for (const repo of (await this.repos()).filter((r) => !isOrg(r) && r.attend.mode !== "off")) {
+    const shown = (await this.repos()).filter((r) => !isOrg(r) && r.attend.mode !== "off");
+    this.pullFacts.forgetRepos(shown.map((r) => r.id));
+    for (const repo of shown) {
       const base = { repo: repo.id, repoUrl: repo.ref.webUrl, mode: repo.attend.mode, paused: Boolean(repo.paused) };
-      const target = await connect(repo, this.o.version);
+      const target = await (this.o.connect ?? connect)(repo, this.o.version);
       if ("error" in target) {
         out.push({ ...base, error: "no-token", pulls: [] });
         continue;
@@ -833,8 +906,10 @@ export class CrewDaemon {
         const listed = (await target.host.listOpenPullRequests()).filter((pr) => (authors === "all" ? true : authors === "mine" ? pr.author.toLowerCase() === me : pr.author.toLowerCase() !== me));
         // A listing doesn't say whether a pull request conflicts with its base (GitHub works it out per pull request).
         const open = await Promise.all(listed.slice(0, 30).map((pr) => (pr.conflicts === undefined ? target.host.getPullRequest(pr.number).catch(() => pr) : pr)));
+        this.pullFacts.forget(repo.id, listed.map((p) => p.number));
         const { order, places } = stackPlaces(open);
         const pulls = order.map((pr): PullItemView => {
+          const off = handsOff({ marked: this.o.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
           const runs = this.o.store.attendsOf(repo.id, pr.number);
           const last = runs[0];
           const known = new Map<string, { item?: AttendItem; reason?: string }>();
@@ -849,6 +924,8 @@ export class CrewDaemon {
             const why = b.reason ?? k?.reason;
             return { key: b.key, status: b.status, attempts: b.attempts, at: b.updatedAt, kind: it?.kind ?? (b.key.split(":")[0] as AttendItem["kind"]), ...(it?.path ? { path: it.path } : {}), ...(it?.line ? { line: it.line } : {}), ...(it?.author ? { author: it.author } : {}), ...(it?.text ? { text: it.text.slice(0, 600) } : {}), ...(why ? { reason: why.slice(0, 400) } : {}), ...(!it && b.key.startsWith("ci:") && b.status === "needs-human" ? { ciCapped: repo.attend.maxCiRounds } : {}) };
           });
+          const read = o.status ? this.pullFacts.read(repo.id, target.host, pr, me) : { facts: undefined, loading: true, failed: false, stale: [] };
+          const updated = Date.parse(pr.updatedAt);
           return {
             number: pr.number,
             title: pr.title,
@@ -858,6 +935,17 @@ export class CrewDaemon {
             draft: Boolean(pr.draft),
             conflicts: Boolean(pr.conflicts),
             busy: this.o.store.attending(repo.id, pr.number),
+            ...(off ? { handsOff: off } : {}),
+            autoMerge: { on: pr.autoMerge === true, byCrew: pr.autoMerge === true && Boolean(this.o.store.autoMergeByCrew(repo.id, pr.number)) },
+            ...(Number.isFinite(updated) ? { updatedAt: updated } : {}),
+            status: {
+              loading: read.loading,
+              failed: read.failed,
+              stale: read.stale,
+              ...(read.facts?.review ? { review: read.facts.review } : {}),
+              ...(read.facts?.ci ? { ci: read.facts.ci } : {}),
+              ...(read.facts?.openThreads !== undefined ? { openThreads: read.facts.openThreads } : {}),
+            },
             ...(places.has(pr.number) ? { stack: places.get(pr.number) } : {}),
             ...(last ? { last: { status: last.status, at: last.updatedAt, commit: last.commitSha ?? undefined } } : {}),
             blocked,
@@ -877,14 +965,22 @@ export class CrewDaemon {
    * Answer one pull request now, as the check would, in the repository's mode. It runs in the background: the activity
    * log and the pull requests page show how it went.
    */
-  async attendNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "no-token" | "busy" }> {
+  async attendNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "no-token" | "busy" | "hands-off" | "host" }> {
     const repo = (await this.repos()).find((r) => r.id === repoId && !isOrg(r));
     if (!repo) return { error: "not-found" };
     if (repo.attend.mode === "off") return { error: "off" };
     const key = `${repoId}#${number}`;
     if (this.attendingNow.has(key) || this.o.store.attending(repoId, number)) return { error: "busy" };
+    // Marked by you: said plainly, not worked on. A skip label on the host counts the same.
+    if (this.o.store.handsOff(repoId, number)) return { error: "hands-off" };
     const target = await connect(repo, this.o.version);
     if ("error" in target) return { error: "no-token" };
+    // Without the pull request's labels there's no telling whether it carries the skip label: it isn't worked on blind.
+    const current = await target.host.getPullRequest(number).catch(() => undefined);
+    if (!current) return { error: "host" };
+    if (handsOff({ marked: false, labels: current.labels, skipLabels: repo.attend.skipLabels })) return { error: "hands-off" };
+    // Asking for it is the way back from a cancelled answer.
+    this.o.store.setAttendCancelledAt(repoId, number, undefined);
     this.attendingNow.add(key);
     void (async () => {
       try {

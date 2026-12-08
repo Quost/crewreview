@@ -38,6 +38,8 @@ export function outcomeText(c: Ctx, repo: string, number: number, o: PrOutcome):
       return st.dim(o.reason === "merge-only" ? t.t("review.mergeOnly", { repo, number }) : t.t("review.alreadyOnHost", { repo, number }));
     case "stale":
       return st.yellow(t.t("review.stale", { id: o.reviewId }));
+    case "cancelled":
+      return st.yellow(t.t("job.cancelled", { repo, number }));
     case "harness":
       return st.red(pickErrorText(c, o.error));
     case "failed":

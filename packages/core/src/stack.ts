@@ -221,6 +221,7 @@ export interface StackStanding {
     | { kind: "done"; commit?: string; replies: number; unresolved: number }
     | { kind: "stale" }
     | { kind: "failed" }
+    | { kind: "cancelled" }
     | { kind: "harness" }
     | { kind: "dry-run" };
   /** A conflict with the base the repository asks the crew to fix. Leave it out when the repository doesn't. */

@@ -179,14 +179,30 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const count = await crew.resetAttendItems(resetMatch[1]!, Number(resetMatch[2]!));
       return json({ ok: true, reset: count });
     }
-    if (p === "/api/pulls" && m === "GET") return json(await crew.pulls());
-    const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss)$/.exec(p);
+    // Stop the review or the answer running on one pull request.
+    const jobMatch = /^\/api\/jobs\/([a-z0-9._-]+)\/([0-9]+)\/cancel$/.exec(p);
+    if (jobMatch && m === "POST") {
+      const [, repo, n] = jobMatch as unknown as [string, string, string];
+      if (!(await crew.knowsRepo(repo))) return json({ error: "not-found" }, 404);
+      const stopped = crew.cancelJob(repo, Number(n));
+      if (stopped) return json({ ok: true, stopped });
+      // Past the point of no return: the push or the post is on its way and can't be taken back.
+      return crew.jobPublishing(repo, Number(n)) ? json({ error: "publishing" }, 409) : json({ error: "not-running" }, 404);
+    }
+    if (p === "/api/pulls" && m === "GET") return json(await crew.pulls({ status: url.searchParams.get("status") === "1" }));
+    const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss|hands-off)$/.exec(p);
     if (pullMatch && m === "POST") {
       const [, repo, n, action] = pullMatch as unknown as [string, string, string, string];
       const number = Number(n);
       if (action === "attend") {
         const r = await crew.attendNow(repo, number);
-        return "error" in r ? json(r, r.error === "not-found" ? 404 : 409) : json(r);
+        return "error" in r ? json(r, r.error === "not-found" ? 404 : r.error === "host" ? 502 : 409) : json(r);
+      }
+      if (action === "hands-off") {
+        const { on } = await body();
+        if (typeof on !== "boolean") return json({ error: "bad-request" }, 400);
+        if (!(await crew.knowsRepo(repo))) return json({ error: "not-found" }, 404);
+        return json({ ok: true, cancelled: crew.setHandsOff(repo, number, on) });
       }
       const { key } = await body();
       if (typeof key !== "string" || !key || key.length > 300) return json({ error: "bad-key" }, 400);
@@ -289,6 +305,15 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       await rm(apiFile(o.stateDir), { force: true });
     },
   };
+}
+
+/** Ask the running daemon to cancel the review or answer on one pull request: how many jobs it stopped ("publishing": it's past the point of no return). */
+export async function cancelRunning(info: ApiInfo, repo: string, number: number): Promise<number | "publishing"> {
+  const res = await fetch(`${info.url}api/jobs/${encodeURIComponent(repo)}/${number}/cancel`, { method: "POST", headers: { authorization: `Bearer ${info.token}`, "x-crewreview": "1" } });
+  if (res.status === 404) return 0;
+  if (res.status === 409) return "publishing";
+  if (!res.ok) throw new Error(`the daemon answered ${res.status}`);
+  return ((await res.json()) as { stopped: number }).stopped;
 }
 
 /** The address to open in a browser: the token travels in the fragment, which browsers never send to a server. */

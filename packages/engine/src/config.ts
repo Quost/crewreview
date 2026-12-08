@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { BALANCES, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -144,6 +144,11 @@ export const ConfigSchema = z
         maxReviewsPerCycle: z.number().int().min(1).max(50).default(2),
         /** Keep the computer from sleeping (not the screen) while agents work, so a job isn't cut off halfway. */
         keepAwake: z.boolean().default(true),
+        /**
+         * Which pull request the crew takes first, in reviews and in answers: oldest (opened first, the default),
+         * newest, stale (the longest without activity) or recent (the latest activity). A stack always goes bottom up.
+         */
+        order: z.enum(WORK_ORDERS).default("oldest"),
       })
       .strict()
       .prefault({}),
@@ -154,6 +159,25 @@ export const ConfigSchema = z
         /** Install it when idle, then exit so the service manager restarts the new binary. */
         auto: z.boolean().default(false),
         channel: z.enum(["stable", "beta"]).default("stable"),
+      })
+      .strict()
+      .prefault({}),
+    /**
+     * Who Crewreview's commits are by, and whether they are signed, on a machine where git has no identity of its own.
+     * Git's own config in the checkout, then the linked clone, come first; this comes before the host account's.
+     */
+    git: z
+      .object({
+        name: z.string().trim().min(1).optional(),
+        email: z.string().trim().min(1).optional(),
+        /** `user.signingkey`: a key id, or the path of an SSH public key. Setting it turns signing on. */
+        signingKey: z.string().trim().min(1).optional(),
+        /** `gpg.format`. */
+        gpgFormat: z.enum(["openpgp", "ssh", "x509"]).optional(),
+        /** Sign every commit. Unset: sign when a signingKey is set. `false` never signs. */
+        sign: z.boolean().optional(),
+        /** The program that signs: `gpg.program`, or `gpg.ssh.program` when gpgFormat is ssh. */
+        gpgProgram: z.string().trim().min(1).optional(),
       })
       .strict()
       .prefault({}),

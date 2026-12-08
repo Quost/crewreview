@@ -9,6 +9,9 @@ import {
   mayAskForTitle,
   regenerationPlan,
   roundSummary,
+  conflictVerdict,
+  conflictWaitsOnYou,
+  signatureGate,
   silentHumanKeys,
   type RegenerateRule,
   type TitleVerdict,
@@ -52,12 +55,13 @@ import { pickLimits, watchQuota } from "./quota.ts";
 import { fixedSeatChoice, type SeatChoice } from "./seats.ts";
 import { fetchPull, isAncestor, type FetchedPull } from "./mirror.ts";
 import type { HostAdapter } from "@crewreview/hosts";
+import { jobSignal } from "./cancel.ts";
 import type { PrDeps, PrTarget } from "./pr.ts";
 import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
 import type { AttendRow } from "./state.ts";
 import { runFailureText } from "./run-failure.ts";
-import { identityArgs, NoCommitIdentityError, resolveCommitIdentity, type ResolvedIdentity } from "./commit-identity.ts";
+import { identityArgs, isCommitSigned, NoCommitIdentityError, resolveCommitIdentity, SignatureRequiredError, type ResolvedIdentity } from "./commit-identity.ts";
 import { addWorktree, ATTEND_DIR, changedPaths, commitAll, pushHead, removeWorktree, stagedModes } from "./worktree.ts";
 
 export type AttendMode = "inbox" | "auto" | "dry-run";
@@ -89,6 +93,10 @@ export interface AttendPayload {
   retry?: string[];
   /** Why the `retry` items count as a failed try, in the repository's language. */
   retryReason?: string;
+  /** A conflict with the base that wasn't resolved: one failed try of its item, with why (the repository's language). */
+  conflictTry?: { key: string; reason: string };
+  /** Items that need a commit this round can't make (unsigned, on a branch that needs signatures): left as they are. */
+  deferred?: string[];
   /** The new pull request title, accepted by `acceptTitle` for one item: set on the host when the answer is published. */
   title?: { from: string; to: string; for: string };
   /** The title is already set on the host: a retry doesn't set it again. */
@@ -117,12 +125,15 @@ export interface AttendSync {
 export type AttendOutcome =
   /** Nothing new to do. `blocked`: items of this pull request that wait on you or stopped trying. */
   /** `ciCapped`: CI is still red after this many rounds in a row of fixes, so this round left it to you. */
-  | { kind: "nothing"; blocked?: number; ciCapped?: number }
+  /** `conflictLeft`: the host still reports a conflict with the base and its item for this head waits on you. */
+  | { kind: "nothing"; blocked?: number; ciCapped?: number; conflictLeft?: true }
   | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "busy" }
   | { kind: "pending"; attendId: number; fixed: number; replies: number; forced?: AttendPayload["forcedInbox"]; links?: string[]; left?: LeftItem[]; title?: string }
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[]; title?: string }
   | { kind: "stale"; attendId: number; error?: string }
   | { kind: "failed"; attendId?: number; error: string }
+  /** You cancelled it: nothing was pushed or posted, and no item counts a failed try. */
+  | { kind: "cancelled"; attendId?: number }
   | { kind: "harness"; error: PickError }
   | { kind: "dry-run"; payload: AttendPayload; diff: string };
 
@@ -140,11 +151,12 @@ function languageFor(repo: LinkedRepo, d: PrDeps): { t: Translator; language: st
 }
 
 /** The project's own checks (the repository's validate commands), in order, stopping at the first that fails. */
-export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number): Promise<ValidationRun[]> {
+export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<ValidationRun[]> {
   const out: ValidationRun[] = [];
   for (const command of commands) {
+    if (signal?.aborted) break;
     const argv = process.platform === "win32" ? ["cmd", "/d", "/s", "/c", command] : ["sh", "-c", command];
-    const r = await runProcess({ argv, cwd, env: scrubEnv(process.env), timeoutMs });
+    const r = await runProcess({ argv, cwd, env: scrubEnv(process.env), timeoutMs, signal });
     const ok = r.exitCode === 0 && !r.timedOut;
     out.push({ command, ok, output: redactSecrets(lastLines(`${r.stdout}\n${r.stderr}`, 60)) });
     if (!ok) break;
@@ -165,6 +177,7 @@ export async function regenerateConflicts(
   conflicted: readonly string[],
   rules: readonly RegenerateRule[],
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<{ rest: string[]; done: string[]; failed?: ValidationRun }> {
   const plan = regenerationPlan(conflicted, rules);
   const done: string[] = [];
@@ -182,7 +195,7 @@ export async function regenerateConflicts(
       if (text !== undefined) await writeFile(join(dir, f), text);
     }
     const argv = process.platform === "win32" ? ["cmd", "/d", "/s", "/c", rule.run] : ["sh", "-c", rule.run];
-    const r = await runProcess({ argv, cwd: dir, env: { ...scrubEnv(process.env), CREWREVIEW_BASE: base, CREWREVIEW_FILES: files.join("\n") }, timeoutMs });
+    const r = await runProcess({ argv, cwd: dir, env: { ...scrubEnv(process.env), CREWREVIEW_BASE: base, CREWREVIEW_FILES: files.join("\n") }, timeoutMs, signal });
     const output = redactSecrets(lastLines(`${r.stdout}\n${r.stderr}`, 60));
     if (r.exitCode !== 0 || r.timedOut) return { rest: plan.rest, done, failed: { command: rule.run, ok: false, output } };
     for (const f of files) {
@@ -277,6 +290,16 @@ export interface AttendOptions {
 }
 
 export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: number, mode: AttendMode, opts: AttendOptions = {}): Promise<AttendOutcome> {
+  const job = d.control?.begin(x.repo.id, number);
+  if (!job) return attendOne(d, x, number, mode, opts);
+  try {
+    return await attendOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled(), lock: () => job.lock() }, x, number, mode, opts);
+  } finally {
+    job.end();
+  }
+}
+
+async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: AttendMode, opts: AttendOptions): Promise<AttendOutcome> {
   d = { ...d, onEvent: watchQuota(d.quota, d.onEvent) };
   const { repo, host } = x;
   const s = repo.attend;
@@ -376,8 +399,10 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
   }
   if (ignored.length && mode !== "dry-run") d.store.markItems(repo.id, number, ignored, "ignored");
   if (items.length === 0) {
-    const blocked = d.store.blockedItems(repo.id, number).filter((b) => b.status === "needs-human" || b.status === "gave-up").length;
-    return { kind: "nothing", ...(blocked ? { blocked } : {}), ...(ciCappedAt !== undefined ? { ciCapped: ciCappedAt } : {}) };
+    const stopped = d.store.blockedItems(repo.id, number).filter((b) => b.status === "needs-human" || b.status === "gave-up");
+    // The conflict is still there and its item for this head is yours now: say so, not "nothing to answer".
+    const conflictLeft = s.fix && s.conflicts && conflictWaitsOnYou({ conflicts: pr.conflicts, headSha: pr.headSha, blocked: stopped });
+    return { kind: "nothing", ...(stopped.length ? { blocked: stopped.length } : {}), ...(ciCappedAt !== undefined ? { ciCapped: ciCappedAt } : {}), ...(conflictLeft ? { conflictLeft: true as const } : {}) };
   }
   if (mode !== "dry-run" && !settled(items, now, d.config.attend.quiet)) return { kind: "waiting", reason: "settling" };
 
@@ -398,10 +423,20 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
   }
   const harnessId = seat?.harness.id ?? "git";
 
+  // Cancelled while it fetched or picked its agent: nothing started, but this head still isn't tried again by itself.
+  if (d.cancelled?.()) {
+    if (mode !== "dry-run") d.store.setAttendCancelledAt(repo.id, number, pr.headSha);
+    return { kind: "cancelled" };
+  }
   const attendId = mode === "dry-run" ? undefined : d.store.startAttend({ repo: repo.id, number, title: pr.title, url: pr.url, headSha: pr.headSha });
   let worktree: string | undefined;
   let mirror: string | undefined;
   let identityNote: string | undefined;
+  // Each step the agent or a check took may have been cut short by a cancel: nothing after it goes on, so nothing is
+  // committed, pushed or posted.
+  const stop = () => {
+    if (d.cancelled?.()) throw new Error("cancelled");
+  };
   try {
     if (attendId !== undefined) {
       for (const old of d.store.staleAttends(repo.id, number, attendId)) if (old.worktree) await removeStale(old.worktree);
@@ -414,16 +449,33 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     await mkdir(jobDir, { recursive: true });
     // Who the commit will be by, settled before an agent spends anything: with no identity there is nothing to commit as.
     // A round that only replies makes no commit, so it needs no identity (and never asks the host for one).
-    const who: ResolvedIdentity = s.fix ? await resolveCommitIdentity(worktree, { clone: repo.clone, host, explicit: d.identity, t: d.ui }) : {};
+    const who: ResolvedIdentity = s.fix ? await resolveCommitIdentity(worktree, { clone: repo.clone, host, config: d.config.git, explicit: d.identity, t: d.ui }) : {};
     if (who.note) {
       identityNote = who.note;
       d.onEvent?.({ type: "attendant-note", text: who.note });
+    }
+    // A branch that needs signed commits never gets an unsigned one: without a way to sign, this round only answers.
+    // What the host can't say counts as no, so a host that fails to answer doesn't stop the round.
+    const required = s.fix ? await host.requiresSignedCommits?.(pr.baseRef).catch(() => undefined) : undefined;
+    const signs = who.signs === true && d.signing !== "off";
+    const unsignedBlock = !signatureGate({ required, willSign: signs }).ok;
+    const fix = s.fix && !unsignedBlock;
+    const deferred: string[] = [];
+    if (unsignedBlock) {
+      const why = d.ui.t("attend.signatureRequired", { branch: pr.baseRef });
+      // A conflict or a red CI is fixed only by a commit: it waits, untouched, until commits can be signed.
+      for (const it of items) if (it.kind === "conflict" || it.kind === "ci") deferred.push(it.key);
+      items = items.filter((it) => !deferred.includes(it.key));
+      if (items.length === 0) throw new SignatureRequiredError(why);
+      identityNote = identityNote ? `${identityNote}\n${why}` : why;
+      d.onEvent?.({ type: "attendant-note", text: why });
     }
 
     // A conflict: merge the base here (never a rebase: the push stays a fast-forward) and let the agent resolve it.
     let merging: { conflicted: string[] } | undefined;
     let regenerated: string[] = [];
     let regenFailed: ValidationRun | undefined;
+    let toResolve = 0;
     if (items.some((i) => i.kind === "conflict")) {
       // Some git versions want an identity even for a merge that doesn't commit yet: the same one the commit gets.
       const conflicted = await startMerge(worktree, fetched.baseSha, plan?.mergeBase, identityArgs({ identity: who.identity }));
@@ -432,11 +484,13 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
         // Files the project's generators rebuild are done by code before the agent starts; it resolves the rest.
         let rest = conflicted;
         if (conflicted.length && s.regenerate.length) {
-          const r = await regenerateConflicts(worktree, fetched.baseSha, conflicted, s.regenerate, d.config.attend.validateTimeout);
+          const r = await regenerateConflicts(worktree, fetched.baseSha, conflicted, s.regenerate, d.config.attend.validateTimeout, d.signal);
+          stop();
           regenerated = r.done;
           regenFailed = r.failed;
           rest = r.failed ? conflicted.filter((f) => !r.done.includes(f)) : r.rest;
         }
+        toResolve = rest.length;
         const list = rest.length ? rest.map((f) => `- ${f}`).join("\n") : regenerated.length ? "(none left: the generator rebuilt them)" : "(none: the merge went through on its own)";
         const rebuilt = regenerated.length ? `\n\nRebuilt by the project's generator, leave them as they are:\n${regenerated.map((f) => `- ${f}`).join("\n")}` : "";
         items = items.map((i) => (i.kind === "conflict" ? { ...i, text: `${i.text}\n\nFiles with conflicts:\n${list}${rebuilt}` } : i));
@@ -451,18 +505,19 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     await writeFile(join(ctx, "diff.patch"), await diffText(fetched.mirror, mb, fetched.headSha));
 
     const { language } = languageFor(repo, d);
-    const access = s.fix ? "write" : "read";
+    const access = fix ? "write" : "read";
     const commented = protectedFilesToEdit(items, merging?.conflicted.filter((f) => !regenerated.includes(f)) ?? []);
     // Full autonomy: the project's checks are the only commands the agent may run, and only where its harness can
     // be held to that list. They come from your repository settings, never from the pull request.
-    const full = s.fix && s.autonomy === "full";
+    const full = fix && s.autonomy === "full";
     const commands = full && seat?.harness.capabilities.commands ? s.validate.filter(allowableCommand) : [];
     const extra = full ? { commands, timeoutMs: d.config.limits.fullTimeout } : {};
-    const base = { language, owner: me, fix: s.fix, dir: ATTEND_DIR, protectedFiles: commented, protectedMode: s.protectedFiles, decide: s.decide, autonomy: s.autonomy, commands, title: !!host.updateTitle };
+    const base = { language, owner: me, fix, dir: ATTEND_DIR, protectedFiles: commented, protectedMode: s.protectedFiles, decide: s.decide, autonomy: s.autonomy, commands, title: !!host.updateTitle };
     let parsed: AttendOutput | undefined;
     let removed: string[] = [];
     if (seat) {
       const first = await runAgent(seat, routed, d, worktree, access, attendPrompt(base), extra);
+      stop();
       if (!first.ok) throw new Error(first.error);
       parsed = parseAttendOutput(extractJson(first.text), items);
       if (!parsed) throw new Error("parse: the answer wasn't valid JSON");
@@ -472,27 +527,38 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       parsed = { decisions: items.map((i) => ({ key: i.key, action: "fixed" as const, reply: "" })), summary: "", remove: [] };
     }
 
-    let changed = s.fix ? await changedPaths(worktree) : [];
+    let changed = fix ? await changedPaths(worktree) : [];
     let validation: ValidationRun[] = [];
     let forcedInbox: AttendPayload["forcedInbox"];
     if (changed.length && s.validate.length) {
-      validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout);
+      validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout, d.signal);
+      stop();
       const failed = validation.find((v) => !v.ok);
       if (failed && seat) {
         // One more try with the failure in hand; then it's yours to look at.
         const second = await runAgent(seat, routed, d, worktree, access, attendPrompt({ ...base, failedCheck: `$ ${failed.command}\n${failed.output}` }), extra);
+        stop();
         const next = second.ok ? parseAttendOutput(extractJson(second.text), items) : undefined;
         // The title proposed on the first try stands unless the second one proposes another.
         if (next) parsed = { ...next, ...((next.title ?? parsed.title) ? { title: (next.title ?? parsed.title)! } : {}) };
         if (second.ok && full) removed = [...new Set([...removed, ...(await removeRequested(worktree, parsed.remove))])];
         changed = await changedPaths(worktree);
-        validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout);
+        validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout, d.signal);
+        stop();
       }
       if (validation.some((v) => !v.ok)) forcedInbox = "validation-failed";
     }
 
     let decisions = parsed.decisions;
     let retry: string[] = [];
+    let conflictTry: AttendPayload["conflictTry"];
+    if (unsignedBlock) {
+      // Whatever needed a commit waits: it isn't fixed, and it isn't a failed try either. Answers still go out.
+      const waits = decisions.filter((x) => x.action === "fixed" || (x.action === "needs-human" && !x.reply.trim())).map((x) => x.key);
+      deferred.push(...waits);
+      decisions = decisions.filter((x) => !waits.includes(x.key));
+      if (decisions.length === 0) throw new SignatureRequiredError(d.ui.t("attend.signatureRequired", { branch: pr.baseRef }));
+    }
     if (items.some((i) => i.kind === "conflict")) {
       const conflictKey = items.find((i) => i.kind === "conflict")!.key;
       const unresolved: string[] = [];
@@ -500,19 +566,32 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
         const text = await readFile(join(worktree, f), "utf8").catch(() => "");
         if (MARKERS.test(text)) unresolved.push(f);
       }
+      const asked = decisions.find((x) => x.key === conflictKey) ?? { key: conflictKey, action: "needs-human" as const, reply: "" };
+      const tried = d.store.blockedItems(repo.id, number).find((b) => b.key === conflictKey)?.attempts ?? 0;
       // A generator that failed wrote one side over its files: no markers, but not resolved either.
-      if (!merging || unresolved.length || regenFailed) {
-        // Half a merge is worse than none: undo all of it, and leave the conflict to you.
+      const verdict = conflictVerdict({ merged: !!merging, unresolved, generatorFailed: !!regenFailed, toResolve, edited: merging ? (await agentTouched(worktree)).length > 0 : false, agent: asked, attempts: tried, maxAttempts: s.maxAttempts });
+      if (verdict.kind === "resolved") {
+        decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "fixed" as const } : x));
+      } else {
+        const t = languageFor(repo, d).t;
+        const files = unresolved.length ? unresolved : (merging?.conflicted ?? []);
+        const reason = !merging ? t.t("attend.conflictNothingToMerge", { base: pr.baseRef }) : t.tp("attend.conflictUnresolved", files.length, { base: pr.baseRef, count: files.length, files: files.slice(0, 5).join(", ") + (files.length > 5 ? ", …" : "") });
+        // Half a merge is worse than none: undo all of it.
         if (merging) await git(["merge", "--abort"], worktree);
         merging = undefined;
-        // Only the conflict is yours. The other fixes went with the merge: they're tried again by themselves.
+        // Only the conflict is in question. The other fixes went with the merge: they're tried again by themselves.
         retry = decisions.filter((x) => x.action === "fixed" && x.key !== conflictKey).map((x) => x.key);
-        const why = regenFailed ? languageFor(repo, d).t.t("attend.regenerateFailed", { command: regenFailed.command }) : "";
-        decisions = decisions.filter((x) => !retry.includes(x.key)).map((x) => (x.key === conflictKey ? { ...x, action: "needs-human" as const, reply: why } : x));
+        decisions = decisions.filter((x) => !retry.includes(x.key));
+        const left = (reply: string) => (decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "needs-human" as const, reply } : x)));
+        if (verdict.kind === "human") left(verdict.cause === "generator" ? t.t("attend.regenerateFailed", { command: regenFailed!.command }) : asked.reply.trim());
+        else if (verdict.kind === "give-up") left(reason);
+        else {
+          // A failed try: it comes back at the next check, and is left to you with this reason after the usual attempts.
+          decisions = decisions.filter((x) => x.key !== conflictKey);
+          conflictTry = { key: conflictKey, reason };
+        }
         if (regenFailed) validation = [...validation, regenFailed];
         changed = [];
-      } else {
-        decisions = decisions.map((x) => (x.key === conflictKey ? { ...x, action: "fixed" as const } : x));
       }
     }
     // The title is the agent's proposal for one item: code decides. Only with that item fixed, asking for it as it may
@@ -520,7 +599,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     // user's language, and only that item goes to a person.
     let title: AttendPayload["title"];
     let titleRefused: string | undefined;
-    const proposal = s.fix ? parsed.title : undefined;
+    const proposal = fix ? parsed.title : undefined;
     const titleItem = proposal && decisions.find((x) => x.key === proposal.for && x.action === "fixed") ? items.find((i) => i.key === proposal.for) : undefined;
     if (proposal && titleItem) {
       const { t } = languageFor(repo, d);
@@ -553,16 +632,16 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       changed = [];
     }
     // A needs-human with no reason isn't a verdict, whatever the agent meant: it's a failed try, and comes back at the
-    // next check (given up with a reason after the usual attempts). A conflict undone above is deliberately wordless.
+    // next check (given up with a reason after the usual attempts).
     let retryReason: string | undefined;
-    const silent = silentHumanKeys(decisions, new Set(items.filter((i) => i.kind === "conflict").map((i) => i.key)));
+    const silent = silentHumanKeys(decisions);
     if (silent.length) {
       retry = [...new Set([...retry, ...silent])];
       decisions = decisions.filter((x) => !silent.includes(x.key));
       retryReason = languageFor(repo, d).t.t("attend.silentHuman");
     }
     // A summary that talks of work while nothing changed and nothing was fixed or answered: say so on the run.
-    const noChange = !merging && s.fix && claimWithoutChange({ summary: parsed.summary, changed: touched ?? changed, decisions, titled: !!title });
+    const noChange = !merging && fix && claimWithoutChange({ summary: parsed.summary, changed: touched ?? changed, decisions, titled: !!title });
     const paths = touched ?? changed;
     // A path rule can't see a symlink or a submodule pointer: git's modes can. During a merge, only what the agent
     // touched counts (a nested repository shows up as "dir/" among the untracked).
@@ -577,6 +656,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     if (links.length) forcedInbox ??= "links";
     if (heldPaths(paths, commented, s.protectedFiles, links).length) forcedInbox ??= "sensitive";
 
+    stop();
     let commitSha: string | undefined;
     if (changed.length || merging) {
       // A sync says what it is in the title; its item's text isn't a change worth a line.
@@ -586,9 +666,11 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       const message = [title, "", ...(lines.length ? [...lines, ""] : []), `Assisted-by: Crewreview ${d.version}${seat ? ` (${harnessId})` : ""}`].join("\n");
       // The message goes to the host with the push: no secret the agent quoted goes with it.
       commitSha = await commitAll(worktree, redactSecrets(message), { signing: d.signing, identity: who.identity, signingConfig: who.signing });
+      // Asked to sign is not signed: where the branch needs signatures, the commit must carry one before it can go.
+      if (required === true && !(await isCommitSigned(worktree, commitSha))) throw new SignatureRequiredError(d.ui.t("attend.signatureMissing", { branch: pr.baseRef }));
     }
 
-    const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(title ? { title } : {}), ...(titleRefused ? { titleRefused } : {}), ...(noChange ? { noChange } : {}), ...(identityNote ? { identityNote } : {}) };
+    const payload: AttendPayload = { items, decisions, summary: parsed.summary, changed: paths, sensitive, validation, harness: harnessId, forcedInbox, ...(links.length ? { links } : {}), ...(sync ? { sync } : {}), ...(retry.length ? { retry } : {}), ...(retryReason ? { retryReason } : {}), ...(conflictTry ? { conflictTry } : {}), ...(deferred.length ? { deferred } : {}), ...(title ? { title } : {}), ...(titleRefused ? { titleRefused } : {}), ...(noChange ? { noChange } : {}), ...(identityNote ? { identityNote } : {}) };
     await writeFile(join(jobDir, "attend.json"), JSON.stringify(payload, null, 2));
     const diff = commitSha ? (await git(["show", "--no-color", "--stat", "--patch", commitSha], worktree)).stdout : "";
     await writeFile(join(jobDir, "diff.patch"), diff);
@@ -597,6 +679,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       await removeWorktree(fetched.mirror, worktree);
       return { kind: "dry-run", payload, diff };
     }
+    stop();
     d.store.updateAttend(attendId!, { jobDir, worktree, commitSha: commitSha ?? null, payload: JSON.stringify(payload), note: forcedInbox ?? (noChange ? "no-change" : null) });
     if (mode === "inbox" || forcedInbox) {
       d.store.updateAttend(attendId!, { status: "pending" });
@@ -604,13 +687,24 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       const left = leftForOwner(items, decisions);
       return { kind: "pending", attendId: attendId!, fixed: decisions.filter((x) => x.action === "fixed").length, replies, forced: forcedInbox, ...(links.length ? { links } : {}), ...(left.length ? { left } : {}), ...(title ? { title: title.to } : {}) };
     }
-    return await publishAttend(d, x, attendId!);
+    stop();
+    const published = await publishAttend(d, x, attendId!);
+    // The lock refused: you cancelled it between the check above and the first push. Nothing went out.
+    if (published.kind === "cancelled") throw new Error("cancelled");
+    return published;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    if (d.cancelled?.()) {
+      // Stopped by you: the worktree goes, no item counts a try, and this head isn't answered again by itself.
+      if (attendId !== undefined) d.store.updateAttend(attendId, { status: "cancelled", error: null });
+      if (mode !== "dry-run") d.store.setAttendCancelledAt(repo.id, number, pr.headSha);
+      if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
+      return { kind: "cancelled", attendId };
+    }
     if (attendId !== undefined) {
       // A login or quota problem, or a machine with no git identity, isn't the comment's fault: it doesn't use up the
       // item's attempts.
-      if (!(e instanceof NoCommitIdentityError) && !/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
+      if (!(e instanceof NoCommitIdentityError) && !(e instanceof SignatureRequiredError) && !/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
       d.store.updateAttend(attendId, { status: "failed", error: error.slice(0, 2000) });
     }
     if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
@@ -715,6 +809,8 @@ async function reviewAccount(x: PrTarget, threads: readonly { comments: readonly
 
 /** Push the commit (if any), post the replies, resolve fixed threads and ask reviewers to look again. */
 export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number): Promise<AttendOutcome> {
+  // Past this point cancelling does nothing: the push and the replies may already be on their way.
+  if (d.lock && !d.lock()) return { kind: "cancelled", attendId };
   const row = d.store.getAttend(attendId);
   // Two approvals at once (the dashboard and the terminal, a double click) must not push and reply twice: the first
   // one takes the row, the other finds it taken.
@@ -853,6 +949,8 @@ if (!posted.has(dec.key)) {
     d.store.markItems(repo.id, row.number, human, "needs-human");
     // Undone with a merge that couldn't finish: an attempt, not a verdict; given up after maxAttempts like a failure.
     if (payload.retry?.length) d.store.failItems(repo.id, row.number, payload.retry, s.maxAttempts, Date.now(), payload.retryReason);
+    // A conflict nobody resolved: a failed try with its own reason. Past the last one the round left it to you instead.
+    if (payload.conflictTry) d.store.failItems(repo.id, row.number, [payload.conflictTry.key], s.maxAttempts, Date.now(), payload.conflictTry.reason);
 
     let reReview = false;
     if (s.reReview && (row.commitSha || replies > 0)) {

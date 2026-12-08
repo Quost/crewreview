@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_RULES, reviewEligibility, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
+import { DEFAULT_RULES, handsOff, orderWork, reviewEligibility, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
 import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolveToken, type HostAdapter } from "@crewreview/hosts";
 import { posterFor } from "./account.ts";
 import type { Config } from "./config.ts";
@@ -68,6 +68,22 @@ interface Due {
   firstSeen: number;
 }
 
+/** The milliseconds of a host timestamp, or `fallback` when it isn't one. */
+const when = (iso: string, fallback: number) => Date.parse(iso) || fallback;
+
+/** Said once per commit and reason: a pull request skipped every few minutes isn't news. */
+function saySkip(d: PrDeps, log: (e: DaemonEvent) => void, repo: string, pr: PullRequest, reason: SkipReason): void {
+  const said = `${pr.headSha}:${reason}`;
+  const key = `${repo}#${pr.number}`;
+  if (d.skipsSaid?.get(key) !== said) log({ type: "skip", repo, number: pr.number, reason });
+  d.skipsSaid?.set(key, said);
+}
+
+/** The labels a pull request carries now (the listing may be minutes old); the listed ones when the host can't say. */
+async function freshLabels(item: Due): Promise<string[]> {
+  return (await item.target.host.getPullRequest(item.pr.number).catch(() => item.pr)).labels;
+}
+
 /** One pass over every linked repository: find what's due, review the oldest first, up to the cycle limit. */
 export async function runCycle(
   d: PrDeps,
@@ -121,9 +137,26 @@ export async function runCycle(
       }
       // The pull request that merges first leads its stack: while it holds the stack, the ones above it wait.
       const held = new Set<number>();
-      for (const pr of stackOrder(open)) {
+      for (const pr of orderWork(open, d.config.schedule.order, (p) => ({ pr: p, repo: repo.id, opened: when(p.createdAt ?? "", p.number), updated: when(p.updatedAt, 0) }))) {
         if (attended >= d.config.attend.maxPerCycle || d.signal?.aborted) break;
         if (pr.author.toLowerCase() !== me || pr.draft) continue;
+        // Marked by you, or carrying the skip label: the crew doesn't answer it and doesn't auto-merge it. What it
+        // had turned on in the host's auto-merge goes off again. It doesn't hold the pull requests above it.
+        const off = handsOff({ marked: d.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
+        if (off) {
+          saySkip(d, log, repo.id, pr, off === "marked" ? "hands-off" : "label");
+          if (pr.autoMerge && d.store.autoMergeByCrew(repo.id, pr.number)) {
+            try {
+              const merge = await autoMergeStep(d, target, pr, { me, stacked: false, outcome: { kind: "nothing" }, handsOff: true });
+              if (merge) log(merge);
+            } catch (err) {
+              failed(repo.id, err);
+            }
+          }
+          continue;
+        }
+        // You cancelled the answer on this commit: it waits for a new commit, or for "answer now".
+        if (d.store.attendCancelledAt(repo.id, pr.number) === pr.headSha) continue;
         const job = { repo: repo.id, number: pr.number, title: pr.title, kind: "attend" as const };
         const parent = parents.get(pr.number);
         if (repo.attend.stackInOrder && parent && held.has(parent.number)) {
@@ -142,6 +175,13 @@ export async function runCycle(
           failed(repo.id, err);
         }
         // CI left to you after its rounds of fixes is said once: the head is marked, so the next check is quiet.
+        // A conflict left to you is said once per head too: the next check of the same head is quiet.
+        if (outcome.kind === "nothing" && outcome.conflictLeft) {
+          const key = `attend-conflict:${repo.id}#${pr.number}`;
+          if (d.skipsSaid?.get(key) !== pr.headSha) log({ type: "attend-outcome", repo: repo.id, number: pr.number, outcome });
+          d.skipsSaid?.set(key, pr.headSha);
+          continue;
+        }
         if ((outcome.kind === "nothing" && outcome.ciCapped === undefined) || (outcome.kind === "waiting" && outcome.reason === "not-yours")) continue;
         if (outcome.kind === "harness") {
           // No harness can answer here: that's about the repository, not this pull request. Said once until it changes.
@@ -181,6 +221,11 @@ export async function runCycle(
       for (const pr of await target.host.listOpenPullRequests()) {
         // A head the crew sees for the first time dates from the host's last update, not from now: a repository
         // linked a moment ago has pull requests pushed days ago, which don't need to settle.
+        const off = handsOff({ marked: d.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
+        if (off) {
+          saySkip(d, log, repo.id, pr, off === "marked" ? "hands-off" : "label");
+          continue;
+        }
         const firstSeen = d.store.firstSeen(repo.id, pr.number, pr.headSha, Math.min(now(), Date.parse(pr.updatedAt) || now()));
         const input = {
           pr,
@@ -209,10 +254,19 @@ export async function runCycle(
       failed(repo.id, err);
     }
   }
-  due.sort((a, b) => a.firstSeen - b.firstSeen);
+  // In the order the settings ask for (the oldest first by default); a stack still goes bottom up.
+  const queue = orderWork(due, d.config.schedule.order, (x) => ({ pr: x.pr, repo: x.target.repo.id, opened: when(x.pr.createdAt ?? "", x.firstSeen), updated: when(x.pr.updatedAt, x.firstSeen) }));
   let reviewed = 0;
-  for (const item of due.slice(0, d.config.schedule.maxReviewsPerCycle)) {
+  let dropped = 0;
+  for (const item of queue.slice(0, d.config.schedule.maxReviewsPerCycle)) {
     if (d.signal?.aborted) break;
+    // You may have marked it (or labelled it on the host) since it was listed, while the reviews before it ran.
+    const off = handsOff({ marked: d.store.handsOff(item.target.repo.id, item.pr.number), labels: await freshLabels(item), skipLabels: item.target.repo.attend.skipLabels });
+    if (off) {
+      saySkip(d, log, item.target.repo.id, item.pr, off === "marked" ? "hands-off" : "label");
+      dropped++;
+      continue;
+    }
     log({ type: "start", repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, sha: item.pr.headSha });
     const mode = item.target.repo.review.mode === "auto" ? "auto" : "inbox";
     const job = { repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, kind: "review" as const };
@@ -228,7 +282,7 @@ export async function runCycle(
     if (outcome.kind === "harness") break; // no reviewer available: no point trying the rest
     reviewed++;
   }
-  const waiting = Math.max(0, due.length - reviewed);
+  const waiting = Math.max(0, queue.length - reviewed - dropped);
   const checked = new Set([...active, ...repos.filter((r) => r.attend.mode !== "off")].map((r) => r.id));
   for (const id of offline) checked.delete(id);
   log({ type: "cycle", repos: checked.size, reviewed, waiting, ...(offline.size ? { offline: [...offline] } : {}) });

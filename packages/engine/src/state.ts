@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { statsPayload, type StackLink, type StatsAttend, type StatsHead, type StatsItem, type StatsReview } from "@crewreview/core";
 
 /** `posting`: an approval took it and is posting it right now. */
-export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale";
+export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale" | "cancelled";
 
 export interface ReviewRow {
   id: number;
@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS stack_links (
 );
 `;
 
-export type AttendStatus = "running" | "pending" | "posting" | "done" | "discarded" | "failed" | "stale";
+export type AttendStatus = "running" | "pending" | "posting" | "done" | "discarded" | "failed" | "stale" | "cancelled";
 /** handled: answered or fixed. needs-human: left for you. ignored: author can't steer the agent. gave-up: too many failures. */
 export type ItemStatus = "handled" | "needs-human" | "ignored" | "gave-up" | "trying";
 
@@ -121,10 +121,13 @@ export class Store {
     return row.t;
   }
 
-  /** The latest review that counts as done for its head: posted, waiting, discarded or skipped. */
+  /**
+   * The latest review that counts as done for its head: posted, waiting, discarded, skipped or cancelled by you (a
+   * cancelled head isn't reviewed again until a new commit, or until you ask for it).
+   */
   lastDone(repo: string, number: number): ReviewRow | undefined {
     return (this.db
-      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','posting','pending','discarded','skipped','stale') ORDER BY id DESC LIMIT 1`)
+      .query(`SELECT ${COLS} FROM reviews WHERE repo = ? AND number = ? AND status IN ('posted','posting','pending','discarded','skipped','stale','cancelled') ORDER BY id DESC LIMIT 1`)
       .get(repo, number) ?? undefined) as ReviewRow | undefined;
   }
 
@@ -368,6 +371,26 @@ export class Store {
 
   setAutoMergeQuiet(repo: string, number: number, mark: string | undefined): void {
     this.setMeta(`auto-merge-quiet:${repo}#${number}`, mark);
+  }
+
+  // ---- what you told the crew ----
+
+  /** You marked this pull request: the crew neither reviews nor answers it, and doesn't auto-merge it. */
+  handsOff(repo: string, number: number): boolean {
+    return this.meta(`hands-off:${repo}#${number}`) !== undefined;
+  }
+
+  setHandsOff(repo: string, number: number, on: boolean, now = Date.now()): void {
+    this.setMeta(`hands-off:${repo}#${number}`, on ? String(now) : undefined);
+  }
+
+  /** The head whose answer you cancelled: the attendant leaves that head alone until it changes or you ask. */
+  attendCancelledAt(repo: string, number: number): string | undefined {
+    return this.meta(`attend-cancelled:${repo}#${number}`);
+  }
+
+  setAttendCancelledAt(repo: string, number: number, headSha: string | undefined): void {
+    this.setMeta(`attend-cancelled:${repo}#${number}`, headSha);
   }
 
   private meta(key: string): string | undefined {

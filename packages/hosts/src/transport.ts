@@ -83,7 +83,10 @@ export function httpTransport(o: HttpTransportOptions): Transport {
       if (!res.ok) {
         const msg = typeof data === "object" && data ? (data.message ?? data.error ?? JSON.stringify(data)) : String(data);
         const reset = Number(res.headers.get("x-ratelimit-reset") ?? res.headers.get("ratelimit-reset"));
-        throw new HostError(kindOf(res.status, res.headers), res.status, `${method} ${path}: ${res.status} ${String(msg).slice(0, 300)}`, reset ? reset * 1000 : undefined);
+        // Retry-After is a number of seconds (a date is rare and is left out).
+        const after = Number(res.headers.get("retry-after"));
+        const retryAt = after > 0 ? Date.now() + after * 1000 : reset ? reset * 1000 : undefined;
+        throw new HostError(kindOf(res.status, res.headers), res.status, `${method} ${path}: ${res.status} ${String(msg).slice(0, 300)}`, retryAt);
       }
       return { status: res.status, headers: res.headers, data };
     },

@@ -42,7 +42,7 @@ export async function autoMergeStep(
   d: { store: Store; config: Config; now?: () => number },
   x: PrTarget,
   listed: PullRequest,
-  o: { me: string; stacked: boolean; outcome: AttendOutcome },
+  o: { me: string; stacked: boolean; outcome: AttendOutcome; handsOff?: boolean },
 ): Promise<AutoMergeEvent | undefined> {
   const { repo, host } = x;
   const method = autoMergeMethod(repo, d.config);
@@ -85,6 +85,7 @@ export async function autoMergeStep(
     ciSettled: now - seen >= d.config.review.settle,
     enabled: pr.autoMerge === true,
     enabledByCrew: crewOn,
+    handsOff: o.handsOff,
   });
   // CI costs requests: asked only when it can change the answer.
   let decision = autoMergeDecision(input("green"));

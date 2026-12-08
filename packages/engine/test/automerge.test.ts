@@ -49,6 +49,21 @@ describe("auto-merge step", () => {
     expect(s.calls).toEqual(["squash"]);
   });
 
+  test("hands off: takes back the auto-merge the crew turned on, and never turns it on", async () => {
+    const on = setup({ pr: { autoMerge: true } });
+    on.d.store.setAutoMergeByCrew(on.x.repo.id, 7, "h1");
+    const off = await autoMergeStep(on.d, on.x, on.get(), { me: "quost", stacked: false, outcome: idle, handsOff: true });
+    expect(off).toMatchObject({ action: "disabled", why: "hands-off" });
+    expect(on.calls).toEqual(["off"]);
+    expect(on.d.store.autoMergeByCrew(on.x.repo.id, 7)).toBeUndefined();
+
+    const round = setup();
+    expect(await autoMergeStep(round.d, round.x, round.get(), { me: "quost", stacked: false, outcome: idle, handsOff: true })).toBeUndefined();
+    expect(round.calls).toEqual([]);
+    // Without the mark, the same pull request would have been turned on.
+    expect((await run(setup()))?.action).toBe("enabled");
+  });
+
   test("says merged when the host had nothing left to wait for", async () => {
     const s = setup({ result: "merged" });
     expect((await run(s))?.action).toBe("merged");

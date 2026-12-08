@@ -647,6 +647,57 @@ export function silentHumanKeys(decisions: readonly AttendDecision[], except: Re
   return decisions.filter((d) => d.action === "needs-human" && !d.reply.trim() && !except.has(d.key)).map((d) => d.key);
 }
 
+/** What a round did about a conflict with the base, from what the agent left in the files. */
+export interface ConflictInputs {
+  /** The base was merged into the working copy (false: git found nothing to merge). */
+  merged: boolean;
+  /** Files still holding conflict markers. */
+  unresolved: readonly string[];
+  /** A generator that rebuilds conflicted files failed: its files hold one side of the merge, not a resolution. */
+  generatorFailed: boolean;
+  /** Files the agent was asked to resolve (the ones a generator rebuilt aren't among them). */
+  toResolve: number;
+  /** The agent edited at least one file. */
+  edited: boolean;
+  /** What the agent said about the conflict item. */
+  agent: Pick<AttendDecision, "action" | "reply">;
+  /** Failed tries of this item before this round, and the most a repository allows. */
+  attempts: number;
+  maxAttempts: number;
+}
+
+export type ConflictVerdict =
+  /** Resolved: the merge is the fix. */
+  | { kind: "resolved" }
+  /** The conflict goes to a person now, with the reason the agent (`agent`) or the generator gave. */
+  | { kind: "human"; cause: "agent" | "generator" }
+  /** Not resolved: a failed try; the item comes back at the next check. */
+  | { kind: "retry" }
+  /** Not resolved and out of tries: left to a person with a reason code wrote. */
+  | { kind: "give-up" };
+
+/**
+ * A conflict is resolved only when the merge happened, no marker is left and the agent didn't say otherwise (or did
+ * the work anyway). An agent
+ * that wrote a reason for leaving it is a verdict; one that left it silent, or left markers, or changed nothing, made
+ * a failed try. Never "handled" without a resolution.
+ */
+export function conflictVerdict(i: ConflictInputs): ConflictVerdict {
+  if (i.generatorFailed) return { kind: "human", cause: "generator" };
+  const clean = i.merged && i.unresolved.length === 0;
+  // Nothing was left for the agent (a generator or git did it all): its answer doesn't matter.
+  if (clean && i.toResolve === 0) return { kind: "resolved" };
+  if (i.agent.action === "needs-human" && i.agent.reply.trim()) return { kind: "human", cause: "agent" };
+  // Files with no marker left, and the agent says it couldn't: that holds only if it changed something.
+  if (clean && (i.agent.action !== "needs-human" || i.edited)) return { kind: "resolved" };
+  return i.attempts + 1 >= i.maxAttempts ? { kind: "give-up" } : { kind: "retry" };
+}
+
+/** Whether the conflict of this head waits on a person: the host still reports one and its item is left or given up. */
+export function conflictWaitsOnYou(i: { conflicts: boolean | undefined; headSha: string; blocked: readonly { key: string; status: string }[] }): boolean {
+  return i.conflicts === true && i.blocked.some((b) => b.key === `conflict:${i.headSha}` && (b.status === "needs-human" || b.status === "gave-up"));
+}
+
 /**
  * The agent's summary talks about work, but nothing changed and no item was fixed or answered: the summary can't be
  * taken for what happened. The run says so instead of inventing an edit.

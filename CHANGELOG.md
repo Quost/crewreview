@@ -14,6 +14,60 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   `[stats]` in config.toml or in Settings (defaults: 15 per review, 3 per reply, 10 per fix, 10 per conflict or
   CI round). Auto-merge isn't counted, as the crew keeps no record of it. Threads resolved are exact from this
   version on; earlier answers count their fixed threads. The API has `GET /api/stats?days=&repo=`.
+- **Cancel a running job.** Each running review or answer on the Now page has a Cancel button, and
+  `crewreview cancel <repo> <number>` does the same from the terminal. The agents and the project's checks are
+  stopped, the worktree is removed and the run is recorded as cancelled: it doesn't count as a failed try, no item
+  is given up, and the same commit isn't started again by itself (a new commit, or "Answer now", does). Cancelling
+  works until the job starts publishing (the push, the title, the replies, resolving threads, or posting a review).
+  From then on it can't be taken back: the dashboard and the terminal say it is already publishing, and the job
+  finishes.
+- **Hands-off pull requests.** "Hands off this pull request" on the Pull requests page tells the crew not to review,
+  answer or auto-merge it until you choose "Back to work", and cancels whatever is running on it (unless it is
+  already publishing). A pull request carrying the `crewreview:skip` label on GitHub or GitLab gets the same
+  treatment, for reviews and for answers. The label is `attend.skipLabels` of each repository (default
+  `crewreview:skip`), and that setting is the only one that makes a pull request hands-off, so it also applies to
+  repositories saved before it existed. `review.skipLabels` keeps working as before for reviews. A hands-off pull
+  request doesn't hold the pull requests stacked above it: they are answered as usual. "Answer now" on one says why
+  it didn't run, and says so when the host can't be reached to read its labels.
+- **Work order.** `schedule.order` (also on the Settings page) picks which pull request the crew takes first, in
+  reviews and in answers: `oldest` (the default), `newest`, `stale` (longest without activity) or `recent` (latest
+  activity). "Oldest" and "newest" follow when the host says the pull request was opened (`createdAt`, new on the
+  pull request model for GitHub and GitLab); when a host doesn't say, reviews use when the crew first saw the head
+  and answers use the pull request number. A stack goes bottom up in reviews as well as in answers, whatever the
+  order.
+- **A status line on each pull request in the dashboard.** The Pull requests page now shows, in one line of badges,
+  whether the pull request is approved (and by whom), has changes requested or is waiting for review, who a review
+  was requested from (people and teams), how CI is doing (green, with warnings, running, red with the failing job
+  names, or none), how many review threads are still open, and whether the host's auto-merge is on and whether the
+  crew turned it on, plus its base branch and when it last changed. Approvals follow the same rules as auto-merge:
+  the latest say of each person counts, bots and the author are left out, a dismissal takes it back, and an approval
+  of an older commit shows as outdated. The extra reads (reviews, threads, checks) are kept for a minute per head and
+  update, run a few at a time, and never hold the page back: it fills in as they land, and one pull request the host
+  fails on doesn't affect the others.
+  The page reloads once when a batch of reads is done, only the Pull requests page asks for them, a part that fails
+  keeps its last value marked as possibly out of date, and after a total failure the retry wait doubles up to five
+  minutes (and honours the host's Retry-After or rate-limit reset).
+- **A `[git]` table for who Crewreview's commits are by and whether they are signed.** `name`, `email`,
+  `signingKey`, `gpgFormat` (`openpgp`, `ssh` or `x509`), `sign` and `gpgProgram` in config.toml, also under Commits in
+  Settings. Order: git's own settings in the checkout, then the linked clone, then `[git]`, then your host account
+  (unsigned). A signing key turns signing on; `sign = false` turns it off. When git already has an identity but doesn't
+  sign, `[git]` adds only the signing.
+
+### Fixed
+
+- **Unsigned commits are never pushed to a branch that requires signatures.** Since 0.32.0, a machine with no git
+  identity committed as your host account, unsigned, and pushed to pull requests whose base branch needs signed commits
+  (GitHub rulesets, branch protection or GitLab's push rule), which left them unmergeable. The host is now asked, kept
+  for 10 minutes, and without a way to sign the round doesn't commit or push: it fails with a message that says how to
+  set signing up, without using up the item's attempts. Replies still go out, and what needs a commit waits. After the
+  commit, Crewreview checks it carries a signature before pushing. Tasks stop the same way.
+- **A conflict the agent couldn't resolve is no longer forgotten.** An answer of needs-human with no reason, or
+  conflict markers left in the files, was recorded as done for that head, so every later check said "nothing to
+  answer" while the pull request stayed conflicted. It now counts as a failed try and comes back at the next check.
+  After the usual attempts it is left to you with the reason ("couldn't resolve the conflict with main in 12 files:
+  …"), also as a comment on the pull request, and later checks of the same head say it waits on you. An agent that
+  writes a reason for leaving it is believed at once. The attendant's instructions now say that resolving a conflict is
+  its job, however many files it lists.
 
 ## 0.32.0 — 2026-12-07
 
