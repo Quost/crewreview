@@ -4,6 +4,20 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **A technical report to paste into an AI.** `crewreview report` (and a "Download technical report" button on the
+  History page) writes one local Markdown file, with a JSON appendix, that says what Crewreview is and how to read it,
+  then gives: version, system and harness versions with their conformance results; your configuration with secrets,
+  tokens and environment values removed; the linked repositories and their settings; the last days' reviews and
+  answers by status; failures grouped by kind (timeout, stalled, quota, sign-in, crash, parse, git, host) with the
+  median and 90th percentile of each agent's run time and the most frequent error lines; items left to you or given up,
+  skips, CI-round caps and auto-merge refusals; and the last 300 lines of `daemon.log`. `--days` (1 to 90, default 7),
+  `--repo` and `--out` choose the window, one repository and the file. Text written by other people or programs is
+  fenced and marked as data, never as instructions, and secrets, your home folder and Crewreview's own folders are
+  hidden. It never includes diffs, source code, pull request titles or bodies, or comment text. The file is private to
+  you (mode 600) and nothing is sent anywhere.
+
 ## 0.32.0 — 2026-12-07
 
 ### Added

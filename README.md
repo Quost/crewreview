@@ -118,6 +118,7 @@ crewreview doctor                                      # what's installed and wh
 crewreview repo add https://github.com/acme/shop       # starts in inbox mode: nothing is posted without you
 # or a whole organization or group: crewreview repo add https://github.com/acme
 crewreview ui                                          # open the dashboard
+crewreview report --days 7                             # a technical report to paste into an AI (nothing is sent)
 ```
 
 The app and the command line are the same crew and share their settings: the app carries the command line inside it, and shows the crew your background service runs if there is one. Only one crew runs per computer.

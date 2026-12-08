@@ -31,3 +31,4 @@ export * from "./posting.ts";
 export * from "./skills.ts";
 export * from "./commit-identity.ts";
 export * from "./run-failure.ts";
+export * from "./tech-report.ts";

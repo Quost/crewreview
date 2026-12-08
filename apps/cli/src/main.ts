@@ -14,6 +14,7 @@ import { repo } from "./commands/repo.ts";
 import { task } from "./commands/task.ts";
 import { daemon, status, ui } from "./commands/daemon.ts";
 import { service, update } from "./commands/system.ts";
+import { report } from "./commands/report.ts";
 import { reviewOne } from "./commands/review.ts";
 import { makeCtx } from "./ctx.ts";
 
@@ -50,6 +51,7 @@ function help(t: Translator): string {
     row("eval [dir] [--case <ids>]", t.t("cli.cmd.eval")),
     row("mcp [setup]", t.t("cli.cmd.mcp")),
     row("doctor", t.t("cli.cmd.doctor")),
+    row("report [--days <n>] [--repo <id>]", t.t("cli.cmd.report")),
     row("version", t.t("cli.cmd.version")),
     row("help", t.t("cli.cmd.help")),
     "",
@@ -94,6 +96,11 @@ function help(t: Translator): string {
     "",
     `${t.t("cli.options")} (doctor):`,
     row("--conformance", t.t("cli.opt.conformance")),
+    "",
+    `${t.t("cli.options")} (report):`,
+    row("--days <n>", t.t("cli.opt.reportDays")),
+    row("--repo <id>", t.t("cli.opt.reportRepo")),
+    row("--out <file>", t.t("cli.opt.reportOut")),
   ].join("\n");
 }
 
@@ -143,6 +150,8 @@ async function main(argv: string[]): Promise<number> {
       check: { type: "boolean", default: false },
       channel: { type: "string" },
       case: { type: "string" },
+      days: { type: "string" },
+      out: { type: "string" },
       open: { type: "boolean", default: false },
       port: { type: "string" },
       // Used by the desktop app, not listed in help.
@@ -199,6 +208,8 @@ async function main(argv: string[]): Promise<number> {
         return await task(c, rest, { repo: v.repo, base: v.base, auto: v.auto, as: v.as });
       case "attend":
         return await attendOne(c, rest[0], rest[1], { post: v.post, dryRun: v["dry-run"], retry: v.retry });
+      case "report":
+        return await report(c, { days: v.days, repo: v.repo, out: v.out });
       case "mcp":
         return rest[0] === "setup" ? mcpSetup(c) : await mcp(c);
       case "eval":

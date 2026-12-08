@@ -962,5 +962,16 @@
   "attend.titleRefused.secret": "我没有修改标题：提议的标题含有疑似密钥的内容。",
   "attend.titleRefused.item": "我没有修改标题：提出该请求的条目无权要求修改标题。",
   "attend.titleRefused.failed": "我没有修改标题：托管平台拒绝了此修改（{error}）。请在平台上手动修改。",
-  "attend.titleRefused.unsupported": "我没有修改标题：此托管平台不允许从这里修改。"
+  "attend.titleRefused.unsupported": "我没有修改标题：此托管平台不允许从这里修改。",
+  "cli.cmd.report": "生成技术报告（Markdown），可粘贴给 AI，帮助改进 Crewreview。不会发送任何内容。",
+  "cli.opt.reportDays": "配合 report：回溯多少天（1 到 90，默认 7）。",
+  "cli.opt.reportRepo": "配合 report：只包含这个已关联仓库的 id。",
+  "cli.opt.reportOut": "配合 report：要写入的文件（默认：当前文件夹中的 crewreview-report-<日期>.md）。",
+  "report.written": "报告已写入 {path}（{kb} KB，最近 {days} 天）。",
+  "report.notSent": "没有向任何地方发送内容。我们会尽力移除机密信息：分享前请先阅读该文件，然后粘贴给 AI，询问可以改进什么。",
+  "report.badDays": "--days 必须是 1 到 {max} 之间的整数。",
+  "report.writeFailed": "无法将报告写入 {path}：{message}",
+  "web.report.download": "下载技术报告",
+  "web.report.hint": "可粘贴给 AI 的 Markdown 文件。机密信息已移除；不会发送到任何地方。",
+  "web.report.failed": "无法生成报告。"
 }
