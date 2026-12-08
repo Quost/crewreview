@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.33.0 — 2026-12-08
+
 ### Added
 
 - **A technical report to paste into an AI.** `crewreview report` (and a "Download technical report" button on the
