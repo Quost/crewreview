@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
+import { normalizeTeam, seatChoices, stackParents, stackPlaces, summarizeReviews, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -16,6 +16,7 @@ import { connect, nextInterval, runCycle, sleep, type DaemonEvent } from "./daem
 import { reviewable, signInOf } from "./harnesses.ts";
 import { prepareLink } from "./link.ts";
 import { configFile, type AppDirs } from "./paths.ts";
+import { PullFactsCache } from "./pull-status.ts";
 import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
@@ -116,6 +117,8 @@ export interface CrewOptions {
   signing?: AttendDeps["signing"];
   configPath?: string;
   /** Checks for a newer release; returns its version, installs it when asked. Wired by the CLI. */
+  /** How to reach a repository's host; the default looks for a token on this machine. Tests give a fake one. */
+  connect?: typeof connect;
   updater?: { check(): Promise<string | undefined>; install(): Promise<void> };
 }
 
@@ -149,6 +152,15 @@ export interface PullView {
   pulls: PullItemView[];
 }
 
+export interface PullStatusView {
+  loading: boolean;
+  /** Every request to the host failed the last time. */
+  failed: boolean;
+  review?: ReviewSummary;
+  ci?: { state: CiState; failing: string[] };
+  openThreads?: number;
+}
+
 export interface PullItemView {
   number: number;
   title: string;
@@ -158,6 +170,15 @@ export interface PullItemView {
   draft: boolean;
   conflicts: boolean;
   busy: boolean;
+  /** The host's auto-merge is on; `byCrew`: the crew turned it on, so the crew may turn it off again. */
+  autoMerge: { on: boolean; byCrew: boolean };
+  /** When the host last saw activity on it (epoch ms), when it says. */
+  updatedAt?: number;
+  /**
+   * Reviews, CI and open threads. Read from the host a few at a time and kept for a minute: `loading` until the
+   * first read lands, and a part is absent when the host couldn't give it.
+   */
+  status: PullStatusView;
   /** Where it sits in its stack; absent when it stands on its own. */
   stack?: StackPlace;
   last?: { status: string; at: number; commit?: string };
@@ -813,11 +834,13 @@ export class CrewDaemon {
    * Your open pull requests in the linked repositories the attendant works on, each with what's waiting: the items
    * left for you or given up, with the item and the agent's last word on it. One host call per repository.
    */
+  private readonly pullFacts = new PullFactsCache({ onChange: () => this.emit({ type: "changed", what: "pulls" }) });
+
   async pulls(): Promise<PullView[]> {
     const out: PullView[] = [];
     for (const repo of (await this.repos()).filter((r) => !isOrg(r) && r.attend.mode !== "off")) {
       const base = { repo: repo.id, repoUrl: repo.ref.webUrl, mode: repo.attend.mode, paused: Boolean(repo.paused) };
-      const target = await connect(repo, this.o.version);
+      const target = await (this.o.connect ?? connect)(repo, this.o.version);
       if ("error" in target) {
         out.push({ ...base, error: "no-token", pulls: [] });
         continue;
@@ -828,6 +851,7 @@ export class CrewDaemon {
         const listed = (await target.host.listOpenPullRequests()).filter((pr) => (authors === "all" ? true : authors === "mine" ? pr.author.toLowerCase() === me : pr.author.toLowerCase() !== me));
         // A listing doesn't say whether a pull request conflicts with its base (GitHub works it out per pull request).
         const open = await Promise.all(listed.slice(0, 30).map((pr) => (pr.conflicts === undefined ? target.host.getPullRequest(pr.number).catch(() => pr) : pr)));
+        this.pullFacts.forget(repo.id, listed.map((p) => p.number));
         const { order, places } = stackPlaces(open);
         const pulls = order.map((pr): PullItemView => {
           const runs = this.o.store.attendsOf(repo.id, pr.number);
@@ -844,6 +868,8 @@ export class CrewDaemon {
             const why = b.reason ?? k?.reason;
             return { key: b.key, status: b.status, attempts: b.attempts, at: b.updatedAt, kind: it?.kind ?? (b.key.split(":")[0] as AttendItem["kind"]), ...(it?.path ? { path: it.path } : {}), ...(it?.line ? { line: it.line } : {}), ...(it?.author ? { author: it.author } : {}), ...(it?.text ? { text: it.text.slice(0, 600) } : {}), ...(why ? { reason: why.slice(0, 400) } : {}), ...(!it && b.key.startsWith("ci:") && b.status === "needs-human" ? { ciCapped: repo.attend.maxCiRounds } : {}) };
           });
+          const read = this.pullFacts.read(repo.id, target.host, pr);
+          const updated = Date.parse(pr.updatedAt);
           return {
             number: pr.number,
             title: pr.title,
@@ -853,6 +879,15 @@ export class CrewDaemon {
             draft: Boolean(pr.draft),
             conflicts: Boolean(pr.conflicts),
             busy: this.o.store.attending(repo.id, pr.number),
+            autoMerge: { on: pr.autoMerge === true, byCrew: pr.autoMerge === true && Boolean(this.o.store.autoMergeByCrew(repo.id, pr.number)) },
+            ...(Number.isFinite(updated) ? { updatedAt: updated } : {}),
+            status: {
+              loading: read.loading,
+              failed: read.failed,
+              ...(read.facts?.reviews ? { review: summarizeReviews({ reviews: read.facts.reviews, author: pr.author, headSha: pr.headSha, requestedReviewers: pr.requestedReviewers, requestedTeams: pr.requestedTeams }) } : {}),
+              ...(read.facts?.ci ? { ci: read.facts.ci } : {}),
+              ...(read.facts?.openThreads !== undefined ? { openThreads: read.facts.openThreads } : {}),
+            },
             ...(places.has(pr.number) ? { stack: places.get(pr.number) } : {}),
             ...(last ? { last: { status: last.status, at: last.updatedAt, commit: last.commitSha ?? undefined } } : {}),
             blocked,
