@@ -1,5 +1,6 @@
 import type { CiState, PullRequest, VerdictEvent } from "@crewreview/core";
 import { githubNoreply } from "./noreply.ts";
+import { SIGNATURE_RULE_TTL_MS, TtlCache } from "./ttl.ts";
 import { HostError, paginate, type HttpResponse, type Transport } from "./transport.ts";
 import type { Checks, HostAdapter, Permission, PostResult, RepoRef, Review, Thread } from "./types.ts";
 
@@ -7,6 +8,11 @@ function nextLink(res: HttpResponse): { path: string } | undefined {
   const link = res.headers.get("link");
   const m = link ? /<([^>]+)>;\s*rel="next"/.exec(link) : null;
   return m ? { path: m[1]! } : undefined;
+}
+
+/** The account may not read this (or there is nothing there): an answer, not a failure. A rate limit is neither. */
+export function unreadable(e: unknown): boolean {
+  return e instanceof HostError && (e.status === 404 || (e.status === 403 && e.kind !== "rate-limit"));
 }
 
 function mapPull(p: any): PullRequest {
@@ -64,9 +70,31 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
   const base = `/repos/${repo.slug}`;
   const graphqlUrl = repo.apiBase === "https://api.github.com" ? "https://api.github.com/graphql" : repo.apiBase.replace(/\/api\/v3$/, "/api/graphql");
   let me: string | undefined;
+  const signatures = new TtlCache<boolean>(SIGNATURE_RULE_TTL_MS);
 
   const self: HostAdapter = {
     repo,
+
+    requiresSignedCommits(branch) {
+      return signatures.get(branch, async () => {
+        const path = encodeURIComponent(branch);
+        // Rulesets and branch rules: readable with read access. Not being allowed to read, or no such rule, is "no".
+        try {
+          const rules = (await t.request("GET", `${base}/rules/branches/${path}`)).data;
+          if (Array.isArray(rules) && rules.some((r: any) => r?.type === "required_signatures")) return true;
+        } catch (e) {
+          if (!unreadable(e)) throw e;
+        }
+        // Classic branch protection; only readable with admin rights.
+        try {
+          const res = (await t.request("GET", `${base}/branches/${path}/protection/required_signatures`)).data;
+          return res?.enabled === true;
+        } catch (e) {
+          if (unreadable(e)) return false;
+          throw e;
+        }
+      });
+    },
 
     async whoami() {
       me ??= (await t.request("GET", "/user")).data.login as string;
