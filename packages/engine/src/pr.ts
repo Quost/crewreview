@@ -8,6 +8,7 @@ import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { diffText, mergeBase, resolveRef } from "./git.ts";
 import { isPickError, pickReviewer, type PickError } from "./harnesses.ts";
+import { jobSignal, type JobControl } from "./cancel.ts";
 import type { SeatBook } from "./seats.ts";
 import { pickLimits, watchQuota, type QuotaBook } from "./quota.ts";
 import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
@@ -30,6 +31,10 @@ export interface PrDeps {
   /** Interface language, for the local report. */
   ui: Translator;
   signal?: AbortSignal;
+  /** The jobs running, so one can be cancelled by itself (the daemon keeps one). */
+  control?: JobControl;
+  /** Set for the length of a job: you cancelled it (a failed run then isn't a failure). */
+  cancelled?: () => boolean;
   onEvent?: (e: ReviewEvent) => void;
   /** Like onEvent, with the job it belongs to (the daemon uses it for the live board). */
   onJobEvent?: (job: JobRef, e: ReviewEvent) => void;
@@ -71,6 +76,8 @@ export type PrOutcome =
   | { kind: "posted"; reviewId: number; url?: string; event: string; findings: number }
   | { kind: "stale"; reviewId: number }
   | { kind: "failed"; reviewId?: number; error: string }
+  /** You cancelled it: not a failed run, so it doesn't count against the commit. */
+  | { kind: "cancelled"; reviewId?: number }
   | { kind: "harness"; error: PickError }
   | { kind: "dry-run"; report: ReviewReport };
 
@@ -132,6 +139,22 @@ export function commentTranslator(repo: LinkedRepo, config: Config, ui: Translat
 
 /** Review one pull request: fetch it into the mirror, run the crew, then post or park it in the inbox. */
 export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean } = {}): Promise<PrOutcome> {
+  const job = d.control?.begin(x.repo.id, number);
+  if (!job) return reviewOne(d, x, number, mode, opts);
+  try {
+    const outcome = await reviewOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled() }, x, number, mode, opts);
+    // The agents were stopped, so the run ended in failure: it was cancelled, not failed.
+    if (job.cancelled() && outcome.kind === "failed") {
+      if (outcome.reviewId !== undefined) d.store.update(outcome.reviewId, { status: "cancelled", error: null });
+      return { kind: "cancelled", reviewId: outcome.reviewId };
+    }
+    return outcome;
+  } finally {
+    job.end();
+  }
+}
+
+async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean }): Promise<PrOutcome> {
   d = { ...d, onEvent: watchQuota(d.quota, d.onEvent) };
   const { repo, host } = x;
   const pr = await host.getPullRequest(number);
@@ -218,6 +241,8 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
       },
       d.version,
     );
+    // Cancelled while it finished: whatever it found isn't posted or parked.
+    if (d.cancelled?.()) throw new Error("cancelled");
     await writeFile(join(report.jobDir, "report.md"), renderMarkdown(report, d.ui));
     if (mode === "dry-run") return { kind: "dry-run", report };
 

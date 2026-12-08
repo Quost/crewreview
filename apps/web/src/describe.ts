@@ -35,6 +35,7 @@ export function describe(t: Translator, e: any): { text: string; tone: "neutral"
       if (o.kind === "skipped") return { text: o.reason === "merge-only" ? t.t("review.mergeOnly", ref(e)) : t.t("review.alreadyOnHost", ref(e)), tone: "neutral" };
       if (o.kind === "stale") return { text: t.t("review.stale", { id: `r${o.reviewId}` }), tone: "warn" };
       if (o.kind === "harness") return harnessLine(t, e, o.error);
+      if (o.kind === "cancelled") return { text: t.t("job.cancelled", ref(e)), tone: "warn" };
       return { text: t.t("review.failed", { ...ref(e), error: String(o.error ?? "").split("\n")[0]!.slice(0, 200) }), tone: "bad" };
     }
     case "attend-outcome": {
@@ -56,6 +57,7 @@ export function describe(t: Translator, e: any): { text: string; tone: "neutral"
       if (o.kind === "waiting") return { text: o.reason === "fork" ? t.t("attend.fork", ref(e)) : o.reason === "busy" ? t.t("attend.busy", ref(e)) : t.t("attend.settling", ref(e)), tone: "neutral" };
       if (o.kind === "stale") return { text: t.t("attend.stale", { id: `f${o.attendId}` }), tone: "warn" };
       if (o.kind === "harness") return harnessLine(t, e, o.error);
+      if (o.kind === "cancelled") return { text: t.t("job.cancelled", ref(e)), tone: "warn" };
       return { text: t.t("attend.failed", { ...ref(e), error: String(o.error ?? "").split("\n")[0]!.slice(0, 200) }), tone: "bad" };
     }
     case "auto-merge": {

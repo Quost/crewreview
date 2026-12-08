@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { TEAM_ROLES, type TeamDraft } from "@crewreview/core";
+import { TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -10,6 +10,7 @@ export const EDITABLE = {
   "schedule.peakHours": "hours",
   "schedule.maxReviewsPerCycle": "count",
   "schedule.keepAwake": "flag",
+  "schedule.order": "order",
   "limits.maxConcurrentAgents": "count?",
   "limits.agentTimeout": "duration",
   "limits.stallTimeout": "duration",
@@ -49,6 +50,9 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
     case "flag":
       if (typeof value !== "boolean") throw new Error(`${key}: on or off`);
       return String(value);
+    case "order":
+      if (!WORK_ORDERS.includes(value as never)) throw new Error(`${key}: one of ${WORK_ORDERS.join(", ")}`);
+      return JSON.stringify(value);
     case "hours":
     case "name":
       return JSON.stringify(String(value).trim());

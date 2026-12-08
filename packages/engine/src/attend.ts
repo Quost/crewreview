@@ -52,6 +52,7 @@ import { pickLimits, watchQuota } from "./quota.ts";
 import { fixedSeatChoice, type SeatChoice } from "./seats.ts";
 import { fetchPull, isAncestor, type FetchedPull } from "./mirror.ts";
 import type { HostAdapter } from "@crewreview/hosts";
+import { jobSignal } from "./cancel.ts";
 import type { PrDeps, PrTarget } from "./pr.ts";
 import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
@@ -121,6 +122,8 @@ export type AttendOutcome =
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[]; title?: string }
   | { kind: "stale"; attendId: number; error?: string }
   | { kind: "failed"; attendId?: number; error: string }
+  /** You cancelled it: nothing was pushed or posted, and no item counts a failed try. */
+  | { kind: "cancelled"; attendId?: number }
   | { kind: "harness"; error: PickError }
   | { kind: "dry-run"; payload: AttendPayload; diff: string };
 
@@ -275,6 +278,16 @@ export interface AttendOptions {
 }
 
 export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: number, mode: AttendMode, opts: AttendOptions = {}): Promise<AttendOutcome> {
+  const job = d.control?.begin(x.repo.id, number);
+  if (!job) return attendOne(d, x, number, mode, opts);
+  try {
+    return await attendOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled() }, x, number, mode, opts);
+  } finally {
+    job.end();
+  }
+}
+
+async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: AttendMode, opts: AttendOptions): Promise<AttendOutcome> {
   d = { ...d, onEvent: watchQuota(d.quota, d.onEvent) };
   const { repo, host } = x;
   const s = repo.attend;
@@ -605,6 +618,15 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     return await publishAttend(d, x, attendId!);
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    if (d.cancelled?.()) {
+      // Stopped by you: the worktree goes, no item counts a try, and this head isn't answered again by itself.
+      if (attendId !== undefined) {
+        d.store.updateAttend(attendId, { status: "cancelled", error: null });
+        d.store.setAttendCancelledAt(repo.id, number, pr.headSha);
+      }
+      if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
+      return { kind: "cancelled", attendId };
+    }
     if (attendId !== undefined) {
       // A login or quota problem, or a machine with no git identity, isn't the comment's fault: it doesn't use up the
       // item's attempts.

@@ -48,7 +48,7 @@ export interface ReviewRules {
 
 export const DEFAULT_RULES: ReviewRules = {
   authors: "others",
-  skipLabels: ["no-ai-review"],
+  skipLabels: ["no-ai-review", "crewreview:skip"],
   baseBranches: [],
   settleMs: 3 * 60_000,
   ciMaxWaitMs: 45 * 60_000,
@@ -64,6 +64,8 @@ export type SkipReason =
   | "own"
   | "not-own"
   | "label"
+  /** You marked it by hand: the crew leaves it alone until you unmark it. */
+  | "hands-off"
   | "base-branch"
   | "already-reviewed"
   | "too-many-failures"

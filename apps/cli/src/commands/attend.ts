@@ -44,6 +44,8 @@ export function attendText(c: Ctx, repo: string, number: number, o: AttendOutcom
       return st.yellow(t.t("attend.stale", { id: `f${o.attendId}` }));
     case "failed":
       return st.red(t.t("attend.failed", { repo, number, error: o.error.split("\n")[0]!.slice(0, 300) }));
+    case "cancelled":
+      return st.yellow(t.t("job.cancelled", { repo, number }));
     case "harness":
       return st.red(pickErrorText(c, o.error));
     case "dry-run":

@@ -48,6 +48,11 @@ const AttendSettings = z
     mode: z.enum(REVIEW_MODES).default("off"),
     /** Whose pull requests to attend: "mine" (default), "all", or "others". */
     authors: z.enum(["mine", "all", "others"]).default("mine"),
+    /**
+     * A label that keeps the attendant (and the auto-merge) away from a pull request, so you can say it from the
+     * host. The same label is in review.skipLabels by default.
+     */
+    skipLabels: z.array(z.string()).default(["crewreview:skip"]),
     /** false: only answer, never change code. */
     fix: z.boolean().default(true),
     /** The polish loop: also act on findings Crewreview's reviewer left on your pull request. */

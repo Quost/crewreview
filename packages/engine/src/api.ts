@@ -178,14 +178,25 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const count = await crew.resetAttendItems(resetMatch[1]!, Number(resetMatch[2]!));
       return json({ ok: true, reset: count });
     }
+    // Stop the review or the answer running on one pull request.
+    const jobMatch = /^\/api\/jobs\/([a-z0-9._-]+)\/([0-9]+)\/cancel$/.exec(p);
+    if (jobMatch && m === "POST") {
+      const stopped = crew.cancelJob(jobMatch[1]!, Number(jobMatch[2]!));
+      return stopped ? json({ ok: true, stopped }) : json({ error: "not-running" }, 404);
+    }
     if (p === "/api/pulls" && m === "GET") return json(await crew.pulls());
-    const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss)$/.exec(p);
+    const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss|hands-off)$/.exec(p);
     if (pullMatch && m === "POST") {
       const [, repo, n, action] = pullMatch as unknown as [string, string, string, string];
       const number = Number(n);
       if (action === "attend") {
         const r = await crew.attendNow(repo, number);
         return "error" in r ? json(r, r.error === "not-found" ? 404 : 409) : json(r);
+      }
+      if (action === "hands-off") {
+        const { on } = await body();
+        if (typeof on !== "boolean") return json({ error: "bad-request" }, 400);
+        return json({ ok: true, cancelled: crew.setHandsOff(repo, number, on) });
       }
       const { key } = await body();
       if (typeof key !== "string" || !key || key.length > 300) return json({ error: "bad-key" }, 400);
@@ -281,6 +292,14 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       await rm(apiFile(o.stateDir), { force: true });
     },
   };
+}
+
+/** Ask the running daemon to cancel the review or answer on one pull request: how many jobs it stopped. */
+export async function cancelRunning(info: ApiInfo, repo: string, number: number): Promise<number> {
+  const res = await fetch(`${info.url}api/jobs/${encodeURIComponent(repo)}/${number}/cancel`, { method: "POST", headers: { authorization: `Bearer ${info.token}`, "x-crewreview": "1" } });
+  if (res.status === 404) return 0;
+  if (!res.ok) throw new Error(`the daemon answered ${res.status}`);
+  return ((await res.json()) as { stopped: number }).stopped;
 }
 
 /** The address to open in a browser: the token travels in the fragment, which browsers never send to a server. */

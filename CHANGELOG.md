@@ -4,6 +4,20 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Cancel a running job.** Each running review or answer on the Now page has a Cancel button, and
+  `crewreview cancel <repo> <number>` does the same from the terminal. The agents are stopped, the worktree is
+  removed and the run is recorded as cancelled: it doesn't count as a failed try, no item is given up, and the same
+  commit isn't started again by itself (a new commit, or "Answer now", does).
+- **Hands-off pull requests.** "Hands off this pull request" on the Pull requests page tells the crew not to review,
+  answer or auto-merge it until you choose "Back to work", and cancels whatever is running on it. A pull request
+  carrying the `crewreview:skip` label gets the same treatment from GitHub or GitLab (`attend.skipLabels` per
+  repository; the label is also in `review.skipLabels` by default). "Answer now" on one says why it didn't run.
+- **Work order.** `schedule.order` (also on the Settings page) picks which pull request the crew takes first, in
+  reviews and in answers: `oldest` (the default, as before), `newest`, `stale` (longest without activity) or
+  `recent` (latest activity). A stack always goes bottom up.
+
 ## 0.32.0 — 2026-12-07
 
 ### Added

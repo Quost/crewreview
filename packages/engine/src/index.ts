@@ -37,3 +37,4 @@ export * from "./evaluate.ts";
 export * from "./automerge.ts";
 export * from "./service.ts";
 export * from "./shell-env.ts";
+export * from "./cancel.ts";

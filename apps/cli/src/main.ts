@@ -8,6 +8,7 @@ import { attendOne } from "./commands/attend.ts";
 import { doctor } from "./commands/doctor.ts";
 import { evaluate } from "./commands/evaluate.ts";
 import { mcp, mcpSetup } from "./commands/mcp.ts";
+import { cancel } from "./commands/cancel.ts";
 import { inbox } from "./commands/inbox.ts";
 import { local } from "./commands/local.ts";
 import { repo } from "./commands/repo.ts";
@@ -40,6 +41,7 @@ function help(t: Translator): string {
     row("review <repo> <number>", t.t("cli.cmd.review")),
     row('task "<what to do>" --repo <id>', t.t("cli.cmd.task")),
     row("attend <repo> <number>", t.t("cli.cmd.attend")),
+    row("cancel <repo> <number>", t.t("cli.cmd.cancel")),
     row("inbox [show|approve|discard]", t.t("cli.cmd.inbox")),
     row("once", t.t("cli.cmd.once")),
     row("run [--open] [--no-ui]", t.t("cli.cmd.run")),
@@ -199,6 +201,8 @@ async function main(argv: string[]): Promise<number> {
         return await task(c, rest, { repo: v.repo, base: v.base, auto: v.auto, as: v.as });
       case "attend":
         return await attendOne(c, rest[0], rest[1], { post: v.post, dryRun: v["dry-run"], retry: v.retry });
+      case "cancel":
+        return await cancel(c, rest[0], rest[1]);
       case "mcp":
         return rest[0] === "setup" ? mcpSetup(c) : await mcp(c);
       case "eval":

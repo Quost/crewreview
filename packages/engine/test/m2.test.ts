@@ -16,6 +16,7 @@ import {
   parseConfig,
   postReview,
   reviewPullRequest,
+  JobControl,
   runCycle,
   saveRepos,
   serializeRepos,
@@ -322,3 +323,94 @@ describe("pull request reviews end to end (fake host, real git, fake agents)", (
   }, 60_000);
 });
 
+
+describe("cancelling, hands-off and the order of the reviews", () => {
+  test("a cancelled review kills the agents, isn't a failed run, and isn't started again on the same commit", async () => {
+    const sha = await pushPull(40, "discount");
+    const { d, repo, ref, store } = await setup("inbox");
+    let started: () => void = () => {};
+    const began = new Promise<void>((r) => (started = r));
+    let killed = 0;
+    const waiting = {
+      ...fakeHarness(),
+      async run(req: { signal?: AbortSignal }): Promise<RunResult> {
+        started();
+        await new Promise<void>((resolve) => (req.signal?.aborted ? resolve() : req.signal?.addEventListener("abort", () => resolve(), { once: true })));
+        killed++;
+        return { ok: false, text: "", exitCode: null, durationMs: 1, failure: "aborted", error: "aborted" };
+      },
+    };
+    const control = new JobControl();
+    const deps: PrDeps = { ...d, registry: new Map([["claude", waiting as never]]), control };
+    const host = new FakeHost(ref, [pr(40, sha)]);
+    const target: PrTarget = { repo, host, token: "t" };
+
+    const running = reviewPullRequest(deps, target, 40, "inbox");
+    await began;
+    expect(control.cancel(repo.id, 40)).toBe(1);
+    const outcome = await running;
+
+    expect(outcome).toMatchObject({ kind: "cancelled" });
+    expect(killed).toBeGreaterThan(0);
+    const row = store.get((outcome as { reviewId: number }).reviewId)!;
+    expect(row).toMatchObject({ status: "cancelled", error: null });
+    expect(store.failures(repo.id, 40, sha)).toBe(0);
+    expect(store.inbox()).toEqual([]);
+    expect(host.posted).toEqual([]);
+    expect(control.running(repo.id, 40)).toBe(false);
+
+    // The same commit isn't reviewed again by itself; a new one is.
+    const events: DaemonEvent[] = [];
+    const harness = fakeHarness();
+    await runCycle({ ...d, registry: new Map([["claude", harness]]) }, [repo], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+    expect(harness.runs).toBe(0);
+    expect(events.filter((e) => e.type === "start")).toEqual([]);
+    host.prs = [pr(40, "b".repeat(40))];
+    await runCycle({ ...d, registry: new Map([["claude", harness]]) }, [repo], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+    expect(events.filter((e) => e.type === "start")).toHaveLength(1);
+  }, 60_000);
+
+  test("a pull request marked hands-off is not reviewed, said once, and is reviewed when unmarked", async () => {
+    const sha = await pushPull(41, "discount");
+    const { d, repo, ref, store, harness } = await setup("inbox");
+    const host = new FakeHost(ref, [pr(41, sha)]);
+    const deps = { ...d, skipsSaid: new Map<string, string>() };
+    const cycle = async () => {
+      const events: DaemonEvent[] = [];
+      await runCycle(deps, [repo], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+      return events.filter((e) => e.type === "skip" || e.type === "start");
+    };
+    store.setHandsOff(repo.id, 41, true);
+    expect(await cycle()).toMatchObject([{ type: "skip", number: 41, reason: "hands-off" }]);
+    expect(await cycle()).toEqual([]);
+    expect(harness.runs).toBe(0);
+    store.setHandsOff(repo.id, 41, false);
+    host.prs = [pr(41, sha, { labels: ["crewreview:skip"] })]; // the label every repository skips by default
+    expect(await cycle()).toMatchObject([{ type: "skip", reason: "label" }]);
+    host.prs = [pr(41, sha)];
+    expect(await cycle()).toMatchObject([{ type: "start", number: 41 }]);
+  }, 60_000);
+
+  test("reviews follow the order of the setting; a stack still goes bottom up", async () => {
+    const shas = new Map([[31, await pushPull(31, "discount")], [32, await pushPull(32, "discount")], [33, await pushPull(33, "discount")]]);
+    // Opened (first seen) in the order 31, 32, 33; last touched in the order 32, 33, 31.
+    const opened = new Map([[31, 1000], [32, 2000], [33, 3000]]);
+    const updated = new Map([[31, 300], [32, 100], [33, 200]]);
+    const started = async (order: string, tweak: (p: PullRequest) => PullRequest = (p) => p) => {
+      const { d, repo, ref, store } = await setup("inbox");
+      for (const [n, t] of opened) store.firstSeen(repo.id, n, shas.get(n)!, t);
+      const host = new FakeHost(ref, [31, 32, 33].map((n) => tweak(pr(n, shas.get(n)!, { updatedAt: new Date(updated.get(n)!).toISOString() }))));
+      const config = parseConfig({ review: { settle: "0s", lenses: ["correctness"] }, schedule: { maxReviewsPerCycle: 5, order } });
+      const events: DaemonEvent[] = [];
+      await runCycle({ ...d, config }, [repo], (e) => events.push(e), () => 10_000, async () => ({ repo, host, token: "t" }));
+      return events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number);
+    };
+    expect(await started("oldest")).toEqual([31, 32, 33]);
+    expect(await started("newest")).toEqual([33, 32, 31]);
+    expect(await started("stale")).toEqual([32, 33, 31]);
+    expect(await started("recent")).toEqual([31, 33, 32]);
+    // 32 sits on 31's branch: newest first would put 33 and 32 ahead, but 31 still goes before 32.
+    const onTop = (p: PullRequest) => (p.number === 31 ? { ...p, headRef: "base-branch" } : p.number === 32 ? { ...p, baseRef: "base-branch" } : p);
+    expect(await started("newest", onTop)).toEqual([33, 31, 32]);
+  }, 120_000);
+});
