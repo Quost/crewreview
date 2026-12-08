@@ -48,10 +48,14 @@ CREATE TABLE IF NOT EXISTS attends (
   error TEXT, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS attends_pr ON attends (repo, number);
+CREATE INDEX IF NOT EXISTS reviews_updated ON reviews (updated_at);
+CREATE INDEX IF NOT EXISTS attends_updated ON attends (updated_at);
+CREATE INDEX IF NOT EXISTS heads_first_seen ON heads (first_seen);
 CREATE TABLE IF NOT EXISTS attend_items (
   repo TEXT NOT NULL, number INTEGER NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL, reason TEXT, PRIMARY KEY (repo, number, key)
 );
+CREATE INDEX IF NOT EXISTS attend_items_updated ON attend_items (updated_at);
 CREATE TABLE IF NOT EXISTS stack_links (
   repo TEXT NOT NULL, number INTEGER NOT NULL, parent INTEGER NOT NULL, parent_ref TEXT NOT NULL, parent_sha TEXT NOT NULL,
   updated_at INTEGER NOT NULL, PRIMARY KEY (repo, number)
@@ -202,25 +206,34 @@ export class Store {
 
   /**
    * The rows statistics count, for one repository or all, changed since `since` (ms) or ever. Nothing is written.
-   * Attendant payloads are parsed here, so a damaged one leaves a run without detail instead of failing the query.
+   * Only runs that published (status 'done') have their payload parsed, and a damaged one leaves the run without
+   * detail instead of failing the query. Items are the ones waiting on you or given up right now, whatever the period.
    */
   statsRows(o: { repo?: string; since?: number | null } = {}): { reviews: StatsReview[]; attends: StatsAttend[]; items: StatsItem[]; heads: StatsHead[] } {
-    const repo = o.repo ?? null;
     const since = o.since ?? 0;
+    // Two shapes, with and without the repository, so each can use its index.
+    const where = (time: string): { sql: string; args: (string | number)[] } =>
+      o.repo === undefined ? { sql: `${time} >= ?`, args: [since] } : { sql: `${time} >= ? AND repo = ?`, args: [since, o.repo] };
+    const w = where("updated_at");
     const reviews = this.db
-      .query("SELECT repo, number, status, event, findings, updated_at AS updatedAt FROM reviews WHERE (?1 IS NULL OR repo = ?1) AND updated_at >= ?2")
-      .all(repo, since) as StatsReview[];
+      .query(`SELECT repo, number, status, event, findings, updated_at AS updatedAt FROM reviews WHERE ${w.sql}`)
+      .all(...w.args) as StatsReview[];
     const attends = (
       this.db
-        .query("SELECT repo, number, status, commit_sha AS commitSha, payload, updated_at AS updatedAt FROM attends WHERE (?1 IS NULL OR repo = ?1) AND updated_at >= ?2")
-        .all(repo, since) as { repo: string; number: number; status: string; commitSha: string | null; payload: string | null; updatedAt: number }[]
-    ).map(({ payload, ...a }) => ({ ...a, payload: statsPayload(payload) }));
+        .query(
+          `SELECT repo, number, status, commit_sha AS commitSha, updated_at AS updatedAt,
+             CASE WHEN status = 'done' THEN payload END AS payload,
+             CASE WHEN json_valid(payload) THEN json_extract(payload, '$.harness') END AS harness
+           FROM attends WHERE ${w.sql}`,
+        )
+        .all(...w.args) as { repo: string; number: number; status: string; commitSha: string | null; updatedAt: number; payload: string | null; harness: unknown }[]
+    ).map(({ payload, harness, ...a }) => ({ ...a, ...(typeof harness === "string" && harness ? { harness } : {}), payload: statsPayload(payload) }));
+    const itemsWhere = o.repo === undefined ? "" : " AND repo = ?";
     const items = this.db
-      .query("SELECT repo, number, status, updated_at AS updatedAt FROM attend_items WHERE (?1 IS NULL OR repo = ?1) AND updated_at >= ?2")
-      .all(repo, since) as StatsItem[];
-    const heads = this.db
-      .query("SELECT repo, number, first_seen AS firstSeen FROM heads WHERE (?1 IS NULL OR repo = ?1) AND first_seen >= ?2")
-      .all(repo, since) as StatsHead[];
+      .query(`SELECT repo, number, status, updated_at AS updatedAt FROM attend_items WHERE status IN ('needs-human', 'gave-up')${itemsWhere}`)
+      .all(...(o.repo === undefined ? [] : [o.repo])) as StatsItem[];
+    const h = where("first_seen");
+    const heads = this.db.query(`SELECT repo, number, first_seen AS firstSeen FROM heads WHERE ${h.sql}`).all(...h.args) as StatsHead[];
     return { reviews, attends, items, heads };
   }
 

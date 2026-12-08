@@ -795,8 +795,9 @@ async function publishClaimed(d: AttendDeps, x: PrTarget, row: AttendRow & { pay
     }
     let replies = 0;
     let resolved = 0;
-    // From here on the run keeps which threads it resolved, even none (older runs didn't: statistics estimate those).
-    payload.resolved ??= [];
+    // A run that publishes from the start keeps which threads it resolved, even none. One that went out partly before
+    // this was kept would be wrong as "known, empty", so it stays without the list and statistics estimate it.
+    if (!payload.resolved && !payload.replied?.length && posted.size === 0) payload.resolved = [];
     const unresolved: string[] = [];
     for (const dec of payload.decisions) {
       // A needs-human item still gets its one-line reason, so the reviewer isn't left with silence; it stays open.
@@ -821,7 +822,11 @@ if (!posted.has(dec.key)) {
         await host.resolve(pr, item.threadId).then(
           () => {
             resolved++;
-            payload.resolved = [...(payload.resolved ?? []), dec.key];
+            // Saved now, like the replies: a failure further on must not lose what is already on the host.
+            if (payload.resolved) {
+              payload.resolved = [...payload.resolved, dec.key];
+              d.store.updateAttend(attendId, { payload: JSON.stringify(payload) });
+            }
           },
           (e) => unresolved.push(e instanceof Error ? e.message : String(e)),
         );

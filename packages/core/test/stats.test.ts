@@ -125,9 +125,27 @@ describe("computeStats", () => {
     expect(s.attends.replies).toBe(3);
     // Without a saved list, fixed thread items count as resolved: one per run.
     expect(s.attends.threadsResolved).toBe(2);
+    // The commit fixed a thread and merged a conflict: one commit, one fix.
     expect(s.attends.fixes).toBe(1);
-    expect(s.attends.conflictRounds).toBe(1);
+    expect(s.attends.conflictRounds).toBe(0);
     expect(s.attends.ciRounds).toBe(0);
+  });
+
+  test("a commit is a fix or a round, never both: only conflict or CI work makes it a round", () => {
+    const only = (kind: string) => JSON.stringify({ items: [{ key: "k", kind, fromCrew: false, createdAt: "" }], decisions: [{ key: "k", action: "fixed", reply: "" }], replied: [] });
+    const both = JSON.stringify({ items: [{ key: "a", kind: "conflict", fromCrew: false, createdAt: "" }, { key: "b", kind: "ci", fromCrew: false, createdAt: "" }], decisions: [{ key: "a", action: "fixed", reply: "" }, { key: "b", action: "fixed", reply: "" }], replied: [] });
+    const s = computeStats({ ...base, reviews: [], attends: [attend({ json: only("conflict") }), attend({ number: 2, json: only("ci") }), attend({ number: 3, json: both })] });
+    expect(s.attends.fixes).toBe(0);
+    expect(s.attends.conflictRounds).toBe(2);
+    expect(s.attends.ciRounds).toBe(1);
+    // Three commits, three units of time: none counted twice.
+    expect(s.timeSaved.lines.find((l) => l.key === "fix")!.count).toBe(0);
+    expect(s.timeSaved.lines.find((l) => l.key === "conflict")!.count).toBe(3);
+    // A conflict left to you doesn't make the commit a round.
+    const left = JSON.stringify({ items: [{ key: "k", kind: "conflict", fromCrew: false, createdAt: "" }, { key: "t", kind: "thread", fromCrew: false, createdAt: "" }], decisions: [{ key: "k", action: "needs-human", reply: "x" }, { key: "t", action: "fixed", reply: "" }], replied: [] });
+    const l = computeStats({ ...base, reviews: [], attends: [attend({ json: left })] });
+    expect(l.attends.fixes).toBe(1);
+    expect(l.attends.conflictRounds).toBe(0);
   });
 
   test("a saved list of resolved threads wins over the fixed ones", () => {
@@ -139,13 +157,14 @@ describe("computeStats", () => {
     const left = JSON.stringify({ items: [{ key: "c1", kind: "conflict", fromCrew: false, createdAt: "" }], decisions: [{ key: "c1", action: "needs-human", reply: "x" }], replied: ["c1"] });
     const s = computeStats({ ...base, reviews: [], attends: [attend({ json: left })] });
     expect(s.attends.conflictRounds).toBe(0);
-    // The reply still went out, the commit is there.
-    expect(s.attends.replies).toBe(1);
+    // The note for you went out, but it isn't an answer the crew gave: not a reply.
+    expect(s.attends.replies).toBe(0);
   });
 
   test("ci rounds count apart from conflicts, and both save time", () => {
     const ci = JSON.stringify({ items: [{ key: "k", kind: "ci", fromCrew: false, createdAt: "" }], decisions: [{ key: "k", action: "fixed", reply: "" }], replied: [] });
-    const s = computeStats({ ...base, reviews: [], attends: [attend({ json: ci }), attend({})] });
+    const conflict = JSON.stringify({ items: [{ key: "c1", kind: "conflict", fromCrew: false, createdAt: "" }], decisions: [{ key: "c1", action: "fixed", reply: "" }], replied: [] });
+    const s = computeStats({ ...base, reviews: [], attends: [attend({ json: ci }), attend({ json: conflict })] });
     expect(s.attends.ciRounds).toBe(1);
     expect(s.attends.conflictRounds).toBe(1);
     expect(s.timeSaved.lines.find((l) => l.key === "conflict")!.count).toBe(2);
@@ -165,10 +184,32 @@ describe("computeStats", () => {
     expect(s.runs.failures).toBe(2);
   });
 
-  test("items now waiting on you or given up, in the period", () => {
+  test("replies and resolved threads leave out items left to you", () => {
+    const p = JSON.stringify({
+      items: [{ key: "a", kind: "thread", fromCrew: false, createdAt: "" }, { key: "b", kind: "thread", fromCrew: false, createdAt: "" }],
+      decisions: [{ key: "a", action: "fixed", reply: "ok" }, { key: "b", action: "needs-human", reply: "your call" }],
+      replied: ["a", "b"],
+    });
+    const s = computeStats({ ...base, reviews: [], attends: [attend({ json: p })] });
+    expect(s.attends.replies).toBe(1);
+    // No saved list: the fixed thread counts, the one left to you does not.
+    expect(s.attends.threadsResolved).toBe(1);
+    expect(s.timeSaved.lines.find((l) => l.key === "reply")!.count).toBe(1);
+  });
+
+  test("agent runs count finished work only: not running, skipped, stale or cancelled ones", () => {
+    const rs = ["posted", "posting", "pending", "discarded", "failed", "stale", "skipped", "running", "cancelled", "other"].map((status, number) => review({ status, number }));
+    const as = ["done", "posting", "pending", "discarded", "failed", "stale", "running", "cancelled", "other"].map((status, number) => attend({ status, number }));
+    const s = computeStats({ ...base, reviews: rs, attends: as });
+    expect(s.runs.reviews).toBe(6);
+    expect(s.runs.attends).toBe(5);
+  });
+
+  test("items waiting on you or given up are those of now, whatever the period", () => {
     const item = (status: string, updatedAt = at(19)) => ({ repo: "a", number: 1, status, updatedAt });
     const s = computeStats({ ...base, reviews: [], attends: [], items: [item("needs-human"), item("needs-human"), item("gave-up"), item("handled"), item("needs-human", at(1))] });
-    expect(s.attends.leftToYou).toBe(2);
+    // The one from day 1 is outside the 7 days and still waits on you.
+    expect(s.attends.leftToYou).toBe(3);
     expect(s.attends.gaveUp).toBe(1);
   });
 
@@ -199,10 +240,10 @@ describe("computeStats", () => {
   test("time saved uses the configured minutes", () => {
     const rows = { reviews: [review({})], attends: [attend({})] };
     const d = computeStats({ ...base, ...rows });
-    // 1 review, 2 replies, 1 fix, 1 conflict.
-    expect(d.timeSaved.minutes).toBe(15 + 2 * 3 + 10 + 10);
+    // 1 review, 2 replies, 1 fix (the commit also merged a conflict, but counts once).
+    expect(d.timeSaved.minutes).toBe(15 + 2 * 3 + 10);
     const mine = computeStats({ ...base, ...rows, minutes: { review: 30, reply: 0, fix: 1, conflict: 2 } });
-    expect(mine.timeSaved.minutes).toBe(30 + 0 + 1 + 2);
+    expect(mine.timeSaved.minutes).toBe(30 + 0 + 1);
     expect(DEFAULT_STATS_MINUTES).toEqual({ review: 15, reply: 3, fix: 10, conflict: 10 });
   });
 
@@ -211,7 +252,7 @@ describe("computeStats", () => {
     expect(s.daily.map((d) => d.day)).toEqual(["2026-05-14", "2026-05-15", "2026-05-16", "2026-05-17", "2026-05-18", "2026-05-19", "2026-05-20"]);
     const day = (k: string) => s.daily.find((d) => d.day === k)!;
     expect(day("2026-05-18")).toMatchObject({ reviews: 1, replies: 0, minutes: 15 });
-    expect(day("2026-05-20")).toMatchObject({ reviews: 1, replies: 2, fixes: 1, resolved: 1, minutes: 15 + 6 + 10 + 10 });
+    expect(day("2026-05-20")).toMatchObject({ reviews: 1, replies: 2, fixes: 1, resolved: 1, minutes: 15 + 6 + 10 });
     expect(s.daily.reduce((n, d) => n + d.minutes, 0)).toBe(s.timeSaved.minutes);
   });
 

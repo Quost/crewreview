@@ -1,4 +1,4 @@
-import { splitMinutes, type Stats } from "@crewreview/core/stats";
+import { KNOWN_VERDICTS, splitMinutes, type Stats } from "@crewreview/core/stats";
 import { useEffect, useState } from "react";
 import { api, type Repo } from "../api.ts";
 import { useT } from "../i18n.ts";
@@ -94,7 +94,7 @@ export function StatsPage({ version }: { version: number }) {
             <p className="muted small">
               {t.t("stats.byVerdict")}:{" "}
               {Object.entries(s.reviews.byVerdict)
-                .map(([v, c]) => `${t.t(`verdict.${v}` as never)} ${n(c)}`)
+                .map(([v, c]) => `${KNOWN_VERDICTS.includes(v) ? t.t(`verdict.${v}` as never) : t.t("stats.verdictOther")} ${n(c)}`)
                 .join(" · ")}
             </p>
           )}

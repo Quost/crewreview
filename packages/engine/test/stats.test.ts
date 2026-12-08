@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Harness } from "@crewreview/harness";
 import { createTranslator } from "@crewreview/i18n";
-import { appDirs, ConformanceStore, CrewDaemon, parseConfig, readStats, startApi, Store, type AttendPayload } from "../src/index.ts";
+import { appDirs, ConformanceStore, CrewDaemon, parseConfig, PLAIN_STYLE, readStats, renderStats, startApi, Store, type AttendPayload } from "../src/index.ts";
 
 const NOW = new Date(2026, 4, 20, 18).getTime();
 const ago = (days: number, h = 12) => new Date(2026, 4, 20 - days, h).getTime();
@@ -66,7 +66,10 @@ describe("the store's statistics rows", () => {
     expect(all.reviews).toHaveLength(6);
     expect(all.attends).toHaveLength(4);
     expect(all.attends.find((a) => a.status === "done")!.payload?.harness).toBeDefined();
-    expect(all.items).toHaveLength(3);
+    // Only what waits on you or was given up, as it is now.
+    expect(all.items).toHaveLength(2);
+    expect(s.statsRows({ since: NOW }).items).toHaveLength(2);
+    expect(s.statsRows({ repo: "api" }).items).toHaveLength(1);
     expect(all.heads).toHaveLength(2);
     expect(s.statsRows({ repo: "api" }).reviews).toHaveLength(2);
     expect(s.statsRows({ since: ago(1, 0) }).reviews).toHaveLength(4);
@@ -79,6 +82,27 @@ describe("the store's statistics rows", () => {
     const id = s.startAttend({ repo: "r", number: 1, title: "", url: "", headSha: "x" }, NOW);
     s.updateAttend(id, { status: "done", payload: "{broken" }, NOW);
     expect(s.statsRows().attends[0]!.payload).toBeNull();
+    // The harness is read in SQL, and broken JSON must not make that fail either.
+    expect(s.statsRows().attends[0]!.harness).toBeUndefined();
+  });
+
+  test("only published runs have their payload read; the harness comes for every run", () => {
+    const s = new Store(":memory:");
+    const pr = { repo: "r", number: 1, title: "", url: "", headSha: "x" };
+    const failed = s.startAttend(pr, NOW);
+    s.updateAttend(failed, { status: "failed", payload: payload({ harness: "codex" }) }, NOW);
+    const done = s.startAttend(pr, NOW);
+    s.updateAttend(done, { status: "done", payload: payload() }, NOW);
+    const rows = s.statsRows().attends;
+    expect(rows.find((a) => a.status === "failed")).toMatchObject({ harness: "codex", payload: null });
+    expect(rows.find((a) => a.status === "done")).toMatchObject({ harness: "claude" });
+    expect(rows.find((a) => a.status === "done")!.payload?.items).toHaveLength(2);
+  });
+
+  test("the time columns are indexed", () => {
+    const s = new Store(":memory:") as unknown as { db: { query(sql: string): { all(): { name: string }[] } } };
+    const names = s.db.query("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name);
+    for (const n of ["reviews_updated", "attends_updated", "attend_items_updated", "heads_first_seen"]) expect(names).toContain(n);
   });
 });
 
@@ -89,7 +113,7 @@ describe("readStats", () => {
   test("a week across both repositories", () => {
     const r = readStats(s, config, { days: 7, now: NOW });
     expect(r.reviews).toMatchObject({ prs: 4, posted: 3, byVerdict: { request_changes: 1, approve: 1, comment: 1 }, findingsPosted: 6, failed: 1 });
-    expect(r.attends).toMatchObject({ prs: 2, answers: 2, replies: 2, threadsResolved: 1, fixes: 1, ciRounds: 1, conflictRounds: 0, leftToYou: 1, gaveUp: 1, failed: 1 });
+    expect(r.attends).toMatchObject({ prs: 2, answers: 2, replies: 2, threadsResolved: 1, fixes: 1, ciRounds: 0, conflictRounds: 0, leftToYou: 1, gaveUp: 1, failed: 1 });
     expect(r.runs.byHarness).toEqual({ claude: { runs: 2, failed: 0 }, codex: { runs: 1, failed: 0 } });
     expect(r.runs.failures).toBe(2);
     expect(r.response.medianMs).toBe(2 * 3600_000);
@@ -97,9 +121,35 @@ describe("readStats", () => {
 
   test("the time saved follows the formula and the configured minutes", () => {
     const r = readStats(s, config, { days: 7, now: NOW });
-    expect(r.timeSaved.minutes).toBe(3 * 15 + 2 * 3 + 1 * 10 + 1 * 10);
+    expect(r.timeSaved.minutes).toBe(3 * 15 + 2 * 3 + 1 * 10);
     const mine = readStats(s, parseConfig({ stats: { minutesPerReview: 20, minutesPerReply: 0 } }), { days: 7, now: NOW });
     expect(mine.timeSaved.lines.map((l) => l.minutesEach)).toEqual([20, 0, 10, 10]);
+  });
+
+  test("the same question within seconds is answered from memory; a live read sees new rows", () => {
+    const live = new Store(":memory:");
+    const first = readStats(live, config, { days: 7 });
+    expect(first.reviews.posted).toBe(0);
+    const id = live.start({ repo: "r", number: 1, title: "", url: "", headSha: "x" });
+    live.update(id, { status: "posted", event: "comment" });
+    expect(readStats(live, config, { days: 7 })).toBe(first);
+    expect(readStats(live, config, { days: 7, repo: "r" }).reviews.posted).toBe(1);
+    // Another period or minutes is another answer; passing `now` always counts again.
+    expect(readStats(live, config, { days: 1 })).not.toBe(first);
+    expect(readStats(live, parseConfig({ stats: { minutesPerReview: 1 } }), { days: 7 })).not.toBe(first);
+    expect(readStats(live, config, { days: 7, now: Date.now() }).reviews.posted).toBe(1);
+  });
+
+  test("the terminal text says the estimate in one translated sentence, and names an unknown verdict plainly", () => {
+    const r = readStats(s, config, { days: 7, now: NOW });
+    for (const locale of ["en", "pt-BR", "es", "de", "zh-CN"] as const) {
+      const t = createTranslator(locale);
+      const text = renderStats({ ...r, reviews: { ...r.reviews, byVerdict: { ...r.reviews.byVerdict, approve_with_nits: 2 } } }, t, PLAIN_STYLE);
+      expect(text).toContain(t.t("stats.verdictOther"));
+      expect(text).not.toContain("approve_with_nits");
+      expect(text).not.toContain("stats.");
+    }
+    expect(renderStats(r, createTranslator("en"), PLAIN_STYLE)).toContain(`About 1 h 1 min saved (estimate, 61 min)`);
   });
 
   test("today, all time and one repository", () => {

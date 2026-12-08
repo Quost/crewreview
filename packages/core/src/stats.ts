@@ -27,10 +27,12 @@ export interface StatsAttend {
   status: string;
   commitSha: string | null;
   updatedAt: number;
+  /** The agent named in what the run saved; set even when the payload is not read (only published runs read it). */
+  harness?: string;
   payload: StatsPayload | null;
 }
 
-/** One item the attendant tracks on a pull request, in the state it is in now. */
+/** One item the attendant tracks on a pull request, in the state it is in now (not when it got there). */
 export interface StatsItem {
   repo: string;
   number: number;
@@ -206,25 +208,39 @@ export function timeSaved(counts: { review: number; reply: number; fix: number; 
   return { minutes: lines.reduce((n, l) => n + l.minutes, 0), lines };
 }
 
-/** What one published answer did, counted once so the totals and the daily table agree. */
+/**
+ * What one published answer did, counted once so the totals and the daily table agree.
+ * A commit is one thing: a fix, or, when everything it handled was a merge conflict or a red CI, a conflict or CI
+ * round. A commit that did both kinds of work counts as a fix.
+ */
 function answerCounts(a: StatsAttend): { replies: number; resolved: number; fix: number; conflict: number; ci: number } {
   const p = a.payload;
   const none = { replies: 0, resolved: 0, fix: 0, conflict: 0, ci: 0 };
   if (!p) return { ...none, fix: a.commitSha ? 1 : 0 };
   const item = new Map(p.items.map((i) => [i.key, i]));
-  const open = (kind: string) => p.decisions.some((d) => d.action !== "needs-human" && item.get(d.key)?.kind === kind);
+  // What the crew took on: a needs-human item got a note for you, not an answer or a fix.
+  const handled = new Set(p.decisions.filter((d) => d.action !== "needs-human").map((d) => d.key));
+  const kinds = new Set([...handled].map((k) => item.get(k)?.kind));
+  const rounds = kinds.size > 0 && [...kinds].every((k) => k === "conflict" || k === "ci");
   // Runs saved before the resolved threads were kept: a fixed thread counts, as the publisher resolves those.
   const fixedThreads = p.decisions.filter((d) => d.action === "fixed" && item.get(d.key)?.kind === "thread").length;
+  const commit = a.commitSha ? 1 : 0;
   return {
-    replies: new Set(p.replied).size,
+    replies: new Set(p.replied.filter((k) => handled.has(k))).size,
     resolved: p.resolved ? new Set(p.resolved).size : fixedThreads,
-    fix: a.commitSha ? 1 : 0,
-    conflict: a.commitSha && open("conflict") ? 1 : 0,
-    ci: a.commitSha && open("ci") ? 1 : 0,
+    fix: commit && !rounds ? 1 : 0,
+    conflict: commit && rounds && kinds.has("conflict") ? 1 : 0,
+    ci: commit && rounds && !kinds.has("conflict") ? 1 : 0,
   };
 }
 
 const REVIEWED = new Set(["posted", "posting", "pending", "discarded"]);
+/** Statuses of a review / an attendant run that stand for finished agent work. */
+const RAN_REVIEW = new Set(["posted", "posting", "pending", "discarded", "failed", "stale"]);
+const RAN_ATTEND = new Set(["done", "posting", "pending", "discarded", "failed"]);
+
+/** The verdicts a review can carry, which have a translated name. */
+export const KNOWN_VERDICTS: readonly string[] = ["approve", "comment", "request_changes"];
 
 export function computeStats(input: StatsInput): Stats {
   const minutes = input.minutes ?? DEFAULT_STATS_MINUTES;
@@ -236,7 +252,8 @@ export function computeStats(input: StatsInput): Stats {
   };
   const reviews = input.reviews.filter(inScope);
   const attends = input.attends.filter(inScope);
-  const items = input.items.filter(inScope);
+  // Items are as they are now: only the repository narrows them, not the period.
+  const items = input.items.filter((i) => input.repo === undefined || i.repo === input.repo);
   const heads = input.heads.filter(inScope);
 
   const posted = reviews.filter((r) => r.status === "posted");
@@ -250,7 +267,7 @@ export function computeStats(input: StatsInput): Stats {
 
   const byHarness: Stats["runs"]["byHarness"] = {};
   for (const a of attends) {
-    const h = a.payload?.harness;
+    const h = a.harness ?? a.payload?.harness;
     if (!h) continue;
     const e = (byHarness[h] ??= { runs: 0, failed: 0 });
     e.runs++;
@@ -326,9 +343,10 @@ export function computeStats(input: StatsInput): Stats {
       failed: failedAttends,
     },
     runs: {
-      // A review that was skipped, or is waiting to start, ran no agent.
-      reviews: reviews.filter((r) => r.status !== "skipped").length,
-      attends: attends.filter((a) => a.status !== "stale").length,
+      // Only runs whose agent work finished count: not skipped, running, superseded or cancelled ones, and not any
+      // status added later, until it is listed here.
+      reviews: reviews.filter((r) => RAN_REVIEW.has(r.status)).length,
+      attends: attends.filter((a) => RAN_ATTEND.has(a.status)).length,
       failures: failedReviews + failedAttends,
       byHarness,
     },

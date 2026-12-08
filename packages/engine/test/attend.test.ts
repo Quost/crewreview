@@ -252,6 +252,56 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(store.getAttend(attendId)).toMatchObject({ status: "done", error: null });
   });
 
+  test("a failure after a resolve keeps it: the retry's saved list still names the thread", async () => {
+    const fixBoth: Script = async (req, items) => {
+      await writeFile(join(req.cwd, "src", "cart.ts"), "export const discount = (t: number, pct: number) => t - t * Math.min(Math.max(pct, 0), 1);\n");
+      return JSON.stringify({ items: items.map((it) => ({ key: it.key, action: "fixed", reply: "Done." })), summary: "Clamp the discount" });
+    };
+    const sha = await branchAt("discount-resolve-retry", 98);
+    const { d, repo, ref, store } = await setup(writer(fixBoth));
+    const host = new FakeHost(ref, mkPr(98, sha, "discount-resolve-retry"), [thread("T1", "bia", "Clamp pct."), thread("T2", "bia", "Clamp it here too.")]);
+    const target: PrTarget = { repo, host, token: "t" };
+    const attendId = ((await attendPullRequest(d, target, 98, "inbox")) as { attendId: number }).attendId;
+    const commit = store.getAttend(attendId)!.commitSha!;
+
+    host.replyError = "T2";
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "failed" });
+    expect(host.resolved).toEqual(["T1"]);
+    // Saved right after the resolve, not only at the end.
+    expect(JSON.parse(store.getAttend(attendId)!.payload!).resolved).toEqual(["thread:T1:T1-c1"]);
+
+    host.pr = mkPr(98, commit, "discount-resolve-retry");
+    host.replyError = undefined;
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "done", resolved: 1 });
+    expect(host.resolved).toEqual(["T1", "T2"]);
+    expect(JSON.parse(store.getAttend(attendId)!.payload!).resolved).toEqual(["thread:T1:T1-c1", "thread:T2:T2-c1"]);
+  });
+
+  test("a run that went out partly before resolved threads were kept doesn't start a list", async () => {
+    const fixBoth: Script = async (req, items) => {
+      await writeFile(join(req.cwd, "src", "cart.ts"), "export const discount = (t: number, pct: number) => t - t * Math.min(Math.max(pct, 0), 1);\n");
+      return JSON.stringify({ items: items.map((it) => ({ key: it.key, action: "fixed", reply: "Done." })), summary: "Clamp the discount" });
+    };
+    const sha = await branchAt("discount-legacy", 99);
+    const { d, repo, ref, store } = await setup(writer(fixBoth));
+    const host = new FakeHost(ref, mkPr(99, sha, "discount-legacy"), [thread("T1", "bia", "Clamp pct."), thread("T2", "bia", "Clamp it here too.")]);
+    const target: PrTarget = { repo, host, token: "t" };
+    const attendId = ((await attendPullRequest(d, target, 99, "inbox")) as { attendId: number }).attendId;
+    const commit = store.getAttend(attendId)!.commitSha!;
+
+    host.replyError = "T2";
+    await publishAttend(d, target, attendId);
+    // As saved by a version that didn't keep the list: replies went out, no `resolved`.
+    const legacy = JSON.parse(store.getAttend(attendId)!.payload!);
+    delete legacy.resolved;
+    store.updateAttend(attendId, { payload: JSON.stringify(legacy) });
+
+    host.pr = mkPr(99, commit, "discount-legacy");
+    host.replyError = undefined;
+    expect(await publishAttend(d, target, attendId)).toMatchObject({ kind: "done" });
+    expect(JSON.parse(store.getAttend(attendId)!.payload!).resolved).toBeUndefined();
+  });
+
   test("a reply already on the host is not posted again, even if the saved list missed it", async () => {
     const sha = await branchAt("discount-marker", 8);
     const h = writer(fixCart);

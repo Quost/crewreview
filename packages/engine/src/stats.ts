@@ -1,4 +1,4 @@
-import { computeStats, periodStart, splitMinutes, type Stats, type StatsMinutes } from "@crewreview/core";
+import { computeStats, KNOWN_VERDICTS, periodStart, splitMinutes, type Stats, type StatsMinutes } from "@crewreview/core";
 import type { Translator } from "@crewreview/i18n";
 import type { Config } from "./config.ts";
 import type { Style } from "./report.ts";
@@ -10,11 +10,31 @@ export function statsMinutes(config: Config): StatsMinutes {
   return { review: s.minutesPerReview, reply: s.minutesPerReply, fix: s.minutesPerFix, conflict: s.minutesPerConflict };
 }
 
-/** What the crew did over a period, counted from the store. Reads only. */
+const CACHE_MS = 10_000;
+const cache = new WeakMap<Store, Map<string, { at: number; stats: Stats }>>();
+
+/**
+ * What the crew did over a period, counted from the store. Reads only. The result is kept for a few seconds per
+ * period, repository and minutes, so a dashboard that refreshes doesn't recount every row each time. Passing `now`
+ * skips the cache.
+ */
 export function readStats(store: Store, config: Config, o: { days: number | "all"; repo?: string; now?: number }): Stats {
+  const minutes = statsMinutes(config);
+  const key = JSON.stringify([o.days, o.repo ?? null, minutes]);
+  const mine = cache.get(store) ?? new Map();
+  cache.set(store, mine);
+  const hit = o.now === undefined ? mine.get(key) : undefined;
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.stats;
   const now = o.now ?? Date.now();
   const rows = store.statsRows({ repo: o.repo, since: periodStart(o.days, now) });
-  return computeStats({ ...rows, now, days: o.days, repo: o.repo, minutes: statsMinutes(config) });
+  const stats = computeStats({ ...rows, now, days: o.days, repo: o.repo, minutes });
+  if (o.now === undefined) mine.set(key, { at: Date.now(), stats });
+  return stats;
+}
+
+/** A review verdict by name; one this version doesn't know gets a plain fallback instead of its raw key. */
+export function verdictText(t: Translator, verdict: string): string {
+  return KNOWN_VERDICTS.includes(verdict) ? t.t(`verdict.${verdict}` as never) : t.t("stats.verdictOther");
 }
 
 /** A span of minutes in words: "45 min", "2 h 15 min", "3 d 4 h". */
@@ -42,7 +62,7 @@ export function renderStats(s: Stats, t: Translator, style: Style): string {
   head(t.t("stats.section.reviews"));
   row(t.t("stats.prsReviewed"), s.reviews.prs);
   row(t.t("stats.reviewsPosted"), s.reviews.posted);
-  for (const [verdict, count] of Object.entries(s.reviews.byVerdict)) row(`  ${t.t(`verdict.${verdict}` as never)}`, count);
+  for (const [verdict, count] of Object.entries(s.reviews.byVerdict)) row(`  ${verdictText(t, verdict)}`, count);
   row(t.t("stats.findingsPosted"), s.reviews.findingsPosted);
   row(t.t("stats.reviewsFailed"), s.reviews.failed);
 
@@ -70,7 +90,7 @@ export function renderStats(s: Stats, t: Translator, style: Style): string {
 
   head(`${t.t("stats.section.time")}`);
   for (const l of s.timeSaved.lines) out.push(`  ${t.t("stats.formulaLine", { count: n(l.count), unit: t.t(`stats.unit.${l.key}` as never), each: l.minutesEach, total: n(l.minutes) })}`);
-  out.push(`  ${style.bold(`${t.t("stats.savedTotal", { time: minutesText(t, s.timeSaved.minutes) })} (${t.t("stats.estimateBadge").toLowerCase()}, ${n(s.timeSaved.minutes)} min)`)}`);
+  out.push(`  ${style.bold(t.t("stats.savedEstimate", { time: minutesText(t, s.timeSaved.minutes), minutes: n(s.timeSaved.minutes) }))}`);
   out.push(`  ${style.dim(t.t("stats.estimateNote"))}`);
   out.push(`  ${style.dim(t.t("stats.autoMergeNote"))}`);
 
