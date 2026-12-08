@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { WORK_ORDERS } from "@crewreview/core/order";
 import { api, ApiError, unreachable } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Toggle, SectionHead } from "../ui.tsx";
@@ -11,7 +12,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "duration" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?";
+type Kind = "duration" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order";
 interface Field {
   key: string;
   kind: Kind;
@@ -55,6 +56,7 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "schedule.peakHours", kind: "hours", label: t.t("web.limits.peak"), help: t.t("web.settings.help.peak") },
         { key: "schedule.maxReviewsPerCycle", kind: "count", label: t.t("web.settings.reviewsPerCycle"), help: t.t("web.settings.help.reviewsPerCycle") },
         { key: "attend.maxPerCycle", kind: "count", label: t.t("web.settings.answersPerCycle"), help: t.t("web.settings.help.answersPerCycle") },
+        { key: "schedule.order", kind: "order", label: t.t("web.settings.order"), help: t.t("web.settings.help.order") },
         { key: "schedule.keepAwake", kind: "flag", label: t.t("web.settings.keepAwake"), help: t.t("web.settings.help.keepAwake") },
       ],
     },
@@ -124,6 +126,16 @@ export function SettingsCard({ version }: { version: number }) {
   const input = (f: Field): ReactNode => {
     const v = draft[f.key];
     if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
+    if (f.kind === "order")
+      return (
+        <select value={(v as string) ?? "oldest"} onChange={(e) => set(f.key, e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
+          {WORK_ORDERS.map((o) => (
+            <option key={o} value={o}>
+              {t.t(`web.settings.order.${o}` as never)}
+            </option>
+          ))}
+        </select>
+      );
     if (f.kind === "format?")
       return (
         <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>

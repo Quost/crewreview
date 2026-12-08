@@ -25,9 +25,11 @@ export interface AutoMergeInput {
   enabled: boolean;
   /** The crew turned it on (not you), so the crew may turn it off again. */
   enabledByCrew: boolean;
+  /** You told the crew to leave this pull request alone: it never turns auto-merge on, and takes back what it turned on. */
+  handsOff?: boolean;
 }
 
-export type AutoMergeBlock = "off" | "not-yours" | "draft" | "fork" | "stacked" | "busy" | "threads" | "changes-requested" | "no-approval" | "conflicts" | "ci-red" | "ci-pending";
+export type AutoMergeBlock = "hands-off" | "off" | "not-yours" | "draft" | "fork" | "stacked" | "busy" | "threads" | "changes-requested" | "no-approval" | "conflicts" | "ci-red" | "ci-pending";
 
 /** CI states the host's auto-merge may wait on. Anything else, or no CI on a head just pushed, isn't known yet. */
 const CI_OK: readonly CiState[] = ["green", "green-with-warnings", "running"];
@@ -72,6 +74,7 @@ export function reviewVerdicts(reviews: readonly ReviewSay[], skip: readonly str
 /** Why the pull request isn't ready to merge yet, or undefined when it is. */
 export function autoMergeBlock(i: AutoMergeInput): AutoMergeBlock | undefined {
   const me = i.me.toLowerCase();
+  if (i.handsOff) return "hands-off";
   if (i.method === "off") return "off";
   if (i.pr.author.toLowerCase() !== me) return "not-yours";
   if (i.pr.draft) return "draft";

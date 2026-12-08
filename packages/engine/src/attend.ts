@@ -55,6 +55,7 @@ import { pickLimits, watchQuota } from "./quota.ts";
 import { fixedSeatChoice, type SeatChoice } from "./seats.ts";
 import { fetchPull, isAncestor, type FetchedPull } from "./mirror.ts";
 import type { HostAdapter } from "@crewreview/hosts";
+import { jobSignal } from "./cancel.ts";
 import type { PrDeps, PrTarget } from "./pr.ts";
 import { attendPrompt } from "./prompts.ts";
 import type { LinkedRepo } from "./repos.ts";
@@ -129,6 +130,8 @@ export type AttendOutcome =
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[]; title?: string }
   | { kind: "stale"; attendId: number; error?: string }
   | { kind: "failed"; attendId?: number; error: string }
+  /** You cancelled it: nothing was pushed or posted, and no item counts a failed try. */
+  | { kind: "cancelled"; attendId?: number }
   | { kind: "harness"; error: PickError }
   | { kind: "dry-run"; payload: AttendPayload; diff: string };
 
@@ -146,11 +149,12 @@ function languageFor(repo: LinkedRepo, d: PrDeps): { t: Translator; language: st
 }
 
 /** The project's own checks (the repository's validate commands), in order, stopping at the first that fails. */
-export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number): Promise<ValidationRun[]> {
+export async function runChecks(commands: readonly string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<ValidationRun[]> {
   const out: ValidationRun[] = [];
   for (const command of commands) {
+    if (signal?.aborted) break;
     const argv = process.platform === "win32" ? ["cmd", "/d", "/s", "/c", command] : ["sh", "-c", command];
-    const r = await runProcess({ argv, cwd, env: scrubEnv(process.env), timeoutMs });
+    const r = await runProcess({ argv, cwd, env: scrubEnv(process.env), timeoutMs, signal });
     const ok = r.exitCode === 0 && !r.timedOut;
     out.push({ command, ok, output: redactSecrets(lastLines(`${r.stdout}\n${r.stderr}`, 60)) });
     if (!ok) break;
@@ -171,6 +175,7 @@ export async function regenerateConflicts(
   conflicted: readonly string[],
   rules: readonly RegenerateRule[],
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<{ rest: string[]; done: string[]; failed?: ValidationRun }> {
   const plan = regenerationPlan(conflicted, rules);
   const done: string[] = [];
@@ -188,7 +193,7 @@ export async function regenerateConflicts(
       if (text !== undefined) await writeFile(join(dir, f), text);
     }
     const argv = process.platform === "win32" ? ["cmd", "/d", "/s", "/c", rule.run] : ["sh", "-c", rule.run];
-    const r = await runProcess({ argv, cwd: dir, env: { ...scrubEnv(process.env), CREWREVIEW_BASE: base, CREWREVIEW_FILES: files.join("\n") }, timeoutMs });
+    const r = await runProcess({ argv, cwd: dir, env: { ...scrubEnv(process.env), CREWREVIEW_BASE: base, CREWREVIEW_FILES: files.join("\n") }, timeoutMs, signal });
     const output = redactSecrets(lastLines(`${r.stdout}\n${r.stderr}`, 60));
     if (r.exitCode !== 0 || r.timedOut) return { rest: plan.rest, done, failed: { command: rule.run, ok: false, output } };
     for (const f of files) {
@@ -283,6 +288,16 @@ export interface AttendOptions {
 }
 
 export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: number, mode: AttendMode, opts: AttendOptions = {}): Promise<AttendOutcome> {
+  const job = d.control?.begin(x.repo.id, number);
+  if (!job) return attendOne(d, x, number, mode, opts);
+  try {
+    return await attendOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled(), lock: () => job.lock() }, x, number, mode, opts);
+  } finally {
+    job.end();
+  }
+}
+
+async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: AttendMode, opts: AttendOptions): Promise<AttendOutcome> {
   d = { ...d, onEvent: watchQuota(d.quota, d.onEvent) };
   const { repo, host } = x;
   const s = repo.attend;
@@ -406,10 +421,20 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
   }
   const harnessId = seat?.harness.id ?? "git";
 
+  // Cancelled while it fetched or picked its agent: nothing started, but this head still isn't tried again by itself.
+  if (d.cancelled?.()) {
+    if (mode !== "dry-run") d.store.setAttendCancelledAt(repo.id, number, pr.headSha);
+    return { kind: "cancelled" };
+  }
   const attendId = mode === "dry-run" ? undefined : d.store.startAttend({ repo: repo.id, number, title: pr.title, url: pr.url, headSha: pr.headSha });
   let worktree: string | undefined;
   let mirror: string | undefined;
   let identityNote: string | undefined;
+  // Each step the agent or a check took may have been cut short by a cancel: nothing after it goes on, so nothing is
+  // committed, pushed or posted.
+  const stop = () => {
+    if (d.cancelled?.()) throw new Error("cancelled");
+  };
   try {
     if (attendId !== undefined) {
       for (const old of d.store.staleAttends(repo.id, number, attendId)) if (old.worktree) await removeStale(old.worktree);
@@ -457,7 +482,8 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
         // Files the project's generators rebuild are done by code before the agent starts; it resolves the rest.
         let rest = conflicted;
         if (conflicted.length && s.regenerate.length) {
-          const r = await regenerateConflicts(worktree, fetched.baseSha, conflicted, s.regenerate, d.config.attend.validateTimeout);
+          const r = await regenerateConflicts(worktree, fetched.baseSha, conflicted, s.regenerate, d.config.attend.validateTimeout, d.signal);
+          stop();
           regenerated = r.done;
           regenFailed = r.failed;
           rest = r.failed ? conflicted.filter((f) => !r.done.includes(f)) : r.rest;
@@ -489,6 +515,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     let removed: string[] = [];
     if (seat) {
       const first = await runAgent(seat, routed, d, worktree, access, attendPrompt(base), extra);
+      stop();
       if (!first.ok) throw new Error(first.error);
       parsed = parseAttendOutput(extractJson(first.text), items);
       if (!parsed) throw new Error("parse: the answer wasn't valid JSON");
@@ -502,17 +529,20 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     let validation: ValidationRun[] = [];
     let forcedInbox: AttendPayload["forcedInbox"];
     if (changed.length && s.validate.length) {
-      validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout);
+      validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout, d.signal);
+      stop();
       const failed = validation.find((v) => !v.ok);
       if (failed && seat) {
         // One more try with the failure in hand; then it's yours to look at.
         const second = await runAgent(seat, routed, d, worktree, access, attendPrompt({ ...base, failedCheck: `$ ${failed.command}\n${failed.output}` }), extra);
+        stop();
         const next = second.ok ? parseAttendOutput(extractJson(second.text), items) : undefined;
         // The title proposed on the first try stands unless the second one proposes another.
         if (next) parsed = { ...next, ...((next.title ?? parsed.title) ? { title: (next.title ?? parsed.title)! } : {}) };
         if (second.ok && full) removed = [...new Set([...removed, ...(await removeRequested(worktree, parsed.remove))])];
         changed = await changedPaths(worktree);
-        validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout);
+        validation = await runChecks(s.validate, worktree, d.config.attend.validateTimeout, d.signal);
+        stop();
       }
       if (validation.some((v) => !v.ok)) forcedInbox = "validation-failed";
     }
@@ -624,6 +654,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
     if (links.length) forcedInbox ??= "links";
     if (heldPaths(paths, commented, s.protectedFiles, links).length) forcedInbox ??= "sensitive";
 
+    stop();
     let commitSha: string | undefined;
     if (changed.length || merging) {
       // A sync says what it is in the title; its item's text isn't a change worth a line.
@@ -646,6 +677,7 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       await removeWorktree(fetched.mirror, worktree);
       return { kind: "dry-run", payload, diff };
     }
+    stop();
     d.store.updateAttend(attendId!, { jobDir, worktree, commitSha: commitSha ?? null, payload: JSON.stringify(payload), note: forcedInbox ?? (noChange ? "no-change" : null) });
     if (mode === "inbox" || forcedInbox) {
       d.store.updateAttend(attendId!, { status: "pending" });
@@ -653,9 +685,20 @@ export async function attendPullRequest(d: AttendDeps, x: PrTarget, number: numb
       const left = leftForOwner(items, decisions);
       return { kind: "pending", attendId: attendId!, fixed: decisions.filter((x) => x.action === "fixed").length, replies, forced: forcedInbox, ...(links.length ? { links } : {}), ...(left.length ? { left } : {}), ...(title ? { title: title.to } : {}) };
     }
-    return await publishAttend(d, x, attendId!);
+    stop();
+    const published = await publishAttend(d, x, attendId!);
+    // The lock refused: you cancelled it between the check above and the first push. Nothing went out.
+    if (published.kind === "cancelled") throw new Error("cancelled");
+    return published;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    if (d.cancelled?.()) {
+      // Stopped by you: the worktree goes, no item counts a try, and this head isn't answered again by itself.
+      if (attendId !== undefined) d.store.updateAttend(attendId, { status: "cancelled", error: null });
+      if (mode !== "dry-run") d.store.setAttendCancelledAt(repo.id, number, pr.headSha);
+      if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
+      return { kind: "cancelled", attendId };
+    }
     if (attendId !== undefined) {
       // A login or quota problem, or a machine with no git identity, isn't the comment's fault: it doesn't use up the
       // item's attempts.
@@ -764,6 +807,8 @@ async function reviewAccount(x: PrTarget, threads: readonly { comments: readonly
 
 /** Push the commit (if any), post the replies, resolve fixed threads and ask reviewers to look again. */
 export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number): Promise<AttendOutcome> {
+  // Past this point cancelling does nothing: the push and the replies may already be on their way.
+  if (d.lock && !d.lock()) return { kind: "cancelled", attendId };
   const row = d.store.getAttend(attendId);
   // Two approvals at once (the dashboard and the terminal, a double click) must not push and reply twice: the first
   // one takes the row, the other finds it taken.

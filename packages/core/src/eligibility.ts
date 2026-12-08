@@ -15,6 +15,8 @@ export interface PullRequest {
   baseSha?: string;
   labels: string[];
   updatedAt: string;
+  /** When the host says it was opened (ISO). Optional: the crew falls back to when it first saw it. */
+  createdAt?: string;
   url: string;
   fromFork: boolean;
   /** GitLab needs these to place inline comments. */
@@ -68,6 +70,8 @@ export type SkipReason =
   | "own"
   | "not-own"
   | "label"
+  /** You marked it by hand: the crew leaves it alone until you unmark it. */
+  | "hands-off"
   | "base-branch"
   | "already-reviewed"
   | "too-many-failures"

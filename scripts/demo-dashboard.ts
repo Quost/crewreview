@@ -130,7 +130,7 @@ const harnesses = [
 
 const limits = {
   limits: { maxConcurrentAgents: 4, agentTimeout: 20 * 60_000, stallTimeout: 8 * 60_000, maxDiffLines: 4000 },
-  schedule: { interval: 3 * 60_000, offHoursInterval: 20 * 60_000, peakHours: "8-19", maxReviewsPerCycle: 2 },
+  schedule: { interval: 3 * 60_000, offHoursInterval: 20 * 60_000, peakHours: "8-19", maxReviewsPerCycle: 2, order: "oldest" },
   review: { settle: 5 * 60_000, ciMaxWait: 30 * 60_000, maxFailures: 3, lenses: ["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"], policy: { allowApprove: true, requestChangesAt: "major" } },
   attend: { quiet: 45_000, validateTimeout: 10 * 60_000, maxPerCycle: 2 },
   harness: { default: "claude", verifier: "codex" },
@@ -291,6 +291,7 @@ const crew = {
       "schedule.peakHours": "8-19",
       "schedule.maxReviewsPerCycle": 2,
       "schedule.keepAwake": true,
+      "schedule.order": "oldest",
       "limits.maxConcurrentAgents": 4,
       "limits.agentTimeout": "20m",
       "limits.stallTimeout": "8m",

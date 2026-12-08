@@ -8,6 +8,7 @@ import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { diffText, mergeBase, resolveRef } from "./git.ts";
 import { isPickError, pickReviewer, type PickError } from "./harnesses.ts";
+import { jobSignal, type JobControl } from "./cancel.ts";
 import type { SeatBook } from "./seats.ts";
 import { pickLimits, watchQuota, type QuotaBook } from "./quota.ts";
 import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
@@ -30,6 +31,12 @@ export interface PrDeps {
   /** Interface language, for the local report. */
   ui: Translator;
   signal?: AbortSignal;
+  /** The jobs running, so one can be cancelled by itself (the daemon keeps one). */
+  control?: JobControl;
+  /** Set for the length of a job: you cancelled it (a failed run then isn't a failure). */
+  cancelled?: () => boolean;
+  /** Set for the length of a job: takes the point of no return before publishing. False: cancelled, don't publish. */
+  lock?: () => boolean;
   onEvent?: (e: ReviewEvent) => void;
   /** Like onEvent, with the job it belongs to (the daemon uses it for the live board). */
   onJobEvent?: (job: JobRef, e: ReviewEvent) => void;
@@ -71,6 +78,8 @@ export type PrOutcome =
   | { kind: "posted"; reviewId: number; url?: string; event: string; findings: number }
   | { kind: "stale"; reviewId: number }
   | { kind: "failed"; reviewId?: number; error: string }
+  /** You cancelled it: not a failed run, so it doesn't count against the commit. */
+  | { kind: "cancelled"; reviewId?: number }
   | { kind: "harness"; error: PickError }
   | { kind: "dry-run"; report: ReviewReport };
 
@@ -132,6 +141,16 @@ export function commentTranslator(repo: LinkedRepo, config: Config, ui: Translat
 
 /** Review one pull request: fetch it into the mirror, run the crew, then post or park it in the inbox. */
 export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean } = {}): Promise<PrOutcome> {
+  const job = d.control?.begin(x.repo.id, number);
+  if (!job) return reviewOne(d, x, number, mode, opts);
+  try {
+    return await reviewOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled(), lock: () => job.lock() }, x, number, mode, opts);
+  } finally {
+    job.end();
+  }
+}
+
+async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean }): Promise<PrOutcome> {
   d = { ...d, onEvent: watchQuota(d.quota, d.onEvent) };
   const { repo, host } = x;
   const pr = await host.getPullRequest(number);
@@ -218,6 +237,8 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
       },
       d.version,
     );
+    // Cancelled while it finished: whatever it found isn't posted or parked.
+    if (d.cancelled?.()) return stopped(d, reviewId);
     await writeFile(join(report.jobDir, "report.md"), renderMarkdown(report, d.ui));
     if (mode === "dry-run") return { kind: "dry-run", report };
 
@@ -226,8 +247,13 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
       d.store.update(reviewId!, { status: "pending" });
       return { kind: "pending", reviewId: reviewId!, findings: report.findings.length, event: report.verdict.event };
     }
-    return await postReview(d, x, reviewId!);
+    const posted = await postReview(d, x, reviewId!);
+    // Cancelled just before it was posted (the lock refused): nothing went out.
+    return posted.kind === "cancelled" ? stopped(d, reviewId) : posted;
   } catch (e) {
+    // Only the run phase can end here as cancelled: once posting starts the job is locked and can't be cancelled, and
+    // a failure of the post is reported as it is.
+    if (d.cancelled?.()) return stopped(d, reviewId);
     if (e instanceof ReviewError && e.code === "diff-too-large") {
       // Not a failure: the same commit would be just as large next time. Skipped, so it isn't tried again.
       if (reviewId !== undefined) d.store.update(reviewId, { status: "skipped", note: "too-large" });
@@ -239,10 +265,18 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
   }
 }
 
+/** The run was cancelled by you: recorded as such, not as a failure. */
+function stopped(d: PrDeps, reviewId: number | undefined): PrOutcome {
+  if (reviewId !== undefined) d.store.update(reviewId, { status: "cancelled", error: null });
+  return { kind: "cancelled", reviewId };
+}
+
 /** Post a finished review. Refuses when the pull request moved on since: the review would describe old code. */
 export async function postReview(d: PrDeps, x: PrTarget, reviewId: number): Promise<PrOutcome> {
   const row = d.store.get(reviewId);
   if (!row?.jobDir) return { kind: "failed", reviewId, error: "no report for this review" };
+  // Past this point cancelling does nothing: the post may already be on its way.
+  if (d.lock && !d.lock()) return { kind: "cancelled", reviewId };
   // Two approvals at once (the dashboard and the terminal, a double click) must not post it twice: the first one takes
   // the row, the other finds it taken.
   const taken = { kind: "failed", reviewId, error: "this review is already being posted" } as const;

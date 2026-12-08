@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, DEFAULT_POLICY, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { BALANCES, DEFAULT_POLICY, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -144,6 +144,11 @@ export const ConfigSchema = z
         maxReviewsPerCycle: z.number().int().min(1).max(50).default(2),
         /** Keep the computer from sleeping (not the screen) while agents work, so a job isn't cut off halfway. */
         keepAwake: z.boolean().default(true),
+        /**
+         * Which pull request the crew takes first, in reviews and in answers: oldest (opened first, the default),
+         * newest, stale (the longest without activity) or recent (the latest activity). A stack always goes bottom up.
+         */
+        order: z.enum(WORK_ORDERS).default("oldest"),
       })
       .strict()
       .prefault({}),

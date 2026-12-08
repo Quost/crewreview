@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { editConfig, editTeam, patchToml } from "../src/index.ts";
+import { editConfig, editTeam, parseConfig, patchToml } from "../src/index.ts";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -48,6 +48,18 @@ settle = "2m"
     // An optional limit goes back to none.
     const back = await editConfig(path, { "limits.dailyRuns": null });
     expect("config" in back && back.config.limits.dailyRuns).toBeUndefined();
+  });
+
+  test("the work order: oldest by default, one of four, and nothing else", async () => {
+    expect(parseConfig({}).schedule.order).toBe("oldest");
+    expect(() => parseConfig({ schedule: { order: "random" } })).toThrow();
+    const path = await file(hand);
+    const r = await editConfig(path, { "schedule.order": "stale" });
+    expect("config" in r && r.config.schedule.order).toBe("stale");
+    expect(await readFile(path, "utf8")).toContain('order = "stale"');
+    const before = await readFile(path, "utf8");
+    expect(await editConfig(path, { "schedule.order": "random" })).toMatchObject({ key: "schedule.order" });
+    expect(await readFile(path, "utf8")).toBe(before);
   });
 
   test("a new file, and what it refuses: unknown keys, bad values, keys written some other way", async () => {

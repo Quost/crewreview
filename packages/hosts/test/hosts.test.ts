@@ -62,7 +62,7 @@ function github(overrides: Record<string, unknown> = {}): Scenario {
   const t = fixtureTransport({
     "GET /user": { login: "quost" },
     "GET /repos/acme/shop/pulls": [
-      { number: 7, title: "Add search", body: "Adds search.", user: { login: "ana", type: "User" }, draft: false, state: "open", head: { sha: "h7", ref: "search", repo: { full_name: "ana/shop" } }, base: { sha: "b7", ref: "main", repo: { full_name: "acme/shop" } }, labels: [{ name: "feature" }], updated_at: "2026-11-19T10:00:00Z", html_url: "https://github.com/acme/shop/pull/7" },
+      { number: 7, title: "Add search", body: "Adds search.", user: { login: "ana", type: "User" }, draft: false, state: "open", head: { sha: "h7", ref: "search", repo: { full_name: "ana/shop" } }, base: { sha: "b7", ref: "main", repo: { full_name: "acme/shop" } }, labels: [{ name: "feature" }], updated_at: "2026-11-19T10:00:00Z", created_at: "2026-11-17T08:30:00Z", html_url: "https://github.com/acme/shop/pull/7" },
       { number: 8, title: "Bump deps", body: null, user: { login: "dependabot[bot]", type: "Bot" }, draft: true, state: "open", head: { sha: "h8", ref: "deps" }, base: { ref: "main" }, labels: [], updated_at: "", html_url: "" },
     ],
     "GET /repos/acme/shop/pulls/7": { number: 7, title: "Add search", user: { login: "ana" }, state: "open", head: { sha: "h7", ref: "search" }, base: { ref: "main" }, labels: [] },
@@ -90,7 +90,7 @@ function gitlab(overrides: Record<string, unknown> = {}): Scenario {
   const t = fixtureTransport({
     "GET /user": { username: "quost" },
     [`GET ${p}/merge_requests`]: [
-      { iid: 7, title: "Add search", description: "Adds search.", author: { username: "ana" }, draft: false, state: "opened", sha: "h7", source_branch: "search", target_branch: "main", labels: ["feature"], updated_at: "2026-11-19T10:00:00Z", web_url: "https://gitlab.com/acme/shop/-/merge_requests/7", source_project_id: 2, target_project_id: 1 },
+      { iid: 7, title: "Add search", description: "Adds search.", author: { username: "ana" }, draft: false, state: "opened", sha: "h7", source_branch: "search", target_branch: "main", labels: ["feature"], updated_at: "2026-11-19T10:00:00Z", created_at: "2026-11-17T08:30:00Z", web_url: "https://gitlab.com/acme/shop/-/merge_requests/7", source_project_id: 2, target_project_id: 1 },
       { iid: 8, title: "Bump deps", description: null, author: { username: "renovate-bot" }, work_in_progress: true, state: "opened", sha: "h8", source_branch: "deps", target_branch: "main", labels: [], updated_at: "", web_url: "" },
     ],
     [`GET ${p}/merge_requests/7`]: { iid: 7, title: "Add search", author: { username: "ana" }, state: "opened", sha: "h7", source_branch: "search", target_branch: "main", labels: [], web_url: "https://gitlab.com/acme/shop/-/merge_requests/7", diff_refs: { base_sha: "b7", start_sha: "s7", head_sha: "h7" } },
@@ -118,8 +118,10 @@ for (const make of [github, gitlab]) {
       const s = make();
       const list = await s.host.listOpenPullRequests();
       expect(list).toHaveLength(2);
-      expect(list[0]).toMatchObject({ number: 7, title: "Add search", author: "ana", authorIsBot: false, draft: false, state: "open", headSha: "h7", headRef: "search", baseRef: "main", labels: ["feature"], fromFork: true });
+      expect(list[0]).toMatchObject({ number: 7, title: "Add search", author: "ana", authorIsBot: false, draft: false, state: "open", headSha: "h7", headRef: "search", baseRef: "main", labels: ["feature"], fromFork: true, updatedAt: "2026-11-19T10:00:00Z", createdAt: "2026-11-17T08:30:00Z" });
       expect(list[1]).toMatchObject({ number: 8, authorIsBot: true, draft: true, body: "" });
+      // A host that sends no creation time leaves it out; the crew then falls back to when it first saw the pull request.
+      expect(list[1]!.createdAt).toBeUndefined();
       expect(await s.host.whoami()).toBe("quost");
     });
 

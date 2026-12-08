@@ -330,7 +330,7 @@ export interface HarnessInfo {
 
 export interface Limits {
   limits: { maxConcurrentAgents?: number; agentTimeout: number; stallTimeout: number; fullTimeout: number; maxDiffLines: number; dailyRuns?: number };
-  schedule: { interval: number; offHoursInterval: number; peakHours: string; maxReviewsPerCycle: number };
+  schedule: { interval: number; offHoursInterval: number; peakHours: string; maxReviewsPerCycle: number; order: string };
   review: { settle: number; ciMaxWait: number; maxFailures: number; lenses: string[]; policy: { allowApprove: boolean; requestChangesAt: string } };
   attend: { quiet: number; validateTimeout: number; maxPerCycle: number };
   harness: { default: string; verifier?: string; fallback?: string[] };
@@ -404,6 +404,8 @@ export interface PullItem {
   draft: boolean;
   conflicts: boolean;
   busy: boolean;
+  /** Left alone by the crew: you marked it, or a skip label on the host does. */
+  handsOff?: "marked" | "label";
   autoMerge: { on: boolean; byCrew: boolean };
   /** Epoch ms of the host's last activity on it. */
   updatedAt?: number;

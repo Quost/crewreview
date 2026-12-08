@@ -6,7 +6,8 @@
   "license": "AGPL-3.0-only",
   "exports": {
     ".": "./src/index.ts",
-    "./seat-choices": "./src/seat-choices.ts"
+    "./seat-choices": "./src/seat-choices.ts",
+    "./order": "./src/order.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

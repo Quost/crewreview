@@ -6,6 +6,27 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- **Cancel a running job.** Each running review or answer on the Now page has a Cancel button, and
+  `crewreview cancel <repo> <number>` does the same from the terminal. The agents and the project's checks are
+  stopped, the worktree is removed and the run is recorded as cancelled: it doesn't count as a failed try, no item
+  is given up, and the same commit isn't started again by itself (a new commit, or "Answer now", does). Cancelling
+  works until the job starts publishing (the push, the title, the replies, resolving threads, or posting a review).
+  From then on it can't be taken back: the dashboard and the terminal say it is already publishing, and the job
+  finishes.
+- **Hands-off pull requests.** "Hands off this pull request" on the Pull requests page tells the crew not to review,
+  answer or auto-merge it until you choose "Back to work", and cancels whatever is running on it (unless it is
+  already publishing). A pull request carrying the `crewreview:skip` label on GitHub or GitLab gets the same
+  treatment, for reviews and for answers. The label is `attend.skipLabels` of each repository (default
+  `crewreview:skip`), and that setting is the only one that makes a pull request hands-off, so it also applies to
+  repositories saved before it existed. `review.skipLabels` keeps working as before for reviews. A hands-off pull
+  request doesn't hold the pull requests stacked above it: they are answered as usual. "Answer now" on one says why
+  it didn't run, and says so when the host can't be reached to read its labels.
+- **Work order.** `schedule.order` (also on the Settings page) picks which pull request the crew takes first, in
+  reviews and in answers: `oldest` (the default), `newest`, `stale` (longest without activity) or `recent` (latest
+  activity). "Oldest" and "newest" follow when the host says the pull request was opened (`createdAt`, new on the
+  pull request model for GitHub and GitLab); when a host doesn't say, reviews use when the crew first saw the head
+  and answers use the pull request number. A stack goes bottom up in reviews as well as in answers, whatever the
+  order.
 - **A status line on each pull request in the dashboard.** The Pull requests page now shows, in one line of badges,
   whether the pull request is approved (and by whom), has changes requested or is waiting for review, who a review
   was requested from (people and teams), how CI is doing (green, with warnings, running, red with the failing job

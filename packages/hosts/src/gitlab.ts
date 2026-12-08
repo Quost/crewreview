@@ -28,6 +28,7 @@ function mapMr(m: any): PullRequest {
     baseSha: m.diff_refs?.base_sha,
     labels: (m.labels ?? []).map((l: any) => (typeof l === "string" ? l : l.name)),
     updatedAt: m.updated_at ?? "",
+    ...(m.created_at ? { createdAt: m.created_at } : {}),
     url: m.web_url ?? "",
     fromFork: m.source_project_id !== undefined && m.target_project_id !== undefined && m.source_project_id !== m.target_project_id,
     diffRefs: m.diff_refs ? { baseSha: m.diff_refs.base_sha, startSha: m.diff_refs.start_sha, headSha: m.diff_refs.head_sha } : undefined,

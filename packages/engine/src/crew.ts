@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
+import { handsOff, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -12,6 +12,7 @@ import { checkAccount, saveAccountToken, type AccountProblem, type TokenSaved } 
 import { editConfig, editTeam, type EditableKey } from "./config-edit.ts";
 import { AccountSignIn, type SignInState } from "./account-setup.ts";
 import { keepAwake, type KeepAwake } from "./awake.ts";
+import { JobControl } from "./cancel.ts";
 import { connect, nextInterval, runCycle, sleep, type DaemonEvent } from "./daemon.ts";
 import { reviewable, signInOf } from "./harnesses.ts";
 import { prepareLink } from "./link.ts";
@@ -172,6 +173,8 @@ export interface PullItemView {
   draft: boolean;
   conflicts: boolean;
   busy: boolean;
+  /** Left alone by the crew: marked by you, or carrying a skip label. */
+  handsOff?: "marked" | "label";
   /** The host's auto-merge is on; `byCrew`: the crew turned it on, so the crew may turn it off again. */
   autoMerge: { on: boolean; byCrew: boolean };
   /** When the host last saw activity on it (epoch ms), when it says. */
@@ -201,6 +204,8 @@ export class CrewDaemon {
 
   private seatBook?: { config: Config; book: SeatBook };
   private readonly skipsSaid = new Map<string, string>();
+  /** The reviews and answers running, so one can be cancelled by itself. */
+  readonly control = new JobControl();
 
   /** Hands out seats per job; a new one when the config changes, so it always follows the file. */
   get seats(): SeatBook {
@@ -297,7 +302,38 @@ export class CrewDaemon {
 
   private deps(signal?: AbortSignal): AttendDeps {
     const { dirs, config, store, conformance, registry, version, ui, signing } = this.o;
-    return { dirs, config, store, conformance, registry, version, ui, signing, signal, quota: this.quota, seats: this.seats, skipsSaid: this.skipsSaid, onJobEvent: (job, e) => this.onJobEvent(job, e) };
+    return { dirs, config, store, conformance, registry, version, ui, signing, signal, quota: this.quota, seats: this.seats, skipsSaid: this.skipsSaid, control: this.control, onJobEvent: (job, e) => this.onJobEvent(job, e) };
+  }
+
+  /**
+   * Stop the review or the answer running on one pull request: its agents are killed, its worktree goes, and the run
+   * is recorded as cancelled, not failed. Returns how many jobs it stopped.
+   */
+  cancelJob(repo: string, number: number): number {
+    const stopped = this.control.cancel(repo, number);
+    if (stopped) this.emit({ type: "agents", agents: this.liveAgents() });
+    return stopped;
+  }
+
+  /** Whether a job on this pull request has started publishing: cancelling it does nothing any more. */
+  jobPublishing(repo: string, number: number): boolean {
+    return this.control.publishing(repo, number);
+  }
+
+  /** Whether `repo` is a linked repository (one that has pull requests), as the dashboard names it. */
+  async knowsRepo(repo: string): Promise<boolean> {
+    return (await this.repos()).some((r) => r.id === repo && !isOrg(r));
+  }
+
+  /**
+   * Tell the crew to leave a pull request alone (or take it back): it isn't reviewed, answered or auto-merged until
+   * you unmark it. Marking it also cancels whatever is running on it. Returns how many jobs that stopped.
+   */
+  setHandsOff(repo: string, number: number, on: boolean): number {
+    this.o.store.setHandsOff(repo, number, on);
+    const stopped = on ? this.cancelJob(repo, number) : 0;
+    this.emit({ type: "changed", what: "pulls" });
+    return stopped;
   }
 
   /** Run one cycle now (or right after the current one). */
@@ -539,6 +575,7 @@ export class CrewDaemon {
       "schedule.peakHours": c.schedule.peakHours,
       "schedule.maxReviewsPerCycle": c.schedule.maxReviewsPerCycle,
       "schedule.keepAwake": c.schedule.keepAwake,
+      "schedule.order": c.schedule.order,
       "limits.maxConcurrentAgents": c.limits.maxConcurrentAgents ?? null,
       "limits.agentTimeout": durationText(c.limits.agentTimeout),
       "limits.stallTimeout": durationText(c.limits.stallTimeout),
@@ -867,6 +904,7 @@ export class CrewDaemon {
         this.pullFacts.forget(repo.id, listed.map((p) => p.number));
         const { order, places } = stackPlaces(open);
         const pulls = order.map((pr): PullItemView => {
+          const off = handsOff({ marked: this.o.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
           const runs = this.o.store.attendsOf(repo.id, pr.number);
           const last = runs[0];
           const known = new Map<string, { item?: AttendItem; reason?: string }>();
@@ -892,6 +930,7 @@ export class CrewDaemon {
             draft: Boolean(pr.draft),
             conflicts: Boolean(pr.conflicts),
             busy: this.o.store.attending(repo.id, pr.number),
+            ...(off ? { handsOff: off } : {}),
             autoMerge: { on: pr.autoMerge === true, byCrew: pr.autoMerge === true && Boolean(this.o.store.autoMergeByCrew(repo.id, pr.number)) },
             ...(Number.isFinite(updated) ? { updatedAt: updated } : {}),
             status: {
@@ -921,14 +960,22 @@ export class CrewDaemon {
    * Answer one pull request now, as the check would, in the repository's mode. It runs in the background: the activity
    * log and the pull requests page show how it went.
    */
-  async attendNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "no-token" | "busy" }> {
+  async attendNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "no-token" | "busy" | "hands-off" | "host" }> {
     const repo = (await this.repos()).find((r) => r.id === repoId && !isOrg(r));
     if (!repo) return { error: "not-found" };
     if (repo.attend.mode === "off") return { error: "off" };
     const key = `${repoId}#${number}`;
     if (this.attendingNow.has(key) || this.o.store.attending(repoId, number)) return { error: "busy" };
+    // Marked by you: said plainly, not worked on. A skip label on the host counts the same.
+    if (this.o.store.handsOff(repoId, number)) return { error: "hands-off" };
     const target = await connect(repo, this.o.version);
     if ("error" in target) return { error: "no-token" };
+    // Without the pull request's labels there's no telling whether it carries the skip label: it isn't worked on blind.
+    const current = await target.host.getPullRequest(number).catch(() => undefined);
+    if (!current) return { error: "host" };
+    if (handsOff({ marked: false, labels: current.labels, skipLabels: repo.attend.skipLabels })) return { error: "hands-off" };
+    // Asking for it is the way back from a cancelled answer.
+    this.o.store.setAttendCancelledAt(repoId, number, undefined);
     this.attendingNow.add(key);
     void (async () => {
       try {

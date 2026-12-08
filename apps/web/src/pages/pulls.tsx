@@ -116,6 +116,11 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
           {p.stack?.parent !== undefined && <span className="muted small mono">{t.t("web.pulls.stack.on", { parent: `#${p.stack.parent}` })}</span>}
           {p.draft && <Pill>{t.t("web.pulls.draft")}</Pill>}
           {p.conflicts && <Pill tone="warn">{t.t("web.pulls.conflicts")}</Pill>}
+          {p.handsOff && (
+            <span title={t.t(p.handsOff === "label" ? "web.pulls.handsOffLabelHint" : "web.pulls.handsOffHint")}>
+              <Pill tone="warn">{t.t(p.handsOff === "label" ? "web.pulls.handsOffLabel" : "web.pulls.handsOff")}</Pill>
+            </span>
+          )}
           {p.busy && <Pill tone="live">{t.t("web.pulls.busy")}</Pill>}
           {waiting.length > 0 && <Pill tone="bad">{t.tp("web.pulls.waiting", waiting.length)}</Pill>}
           {p.last && <span className="muted small">{t.t("web.pulls.last", { when: relative(t, p.last.at), status: t.t(`web.status.${p.last.status}` as never) })}</span>}
@@ -124,6 +129,16 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
           {waiting.length > 1 && (
             <button className="btn ghost" disabled={busy === id} onClick={() => act(id, `/api/repos/${r.repo}/attend/${p.number}/reset-items`)}>
               {t.t("web.pulls.retryAll")}
+            </button>
+          )}
+          {p.handsOff !== "label" && (
+            <button
+              className="btn ghost"
+              disabled={busy === id}
+              title={t.t(p.handsOff ? "web.pulls.resumeActingHint" : "web.pulls.stopActingHint")}
+              onClick={() => act(id, `/api/pulls/${r.repo}/${p.number}/hands-off`, { on: !p.handsOff })}
+            >
+              {t.t(p.handsOff ? "web.pulls.resumeActing" : "web.pulls.stopActing")}
             </button>
           )}
           <button className="btn primary" disabled={busy === id || p.busy || p.draft || r.paused} title={r.paused ? t.t("web.pulls.pausedHint") : p.draft ? t.t("web.pulls.draftHint") : undefined} onClick={() => act(id, `/api/pulls/${r.repo}/${p.number}/attend`)}>
