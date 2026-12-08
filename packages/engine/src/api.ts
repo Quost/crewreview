@@ -181,8 +181,12 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
     // Stop the review or the answer running on one pull request.
     const jobMatch = /^\/api\/jobs\/([a-z0-9._-]+)\/([0-9]+)\/cancel$/.exec(p);
     if (jobMatch && m === "POST") {
-      const stopped = crew.cancelJob(jobMatch[1]!, Number(jobMatch[2]!));
-      return stopped ? json({ ok: true, stopped }) : json({ error: "not-running" }, 404);
+      const [, repo, n] = jobMatch as unknown as [string, string, string];
+      if (!(await crew.knowsRepo(repo))) return json({ error: "not-found" }, 404);
+      const stopped = crew.cancelJob(repo, Number(n));
+      if (stopped) return json({ ok: true, stopped });
+      // Past the point of no return: the push or the post is on its way and can't be taken back.
+      return crew.jobPublishing(repo, Number(n)) ? json({ error: "publishing" }, 409) : json({ error: "not-running" }, 404);
     }
     if (p === "/api/pulls" && m === "GET") return json(await crew.pulls());
     const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss|hands-off)$/.exec(p);
@@ -191,11 +195,12 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const number = Number(n);
       if (action === "attend") {
         const r = await crew.attendNow(repo, number);
-        return "error" in r ? json(r, r.error === "not-found" ? 404 : 409) : json(r);
+        return "error" in r ? json(r, r.error === "not-found" ? 404 : r.error === "host" ? 502 : 409) : json(r);
       }
       if (action === "hands-off") {
         const { on } = await body();
         if (typeof on !== "boolean") return json({ error: "bad-request" }, 400);
+        if (!(await crew.knowsRepo(repo))) return json({ error: "not-found" }, 404);
         return json({ ok: true, cancelled: crew.setHandsOff(repo, number, on) });
       }
       const { key } = await body();
@@ -294,10 +299,11 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
   };
 }
 
-/** Ask the running daemon to cancel the review or answer on one pull request: how many jobs it stopped. */
-export async function cancelRunning(info: ApiInfo, repo: string, number: number): Promise<number> {
+/** Ask the running daemon to cancel the review or answer on one pull request: how many jobs it stopped ("publishing": it's past the point of no return). */
+export async function cancelRunning(info: ApiInfo, repo: string, number: number): Promise<number | "publishing"> {
   const res = await fetch(`${info.url}api/jobs/${encodeURIComponent(repo)}/${number}/cancel`, { method: "POST", headers: { authorization: `Bearer ${info.token}`, "x-crewreview": "1" } });
   if (res.status === 404) return 0;
+  if (res.status === 409) return "publishing";
   if (!res.ok) throw new Error(`the daemon answered ${res.status}`);
   return ((await res.json()) as { stopped: number }).stopped;
 }

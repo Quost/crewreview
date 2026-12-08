@@ -967,7 +967,7 @@
   "job.cancelled": "{repo}#{number}：已被你取消。",
   "autoMerge.why.hands-off": "你已让团队不要处理它",
   "web.now.cancel": "取消",
-  "web.now.cancelHint": "停止这项工作。它的代理会被终止，不会发布或推送任何内容，也不算一次失败的尝试。",
+  "web.now.cancelHint": "在代理工作期间停止这项工作。一旦开始发布（推送、回复、提交评审），就无法再取消。",
   "web.now.cancelGone": "这项工作已经结束了。",
   "web.settings.order": "先处理哪个拉取请求",
   "web.settings.help.order": "团队处理 pull request 的顺序，对审查和回复都适用。最早：最先打开的。最新：最后打开的。最久无动静：最长时间没人动过的。最近有动静：最近被动过的。无论怎么选，叠放的 pull request 总是从最底层开始。",
@@ -987,5 +987,8 @@
   "cli.cmd.cancel": "停止某个 pull request 上正在进行的审查或回复。",
   "cancel.noDaemon": "团队没有在这台电脑上运行，所以没有可取消的内容。",
   "cancel.nothing": "{repo}#{number}：上面没有正在运行的工作。",
-  "cancel.done": "{repo}#{number}：正在取消，其代理正在被终止。"
+  "cancel.done": "{repo}#{number}：正在取消，其代理正在被终止。",
+  "web.now.cancelPublishing": "它已在发布中，现在无法取消。",
+  "web.pulls.error.host": "主机没有返回这个 pull request 的信息。请稍后再试。",
+  "cancel.publishing": "{repo}#{number}：已在发布中，现在无法取消。"
 }

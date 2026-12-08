@@ -201,7 +201,7 @@ crewreview local                                             # review the curren
 
 What it does for each pull request:
 
-- Skips drafts, bots, your own pull requests (`--authors all` reviews them too), a `no-ai-review` or `crewreview:skip` label (or a pull request you marked hands-off in the dashboard), commits it already reviewed, and pushes that only merged the base branch.
+- Skips drafts, bots, your own pull requests (`--authors all` reviews them too), a `no-ai-review` label, a `crewreview:skip` label (`attend.skipLabels`) or a pull request you marked hands-off in the dashboard, commits it already reviewed, and pushes that only merged the base branch.
 - Waits a few minutes for a series of pushes to settle, and for CI to finish.
 - Fetches into its own mirror (your clones are never touched), reads the project rules from the base branch, the description, the discussion so far, CI, and what changed since its last review.
 - Posts one review: inline comments on lines the diff shows, everything else in the summary. Hidden markers let it recognize its own comments later; points already made in the discussion aren't repeated.

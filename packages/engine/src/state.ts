@@ -345,13 +345,6 @@ export class Store {
     this.setMeta(`hands-off:${repo}#${number}`, on ? String(now) : undefined);
   }
 
-  /** Pull requests marked hands-off in one repository, by number. */
-  handsOffIn(repo: string): Set<number> {
-    const prefix = `hands-off:${repo}#`;
-    const rows = this.db.query("SELECT key FROM meta WHERE key LIKE 'hands-off:%'").all() as { key: string }[];
-    return new Set(rows.filter((r) => r.key.startsWith(prefix)).map((r) => Number(r.key.slice(prefix.length))));
-  }
-
   /** The head whose answer you cancelled: the attendant leaves that head alone until it changes or you ask. */
   attendCancelledAt(repo: string, number: number): string | undefined {
     return this.meta(`attend-cancelled:${repo}#${number}`);

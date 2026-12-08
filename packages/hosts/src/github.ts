@@ -24,6 +24,7 @@ function mapPull(p: any): PullRequest {
     baseSha: p.base?.sha,
     labels: (p.labels ?? []).map((l: any) => l.name),
     updatedAt: p.updated_at ?? "",
+    ...(p.created_at ? { createdAt: p.created_at } : {}),
     url: p.html_url ?? "",
     fromFork: Boolean(p.head?.repo && p.base?.repo && p.head.repo.full_name !== p.base.repo.full_name),
     // Only the single pull request carries these; GitHub may still be working it out (null).

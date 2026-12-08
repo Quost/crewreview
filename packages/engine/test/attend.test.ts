@@ -965,6 +965,20 @@ describe("stacks (fake host, real git, no agent needed)", () => {
     expect(JSON.parse(row.payload!).items[0].text).toContain("#70");
     expect((await sh(["rev-list", "--parents", "-n", "1", row.commitSha!], row.worktree!)).split(" ").length).toBe(3);
   });
+
+  test("a hands-off pull request doesn't hold the ones above it", async () => {
+    const a = await commitFile("hoff-a", "main", "hoff-a.ts", "export const a = 1;\n", 80);
+    const b = await commitFile("hoff-b", "hoff-a", "hoff-b.ts", "export const b = 1;\n", 81);
+    const h = writer(fixCart);
+    const { d, repo, ref, store } = await setup(h, { mode: "inbox", conflicts: false });
+    store.setHandsOff(repo.id, 80, true);
+    const host = new StackHost(ref, [mkPr(80, a, "hoff-a"), mkPr(81, b, "hoff-b", { baseRef: "hoff-a" })]);
+    host.threads = [thread("T1", "bia", "Clamp pct.")];
+    const events: DaemonEvent[] = [];
+    await runCycle({ ...d, skipsSaid: new Map() } as unknown as PrDeps, [{ ...repo, review: { ...repo.review, mode: "off" } }], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+    expect(events.filter((e) => e.type === "skip")).toMatchObject([{ number: 80, reason: "hands-off" }]);
+    expect(events.filter((e) => e.type === "attend-outcome")).toMatchObject([{ number: 81, outcome: { kind: "pending" } }]);
+  });
 });
 
 describe("a title the attendant proposes", () => {
@@ -1570,5 +1584,157 @@ describe("cancelling, hands-off and the order of the answers", () => {
     // 61 sits on 60: whatever the order, 60 goes first.
     const stacked = () => [mkPr(60, shaA, "order-a", { updatedAt: at(1) }), mkPr(61, shaB, "order-b", { baseRef: "order-a", updatedAt: at(9) }), mkPr(62, shaC, "order-c", { updatedAt: at(5) })];
     expect(await answered("stale", stacked())).toEqual([60, 61, 62]);
+    // "Oldest" and "newest" go by when the host says it was opened, not by number: #62 was opened first.
+    const created = () => [mkPr(60, shaA, "order-a", { createdAt: at(1) }), mkPr(61, shaB, "order-b", { createdAt: at(2) }), mkPr(62, shaC, "order-c", { createdAt: at(3) })];
+    expect(await answered("oldest", created())).toEqual([62, 61, 60]);
+    expect(await answered("newest", created())).toEqual([60, 61, 62]);
+  });
+
+  /** A writer that answers the first run and waits for a cancel in the second, like an agent still thinking. */
+  function waitsOnRetry() {
+    const answer = writer(fixCart);
+    let release: () => void = () => {};
+    const started = new Promise<void>((r) => (release = r));
+    const h: Harness & { runs: number; killed: boolean } = {
+      ...answer,
+      runs: 0,
+      killed: false,
+      async run(req: RunRequest): Promise<RunResult> {
+        h.runs++;
+        if (h.runs === 1) return answer.run(req);
+        release();
+        await new Promise<void>((resolve) => (req.signal?.aborted ? resolve() : req.signal?.addEventListener("abort", () => resolve(), { once: true })));
+        h.killed = true;
+        return { ok: false, text: "", exitCode: null, durationMs: 1, failure: "aborted", error: "aborted" };
+      },
+    };
+    return { h, started };
+  }
+
+  /** Nothing went out and nothing stays behind, and this head isn't tried again by itself. */
+  async function expectNothingOut(o: { kind: string; attendId?: number }, n: number, sha: string, ctx: Awaited<ReturnType<typeof setup>>, host: FakeHost, branch: string) {
+    expect(o.kind).toBe("cancelled");
+    expect(await sh(["rev-parse", `refs/heads/${branch}`], remote)).toBe(sha);
+    expect(host.replies).toEqual([]);
+    expect(host.comments).toEqual([]);
+    expect(host.resolved).toEqual([]);
+    expect(host.reReviews).toEqual([]);
+    expect(ctx.store.getAttend(o.attendId!)).toMatchObject({ status: "cancelled", error: null });
+    expect(ctx.store.attendCancelledAt(ctx.repo.id, n)).toBe(sha);
+    expect(ctx.store.blockedItems(ctx.repo.id, n)).toEqual([]);
+    expect(existsSync(join(ctx.dirs.state, "work")) ? readdirSync(join(ctx.dirs.state, "work")) : []).toEqual([]);
+  }
+
+  test("cancelled during the second run after a failed check: nothing is committed, pushed or posted", async () => {
+    const sha = await branchAt("cancel-retry", 70);
+    const { h, started } = waitsOnRetry();
+    const ctx = await setup(h, { mode: "auto", validate: ["exit 3"] });
+    const control = new JobControl();
+    const host = new FakeHost(ctx.ref, mkPr(70, sha, "cancel-retry"), [thread("T1", "bia", "A pct above 1 gives a negative total.")]);
+    const running = attendPullRequest({ ...ctx.d, control }, { repo: ctx.repo, host, token: "t" }, 70, "auto");
+    await started;
+    expect(control.cancel(ctx.repo.id, 70)).toBe(1);
+    const o = await running;
+    expect(h.killed).toBe(true);
+    expect(h.runs).toBe(2);
+    await expectNothingOut(o, 70, sha, ctx, host, "cancel-retry");
+  }, 30_000);
+
+  test("cancelled while the checks run: they are killed, and nothing is committed, pushed or posted", async () => {
+    const sha = await branchAt("cancel-check", 71);
+    const marker = join(root, "check-71-started");
+    const ctx = await setup(writer(fixCart), { mode: "auto", validate: [`touch ${marker} && sleep 25`] });
+    const control = new JobControl();
+    const host = new FakeHost(ctx.ref, mkPr(71, sha, "cancel-check"), [thread("T1", "bia", "A pct above 1 gives a negative total.")]);
+    const began = Date.now();
+    const running = attendPullRequest({ ...ctx.d, control }, { repo: ctx.repo, host, token: "t" }, 71, "auto");
+    while (!existsSync(marker)) await new Promise((r) => setTimeout(r, 25));
+    expect(control.cancel(ctx.repo.id, 71)).toBe(1);
+    const o = await running;
+    expect(Date.now() - began).toBeLessThan(20_000); // the sleep was killed, not waited for
+    await expectNothingOut(o, 71, sha, ctx, host, "cancel-check");
+  }, 30_000);
+
+  test("cancelled before the agent starts (fetching, picking one): this head is still recorded as cancelled", async () => {
+    const sha = await branchAt("cancel-late", 72);
+    const control = new JobControl();
+    // The host is asked who can push before an agent is picked; the cancel arrives there, with no agent to kill yet.
+    class Impatient extends FakeHost {
+      override async permission(user: string) {
+        control.cancel("acme-shop", 72);
+        return super.permission(user);
+      }
+    }
+    const h = writer(fixCart);
+    const ctx = await setup(h, { mode: "auto" });
+    const host = new Impatient(ctx.ref, mkPr(72, sha, "cancel-late"), [thread("T1", "bia", "Clamp pct.")]);
+    const o = await attendPullRequest({ ...ctx.d, control }, { repo: ctx.repo, host, token: "t" }, 72, "auto");
+    // Before anything started: no run row, the agent never ran, yet this head is recorded as cancelled.
+    expect(o).toEqual({ kind: "cancelled" });
+    expect(h.prompts).toEqual([]);
+    expect(await sh(["rev-parse", "refs/heads/cancel-late"], remote)).toBe(sha);
+    expect(ctx.store.attendCancelledAt(ctx.repo.id, 72)).toBe(sha);
+    expect(ctx.store.attending(ctx.repo.id, 72)).toBe(false);
+  });
+
+  test("once it publishes, cancel does nothing: the push, the replies and the resolve all finish", async () => {
+    const sha = await branchAt("cancel-publish", 73);
+    let entered: () => void = () => {};
+    const inReply = new Promise<void>((r) => (entered = r));
+    let open: () => void = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    class Slow extends FakeHost {
+      override async reply(pr: PullRequest, threadId: string, body: string) {
+        entered();
+        await gate;
+        return super.reply(pr, threadId, body);
+      }
+    }
+    const ctx = await setup(writer(fixCart), { mode: "auto" });
+    const control = new JobControl();
+    const host = new Slow(ctx.ref, mkPr(73, sha, "cancel-publish"), [thread("T1", "bia", "A pct above 1 gives a negative total.")]);
+    const running = attendPullRequest({ ...ctx.d, control }, { repo: ctx.repo, host, token: "t" }, 73, "auto");
+    await inReply;
+    expect(control.publishing(ctx.repo.id, 73)).toBe(true);
+    expect(control.cancel(ctx.repo.id, 73)).toBe(0);
+    open();
+    const o = await running;
+    expect(o).toMatchObject({ kind: "done", replies: 1, resolved: 1 });
+    expect(await sh(["rev-parse", "refs/heads/cancel-publish"], remote)).not.toBe(sha);
+    expect(host.resolved).toEqual(["T1"]);
+    expect(ctx.store.attendCancelledAt(ctx.repo.id, 73)).toBeUndefined();
+    expect(control.running(ctx.repo.id, 73)).toBe(false);
+  });
+
+  test("the lock refuses a job that was already cancelled, and is harmless to take twice", () => {
+    const control = new JobControl();
+    const a = control.begin("r", 1);
+    expect(a.lock()).toBe(true);
+    expect(a.lock()).toBe(true);
+    expect(control.cancel("r", 1)).toBe(0);
+    expect(a.cancelled()).toBe(false);
+    a.end();
+    const b = control.begin("r", 2);
+    expect(control.cancel("r", 2)).toBe(1);
+    expect(b.lock()).toBe(false);
+    expect(control.publishing("r", 2)).toBe(false);
+    b.end();
+  });
+
+  test("publishing an approved fix takes the lock too, and a job cancelled before it publishes nothing", async () => {
+    const sha = await branchAt("cancel-approve", 74);
+    const ctx = await setup(writer(fixCart), { mode: "inbox" });
+    const host = new FakeHost(ctx.ref, mkPr(74, sha, "cancel-approve"), [thread("T1", "bia", "A pct above 1 gives a negative total.")]);
+    const target = { repo: ctx.repo, host, token: "t" };
+    const o = await attendPullRequest(ctx.d, target, 74, "inbox");
+    const attendId = (o as { attendId: number }).attendId;
+    const control = new JobControl();
+    const job = control.begin(ctx.repo.id, 74);
+    control.cancel(ctx.repo.id, 74);
+    expect(await publishAttend({ ...ctx.d, lock: () => job.lock() }, target, attendId)).toEqual({ kind: "cancelled", attendId });
+    expect(ctx.store.getAttend(attendId)?.status).toBe("pending");
+    expect(host.replies).toEqual([]);
+    expect(await sh(["rev-parse", "refs/heads/cancel-approve"], remote)).toBe(sha);
+    job.end();
   });
 });

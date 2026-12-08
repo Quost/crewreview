@@ -987,7 +987,7 @@
   "job.cancelled": "{repo}#{number}: cancelado por você.",
   "autoMerge.why.hands-off": "você pediu para a equipe não mexer nele",
   "web.now.cancel": "Cancelar",
-  "web.now.cancelHint": "Interrompe este trabalho. Os agentes são parados, nada é publicado nem enviado, e isso não conta como tentativa que falhou.",
+  "web.now.cancelHint": "Interrompe este trabalho enquanto os agentes trabalham. Quando ele começa a publicar (o push, as respostas, o envio), não dá mais para cancelar.",
   "web.now.cancelGone": "Esse trabalho já tinha terminado.",
   "web.settings.order": "Qual pull request vai primeiro",
   "web.settings.help.order": "A ordem em que a equipe pega os pull requests, nas revisões e nas respostas. Mais antigo: o aberto há mais tempo. Mais novo: o aberto por último. Mais tempo sem atividade: o que ninguém mexe há mais tempo. Atividade mais recente: o mexido por último. Uma pilha sempre vai de baixo para cima, qualquer que seja a escolha.",
@@ -1007,5 +1007,8 @@
   "cli.cmd.cancel": "Interrompe a revisão ou a resposta em andamento num pull request.",
   "cancel.noDaemon": "A equipe não está rodando neste computador, então não há nada para cancelar.",
   "cancel.nothing": "{repo}#{number}: nada está rodando nele.",
-  "cancel.done": "{repo}#{number}: cancelando. Os agentes estão sendo parados."
+  "cancel.done": "{repo}#{number}: cancelando. Os agentes estão sendo parados.",
+  "web.now.cancelPublishing": "Já está publicando, então não dá para cancelar agora.",
+  "web.pulls.error.host": "O host não respondeu para este pull request. Tente de novo em instantes.",
+  "cancel.publishing": "{repo}#{number}: já está publicando, então não dá para cancelar agora."
 }

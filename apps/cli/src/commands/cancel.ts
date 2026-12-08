@@ -14,6 +14,7 @@ export async function cancel(c: Ctx, repoArg: string | undefined, numberArg: str
   const info = await readApiInfo(c.dirs.state);
   if (!info) return (c.err(t.t("cancel.noDaemon")), 1);
   const stopped = await cancelRunning(info, repo.id, number).catch((e) => (c.err(t.t("error.host", { message: e instanceof Error ? e.message : String(e) })), -1));
+  if (stopped === "publishing") return (c.out(t.t("cancel.publishing", { repo: repo.id, number })), 1);
   if (stopped < 0) return 1;
   if (stopped === 0) return (c.out(t.t("cancel.nothing", { repo: repo.id, number })), 1);
   c.out(t.t("cancel.done", { repo: repo.id, number }));

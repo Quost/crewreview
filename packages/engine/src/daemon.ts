@@ -79,6 +79,11 @@ function saySkip(d: PrDeps, log: (e: DaemonEvent) => void, repo: string, pr: Pul
   d.skipsSaid?.set(key, said);
 }
 
+/** The labels a pull request carries now (the listing may be minutes old); the listed ones when the host can't say. */
+async function freshLabels(item: Due): Promise<string[]> {
+  return (await item.target.host.getPullRequest(item.pr.number).catch(() => item.pr)).labels;
+}
+
 /** One pass over every linked repository: find what's due, review the oldest first, up to the cycle limit. */
 export async function runCycle(
   d: PrDeps,
@@ -132,7 +137,7 @@ export async function runCycle(
       }
       // The pull request that merges first leads its stack: while it holds the stack, the ones above it wait.
       const held = new Set<number>();
-      for (const pr of orderWork(open, d.config.schedule.order, (p) => ({ pr: p, repo: repo.id, opened: p.number, updated: when(p.updatedAt, 0) }))) {
+      for (const pr of orderWork(open, d.config.schedule.order, (p) => ({ pr: p, repo: repo.id, opened: when(p.createdAt ?? "", p.number), updated: when(p.updatedAt, 0) }))) {
         if (attended >= d.config.attend.maxPerCycle || d.signal?.aborted) break;
         if (pr.author.toLowerCase() !== me || pr.draft) continue;
         // Marked by you, or carrying the skip label: the crew doesn't answer it and doesn't auto-merge it. What it
@@ -209,8 +214,9 @@ export async function runCycle(
       for (const pr of await target.host.listOpenPullRequests()) {
         // A head the crew sees for the first time dates from the host's last update, not from now: a repository
         // linked a moment ago has pull requests pushed days ago, which don't need to settle.
-        if (d.store.handsOff(repo.id, pr.number)) {
-          saySkip(d, log, repo.id, pr, "hands-off");
+        const off = handsOff({ marked: d.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
+        if (off) {
+          saySkip(d, log, repo.id, pr, off === "marked" ? "hands-off" : "label");
           continue;
         }
         const firstSeen = d.store.firstSeen(repo.id, pr.number, pr.headSha, Math.min(now(), Date.parse(pr.updatedAt) || now()));
@@ -242,10 +248,18 @@ export async function runCycle(
     }
   }
   // In the order the settings ask for (the oldest first by default); a stack still goes bottom up.
-  const queue = orderWork(due, d.config.schedule.order, (x) => ({ pr: x.pr, repo: x.target.repo.id, opened: x.firstSeen, updated: when(x.pr.updatedAt, x.firstSeen) }));
+  const queue = orderWork(due, d.config.schedule.order, (x) => ({ pr: x.pr, repo: x.target.repo.id, opened: when(x.pr.createdAt ?? "", x.firstSeen), updated: when(x.pr.updatedAt, x.firstSeen) }));
   let reviewed = 0;
+  let dropped = 0;
   for (const item of queue.slice(0, d.config.schedule.maxReviewsPerCycle)) {
     if (d.signal?.aborted) break;
+    // You may have marked it (or labelled it on the host) since it was listed, while the reviews before it ran.
+    const off = handsOff({ marked: d.store.handsOff(item.target.repo.id, item.pr.number), labels: await freshLabels(item), skipLabels: item.target.repo.attend.skipLabels });
+    if (off) {
+      saySkip(d, log, item.target.repo.id, item.pr, off === "marked" ? "hands-off" : "label");
+      dropped++;
+      continue;
+    }
     log({ type: "start", repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, sha: item.pr.headSha });
     const mode = item.target.repo.review.mode === "auto" ? "auto" : "inbox";
     const job = { repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, kind: "review" as const };
@@ -261,7 +275,7 @@ export async function runCycle(
     if (outcome.kind === "harness") break; // no reviewer available: no point trying the rest
     reviewed++;
   }
-  const waiting = Math.max(0, queue.length - reviewed);
+  const waiting = Math.max(0, queue.length - reviewed - dropped);
   const checked = new Set([...active, ...repos.filter((r) => r.attend.mode !== "off")].map((r) => r.id));
   for (const id of offline) checked.delete(id);
   log({ type: "cycle", repos: checked.size, reviewed, waiting, ...(offline.size ? { offline: [...offline] } : {}) });

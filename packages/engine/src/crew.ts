@@ -291,6 +291,16 @@ export class CrewDaemon {
     return stopped;
   }
 
+  /** Whether a job on this pull request has started publishing: cancelling it does nothing any more. */
+  jobPublishing(repo: string, number: number): boolean {
+    return this.control.publishing(repo, number);
+  }
+
+  /** Whether `repo` is a linked repository (one that has pull requests), as the dashboard names it. */
+  async knowsRepo(repo: string): Promise<boolean> {
+    return (await this.repos()).some((r) => r.id === repo && !isOrg(r));
+  }
+
   /**
    * Tell the crew to leave a pull request alone (or take it back): it isn't reviewed, answered or auto-merged until
    * you unmark it. Marking it also cancels whatever is running on it. Returns how many jobs that stopped.
@@ -901,7 +911,7 @@ export class CrewDaemon {
    * Answer one pull request now, as the check would, in the repository's mode. It runs in the background: the activity
    * log and the pull requests page show how it went.
    */
-  async attendNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "no-token" | "busy" | "hands-off" }> {
+  async attendNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "no-token" | "busy" | "hands-off" | "host" }> {
     const repo = (await this.repos()).find((r) => r.id === repoId && !isOrg(r));
     if (!repo) return { error: "not-found" };
     if (repo.attend.mode === "off") return { error: "off" };
@@ -911,8 +921,10 @@ export class CrewDaemon {
     if (this.o.store.handsOff(repoId, number)) return { error: "hands-off" };
     const target = await connect(repo, this.o.version);
     if ("error" in target) return { error: "no-token" };
-    const labels = (await target.host.getPullRequest(number).catch(() => undefined))?.labels ?? [];
-    if (handsOff({ marked: false, labels, skipLabels: repo.attend.skipLabels })) return { error: "hands-off" };
+    // Without the pull request's labels there's no telling whether it carries the skip label: it isn't worked on blind.
+    const current = await target.host.getPullRequest(number).catch(() => undefined);
+    if (!current) return { error: "host" };
+    if (handsOff({ marked: false, labels: current.labels, skipLabels: repo.attend.skipLabels })) return { error: "hands-off" };
     // Asking for it is the way back from a cancelled answer.
     this.o.store.setAttendCancelledAt(repoId, number, undefined);
     this.attendingNow.add(key);

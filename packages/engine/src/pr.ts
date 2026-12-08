@@ -35,6 +35,8 @@ export interface PrDeps {
   control?: JobControl;
   /** Set for the length of a job: you cancelled it (a failed run then isn't a failure). */
   cancelled?: () => boolean;
+  /** Set for the length of a job: takes the point of no return before publishing. False: cancelled, don't publish. */
+  lock?: () => boolean;
   onEvent?: (e: ReviewEvent) => void;
   /** Like onEvent, with the job it belongs to (the daemon uses it for the live board). */
   onJobEvent?: (job: JobRef, e: ReviewEvent) => void;
@@ -142,13 +144,7 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
   const job = d.control?.begin(x.repo.id, number);
   if (!job) return reviewOne(d, x, number, mode, opts);
   try {
-    const outcome = await reviewOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled() }, x, number, mode, opts);
-    // The agents were stopped, so the run ended in failure: it was cancelled, not failed.
-    if (job.cancelled() && outcome.kind === "failed") {
-      if (outcome.reviewId !== undefined) d.store.update(outcome.reviewId, { status: "cancelled", error: null });
-      return { kind: "cancelled", reviewId: outcome.reviewId };
-    }
-    return outcome;
+    return await reviewOne({ ...d, signal: jobSignal(d.signal, job), cancelled: () => job.cancelled(), lock: () => job.lock() }, x, number, mode, opts);
   } finally {
     job.end();
   }
@@ -242,7 +238,7 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
       d.version,
     );
     // Cancelled while it finished: whatever it found isn't posted or parked.
-    if (d.cancelled?.()) throw new Error("cancelled");
+    if (d.cancelled?.()) return stopped(d, reviewId);
     await writeFile(join(report.jobDir, "report.md"), renderMarkdown(report, d.ui));
     if (mode === "dry-run") return { kind: "dry-run", report };
 
@@ -251,8 +247,13 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
       d.store.update(reviewId!, { status: "pending" });
       return { kind: "pending", reviewId: reviewId!, findings: report.findings.length, event: report.verdict.event };
     }
-    return await postReview(d, x, reviewId!);
+    const posted = await postReview(d, x, reviewId!);
+    // Cancelled just before it was posted (the lock refused): nothing went out.
+    return posted.kind === "cancelled" ? stopped(d, reviewId) : posted;
   } catch (e) {
+    // Only the run phase can end here as cancelled: once posting starts the job is locked and can't be cancelled, and
+    // a failure of the post is reported as it is.
+    if (d.cancelled?.()) return stopped(d, reviewId);
     if (e instanceof ReviewError && e.code === "diff-too-large") {
       // Not a failure: the same commit would be just as large next time. Skipped, so it isn't tried again.
       if (reviewId !== undefined) d.store.update(reviewId, { status: "skipped", note: "too-large" });
@@ -264,10 +265,18 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
   }
 }
 
+/** The run was cancelled by you: recorded as such, not as a failure. */
+function stopped(d: PrDeps, reviewId: number | undefined): PrOutcome {
+  if (reviewId !== undefined) d.store.update(reviewId, { status: "cancelled", error: null });
+  return { kind: "cancelled", reviewId };
+}
+
 /** Post a finished review. Refuses when the pull request moved on since: the review would describe old code. */
 export async function postReview(d: PrDeps, x: PrTarget, reviewId: number): Promise<PrOutcome> {
   const row = d.store.get(reviewId);
   if (!row?.jobDir) return { kind: "failed", reviewId, error: "no report for this review" };
+  // Past this point cancelling does nothing: the post may already be on its way.
+  if (d.lock && !d.lock()) return { kind: "cancelled", reviewId };
   // Two approvals at once (the dashboard and the terminal, a double click) must not post it twice: the first one takes
   // the row, the other finds it taken.
   const taken = { kind: "failed", reviewId, error: "this review is already being posted" } as const;

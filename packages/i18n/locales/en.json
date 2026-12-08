@@ -987,7 +987,7 @@
   "job.cancelled": "{repo}#{number}: cancelled by you.",
   "autoMerge.why.hands-off": "you told the crew to leave it alone",
   "web.now.cancel": "Cancel",
-  "web.now.cancelHint": "Stop this job. Its agents are stopped, nothing is posted or pushed, and it doesn't count as a failed try.",
+  "web.now.cancelHint": "Stop this job while its agents are working. Once it starts publishing (the push, the replies, the post) it can't be cancelled.",
   "web.now.cancelGone": "That job had already finished.",
   "web.settings.order": "Which pull request goes first",
   "web.settings.help.order": "The order the crew takes pull requests in, for reviews and for answers. Oldest: opened first. Newest: opened last. Longest without activity: the one nobody touched for the longest time. Most recent activity: the one touched last. A stack always goes from the bottom up, whatever you pick.",
@@ -1007,5 +1007,8 @@
   "cli.cmd.cancel": "Stop the review or answer running on a pull request.",
   "cancel.noDaemon": "The crew isn't running on this computer, so there's nothing to cancel.",
   "cancel.nothing": "{repo}#{number}: nothing is running on it.",
-  "cancel.done": "{repo}#{number}: cancelling. Its agents are being stopped."
+  "cancel.done": "{repo}#{number}: cancelling. Its agents are being stopped.",
+  "web.now.cancelPublishing": "It's already publishing, so it can't be cancelled now.",
+  "web.pulls.error.host": "The host didn't answer for this pull request. Try again in a moment.",
+  "cancel.publishing": "{repo}#{number}: it's already publishing, so it can't be cancelled now."
 }

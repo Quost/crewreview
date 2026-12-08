@@ -987,7 +987,7 @@
   "job.cancelled": "{repo}#{number}: von dir abgebrochen.",
   "autoMerge.why.hands-off": "du hast das Team gebeten, es nicht anzufassen",
   "web.now.cancel": "Abbrechen",
-  "web.now.cancelHint": "Stoppt diese Aufgabe. Ihre Agenten werden beendet, nichts wird veröffentlicht oder gepusht, und es zählt nicht als fehlgeschlagener Versuch.",
+  "web.now.cancelHint": "Stoppt diese Aufgabe, solange ihre Agenten arbeiten. Sobald sie veröffentlicht (Push, Antworten, Beitrag), lässt sie sich nicht mehr abbrechen.",
   "web.now.cancelGone": "Diese Aufgabe war bereits beendet.",
   "web.settings.order": "Welcher Pull Request zuerst drankommt",
   "web.settings.help.order": "Die Reihenfolge, in der das Team Pull Requests aufgreift, bei Reviews und bei Antworten. Älteste: zuerst geöffnet. Neueste: zuletzt geöffnet. Am längsten ohne Aktivität: der, den am längsten niemand angefasst hat. Neueste Aktivität: der zuletzt bearbeitete. Ein Stapel läuft immer von unten nach oben, egal was Sie wählen.",
@@ -1007,5 +1007,8 @@
   "cli.cmd.cancel": "Bricht das laufende Review oder die laufende Antwort zu einem Pull Request ab.",
   "cancel.noDaemon": "Das Team läuft auf diesem Computer nicht, es gibt also nichts abzubrechen.",
   "cancel.nothing": "{repo}#{number}: Dazu läuft gerade nichts.",
-  "cancel.done": "{repo}#{number}: wird abgebrochen. Die Agenten werden gestoppt."
+  "cancel.done": "{repo}#{number}: wird abgebrochen. Die Agenten werden gestoppt.",
+  "web.now.cancelPublishing": "Sie veröffentlicht bereits und kann jetzt nicht mehr abgebrochen werden.",
+  "web.pulls.error.host": "Der Host hat für diesen Pull Request nicht geantwortet. Versuche es gleich noch einmal.",
+  "cancel.publishing": "{repo}#{number}: wird bereits veröffentlicht und kann jetzt nicht mehr abgebrochen werden."
 }

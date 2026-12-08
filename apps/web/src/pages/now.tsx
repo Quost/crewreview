@@ -30,6 +30,7 @@ export function NowPage({ live, onCheckNow }: { live: Live; onCheckNow: () => vo
       await api.post(`/api/jobs/${repo}/${number}/cancel`);
     } catch (e: any) {
       if (e?.body?.error === "not-running") setNote(t.t("web.now.cancelGone"));
+      else if (e?.body?.error === "publishing") setNote(t.t("web.now.cancelPublishing"));
     } finally {
       setCancelling(undefined);
     }

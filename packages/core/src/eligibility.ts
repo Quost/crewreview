@@ -15,6 +15,8 @@ export interface PullRequest {
   baseSha?: string;
   labels: string[];
   updatedAt: string;
+  /** When the host says it was opened (ISO). Optional: the crew falls back to when it first saw it. */
+  createdAt?: string;
   url: string;
   fromFork: boolean;
   /** GitLab needs these to place inline comments. */
@@ -48,7 +50,7 @@ export interface ReviewRules {
 
 export const DEFAULT_RULES: ReviewRules = {
   authors: "others",
-  skipLabels: ["no-ai-review", "crewreview:skip"],
+  skipLabels: ["no-ai-review"],
   baseBranches: [],
   settleMs: 3 * 60_000,
   ciMaxWaitMs: 45 * 60_000,
