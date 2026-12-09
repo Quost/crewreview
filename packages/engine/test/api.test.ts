@@ -80,6 +80,43 @@ describe("local API", () => {
     await saveRepos(reposFile(dirs), []);
   });
 
+  test("how comments look: a repository's own style and labels, null to follow the global ones, bad input refused", async () => {
+    const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
+    await saveRepos(reposFile(dirs), [newRepoEntry(repoRef("github", "github.com", "acme/shop"))]);
+    const set = (review: unknown, attend?: unknown) => fetch(`${server.url}api/repos/acme-shop`, { method: "PATCH", headers: h, body: JSON.stringify({ review, attend }) });
+    const now = async () => (await loadRepos(reposFile(dirs)))[0]!;
+    expect((await set({ severityStyle: "custom", requestSelf: "on-start", labels: { severity: { blocker: { icon: "🛑", label: " Stop " } }, category: { ui: { icon: "" } } } })).status).toBe(200);
+    expect((await now()).review).toMatchObject({ severityStyle: "custom", requestSelf: "on-start", labels: { severity: { blocker: { icon: "🛑", label: "Stop" } } } });
+    expect((await now()).review.labels?.category).toBeUndefined();
+    // Refused and left as it was.
+    const bad = await set({ labels: { severity: { blocker: { icon: "[a](http://x.y)" } } } });
+    expect([bad.status, ((await bad.json()) as { field: string }).field]).toEqual([400, "review.labels"]);
+    expect((await set({ severityStyle: "neon" })).status).toBe(400);
+    expect((await set({ requestSelf: "sometimes" })).status).toBe(400);
+    expect((await now()).review.severityStyle).toBe("custom");
+    await set({ severityStyle: null, requestSelf: null, labels: null });
+    const back = (await now()).review;
+    expect([back.severityStyle, back.requestSelf, back.labels]).toEqual([undefined, undefined, undefined]);
+    // The answer side: who is asked to look again.
+    await set({}, { reReviewWho: "all", reReview: false });
+    expect((await now()).attend).toMatchObject({ reReviewWho: "all", reReview: false });
+    await saveRepos(reposFile(dirs), []);
+  });
+
+  test("the labels preview renders what would be posted, and the settings carry the labels", async () => {
+    const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
+    const res = await fetch(`${server.url}api/labels/preview`, { method: "POST", headers: h, body: JSON.stringify({ style: "custom", language: "pt-BR", labels: { severity: { nit: { icon: "·" } }, category: { tests: { icon: "🧪" } } } }) });
+    const p = (await res.json()) as { summary: string; findings: { severity: string; heading: string }[] };
+    expect(p.summary).toContain("· detalhe: 1");
+    expect(p.findings[1]!.heading).toContain("Correção, 🧪 Testes");
+    expect((await fetch(`${server.url}api/labels/preview`, { method: "POST", headers: h, body: JSON.stringify({ style: "custom", labels: { severity: { nit: { icon: "<b>" } } } }) })).status).toBe(400);
+    expect((await fetch(`${server.url}api/labels/preview`, { method: "POST", headers: h, body: JSON.stringify({ style: "x" }) })).status).toBe(400);
+    const s = (await (await fetch(`${server.url}api/settings`, { headers: auth() })).json()) as { values: Record<string, unknown>; labels: unknown };
+    expect(s.values["review.severityStyle"]).toBe("crewreview");
+    expect(s.values["review.requestSelf"]).toBe("off");
+    expect(s.labels).toEqual({});
+  });
+
   test("tasks: none yet, a task on a repository that isn't linked, an unknown task, a malformed id", async () => {
     const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
     expect(await (await fetch(`${server.url}api/tasks`, { headers: auth() })).json()).toEqual([]);

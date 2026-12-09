@@ -13,6 +13,7 @@ export * from "./repos.ts";
 export * from "./state.ts";
 export * from "./mirror.ts";
 export * from "./publish.ts";
+export * from "./request-self.ts";
 export * from "./pr.ts";
 export * from "./daemon.ts";
 export * from "./harnesses.ts";

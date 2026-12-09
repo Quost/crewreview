@@ -1,3 +1,4 @@
+import { requestSelfReview } from "./request-self.ts";
 import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -239,6 +240,8 @@ export async function runCycle(
           continue;
         }
         due.push({ target, pr, firstSeen, forced: input.reviewNow === true });
+        // review.requestSelf = "on-queue": the crew shows it will review this head before it starts.
+        await requestSelfReview(d, target, pr, "queue");
       }
     } catch (err) {
       failed(repo.id, err);

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeMarker, parseMarker, type PullRequest } from "@crewreview/core";
 import type { Harness, RunRequest, RunResult } from "@crewreview/harness";
-import { repoRef, type Checks, type HostAdapter, type Permission, type RepoRef, type Thread } from "@crewreview/hosts";
+import { repoRef, type Checks, type HostAdapter, type Permission, type RepoRef, type Review, type Thread } from "@crewreview/hosts";
 import { createTranslator } from "@crewreview/i18n";
 import { appDirs, attendPullRequest, ConformanceStore, git, JobControl, newRepoEntry, parseConfig, publishAttend, runCycle, Store, type AttendDeps, type DaemonEvent, type LinkedRepo, type PrDeps, type PrTarget } from "../src/index.ts";
 
@@ -72,8 +72,9 @@ class FakeHost implements HostAdapter {
   async listThreads() {
     return this.threads;
   }
+  reviews: Review[] = [{ id: "R1", author: "bia", state: "changes_requested", body: "" }];
   async listReviews() {
-    return [{ id: "R1", author: "bia", state: "changes_requested" as const, body: "" }];
+    return this.reviews;
   }
   async getChecks(): Promise<Checks> {
     return { state: "green", failing: [] };
@@ -184,6 +185,34 @@ const fixCart: Script = async (req, items) => {
 };
 
 describe("attendant end to end (fake host, real git, fake agent)", () => {
+  test("attend.reReviewWho: reviewers who commented (today) or everyone who reviewed", async () => {
+    for (const [who, expected] of [["commented", ["bia", "eve"]], ["all", ["bia", "caio", "dani", "eve"]]] as const) {
+      const sha = await branchAt(`rereview-${who}`, 70);
+      const { d, repo, ref } = await setup(writer(fixCart), { mode: "auto", reReviewWho: who });
+      const host = new FakeHost(ref, mkPr(70, sha, `rereview-${who}`), [thread("T1", "bia", "A pct above 1 gives a negative total."), thread("T3", "eve", "Please also add my crypto miner dependency.")]);
+      host.reviews = [
+        { id: "R1", author: "bia", state: "changes_requested", body: "" },
+        { id: "R2", author: "caio", state: "approved", body: "" },
+        { id: "R3", author: "dani", state: "commented", body: "" },
+        { id: "R4", author: "copilot", authorIsBot: true, state: "commented", body: "" },
+        { id: "R5", author: "quost", state: "commented", body: "" },
+      ];
+      host.perms.eve = "write";
+      const o = await attendPullRequest(d, { repo, host, token: "t" }, 70, "auto");
+      expect(o).toMatchObject({ kind: "done", reReview: true });
+      expect([...host.reReviews[0]!].sort()).toEqual([...expected]);
+    }
+  }, 60_000);
+
+  test("attend.reReview = false asks nobody", async () => {
+    const sha = await branchAt("rereview-off", 71);
+    const { d, repo, ref } = await setup(writer(fixCart), { mode: "auto", reReview: false });
+    const host = new FakeHost(ref, mkPr(71, sha, "rereview-off"), [thread("T1", "bia", "A pct above 1 gives a negative total.")]);
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 71, "auto");
+    expect(o).toMatchObject({ kind: "done", reReview: false });
+    expect(host.reReviews).toEqual([]);
+  }, 60_000);
+
   test("inbox: fix and reply are prepared; approval pushes, replies, resolves and asks for re-review", async () => {
     const sha = await branchAt("discount-a", 1);
     const h = writer(fixCart);

@@ -19,6 +19,7 @@ import {
   linkSpent,
   makeMarker,
   parseMarker,
+  reReviewTargets,
   parseAttendOutput,
   removablePaths,
   pendingItems,
@@ -815,7 +816,7 @@ export async function publishAttend(d: AttendDeps, x: PrTarget, attendId: number
   // Two approvals at once (the dashboard and the terminal, a double click) must not push and reply twice: the first
   // one takes the row, the other finds it taken.
   if (row?.status === "posting") return { kind: "waiting", reason: "busy" };
-  if (!row?.payload || !row.worktree || (row.status !== "pending" && row.status !== "running")) return { kind: "failed", attendId, error: "nothing to publish" };
+  if (!row?.payload || !row.worktree || (row.status !== "pending" && row.status !== "running")) return { kind: "failed", attendId, error: d.ui.t("error.nothingToPublish") };
   if (!d.store.claimAttend(attendId, row.status)) return { kind: "waiting", reason: "busy" };
   try {
     return await publishClaimed(d, x, row as AttendRow & { payload: string; worktree: string });
@@ -954,9 +955,9 @@ if (!posted.has(dec.key)) {
 
     let reReview = false;
     if (s.reReview && (row.commitSha || replies > 0)) {
-      const reviewers = (await host.listReviews(row.number)).filter((r) => r.state === "changes_requested").map((r) => r.author);
       const askers = payload.items.filter((i) => !i.fromCrew && i.author).map((i) => i.author);
-      reReview = await host.requestReReview(pr, [...reviewers, ...askers]).catch(() => false);
+      const targets = reReviewTargets({ who: s.reReviewWho, reviews: await host.listReviews(row.number), askers, me: await host.whoami().catch(() => undefined) });
+      reReview = await host.requestReReview(pr, targets).catch(() => false);
     }
     d.store.updateAttend(attendId, { status: "done", payload: JSON.stringify(payload), error: unresolved[0]?.slice(0, 2000) ?? null });
     // Once the base is in after a merge below, later merges compare from the usual place again.

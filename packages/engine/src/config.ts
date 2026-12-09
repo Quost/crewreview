@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
+import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, LabelOverridesSchema, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -228,8 +228,16 @@ export const ConfigSchema = z
         verifierRaise: z.boolean().default(true),
         /** fast, standard or gate (see REVIEW_PROFILES). */
         profile: z.enum(REVIEW_PROFILES).default("standard"),
-        /** How severities look in posts: crewreview (🔴 🟠 🟡 ⚪) or signs (⛔ ⚠ 💅). */
-        severityStyle: z.enum(["crewreview", "signs"]).default("crewreview"),
+        /** How severities look in posts: crewreview (🔴 🟠 🟡 ⚪), signs (⛔ ⚠ 💅) or custom (from review.labels). */
+        severityStyle: z.enum(SEVERITY_STYLES).default("crewreview"),
+        /**
+         * Icons and names in posts, per severity (with severityStyle = "custom") and per category (the lens names, with any
+         * style). Unset: the translated names in the comment language. A repository may override single entries.
+         * [review.labels.severity.blocker] icon = "🛑", label = "Must fix"; [review.labels.category.security] icon = "🔒"
+         */
+        labels: LabelOverridesSchema.default({}),
+        /** Add the crew's own account as a requested reviewer: off, on-start (when it starts a review) or on-queue (as soon as it sees the head). */
+        requestSelf: z.enum(REQUEST_SELF).default("off"),
         /** At most this many nits go inline; the rest are listed in one line of the summary. */
         maxNits: z.number().int().min(0).default(5),
         /** Language the agents write findings in. Unset: the interface language. */

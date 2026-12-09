@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_PROFILES, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, iconProblem, labelProblem, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -26,6 +26,8 @@ export const EDITABLE = {
   "review.trigger": "trigger",
   "review.askLabel": "label",
   "review.profile": "profile",
+  "review.severityStyle": "style",
+  "review.requestSelf": "requestSelf",
   "review.policy.allowApprove": "flag",
   "attend.quiet": "duration",
   "attend.maxPerCycle": "count",
@@ -46,6 +48,18 @@ export const EDITABLE = {
 
 export type EditableKey = keyof typeof EDITABLE;
 
+/** `review.labels.severity.blocker.icon`: one icon or name in "How comments look", by severity or category (lens id). */
+const LABEL_KEY = /^review\.labels\.(severity|category)\.([A-Za-z0-9][A-Za-z0-9_-]{0,63})\.(icon|label)$/;
+
+/** What kind of value a setting holds, for the fixed ones and for the label entries. */
+export function kindOf(key: string): string | undefined {
+  if (key in EDITABLE) return EDITABLE[key as EditableKey];
+  const m = LABEL_KEY.exec(key);
+  if (!m) return undefined;
+  if (m[1] === "severity" && !(SEVERITIES as readonly string[]).includes(m[2]!)) return undefined;
+  return m[3] === "icon" ? "icon?" : "labelText?";
+}
+
 /** A number typed or sent: empty or blank text is no number (it would read as 0), not a value to save. */
 function whole(key: string, value: unknown): number {
   if (typeof value === "number") return value;
@@ -55,8 +69,9 @@ function whole(key: string, value: unknown): number {
 }
 
 /** A value as the dashboard sends it, as TOML text; undefined removes the key (back to the default). */
-export function tomlFor(key: EditableKey, value: unknown): string | undefined {
-  const kind = EDITABLE[key];
+export function tomlFor(key: string, value: unknown): string | undefined {
+  const kind = kindOf(key);
+  if (!kind) throw new Error(`can't edit ${key}`);
   if (value === null || (typeof value === "string" && value.trim() === "")) {
     if (kind.endsWith("?")) return undefined;
     throw new Error(`${key} needs a value`);
@@ -95,6 +110,24 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
       if (!text || text.length > 100 || /[\r\n,]/.test(text)) throw new Error(`${key}: a label, up to 100 characters, with no commas`);
       return JSON.stringify(text);
     }
+    case "icon": {
+      const text = String(value).trim();
+      const problem = iconProblem(text);
+      if (problem) throw new Error(`${key}: ${problem}`);
+      return JSON.stringify(text);
+    }
+    case "labelText": {
+      const text = String(value).trim();
+      const problem = labelProblem(text);
+      if (problem) throw new Error(`${key}: ${problem}`);
+      return JSON.stringify(text);
+    }
+    case "style":
+      if (!SEVERITY_STYLES.includes(value as never)) throw new Error(`${key}: one of ${SEVERITY_STYLES.join(", ")}`);
+      return JSON.stringify(value);
+    case "requestSelf":
+      if (!REQUEST_SELF.includes(value as never)) throw new Error(`${key}: one of ${REQUEST_SELF.join(", ")}`);
+      return JSON.stringify(value);
     case "profile":
       if (!REVIEW_PROFILES.includes(value as never)) throw new Error(`${key}: one of ${REVIEW_PROFILES.join(", ")}`);
       return JSON.stringify(value);
@@ -258,6 +291,26 @@ export async function editTeam(path: string, team: TeamDraft): Promise<{ config:
 
 const get = (o: unknown, path: string) => path.split(".").reduce<unknown>((x, k) => (x && typeof x === "object" ? (x as Record<string, unknown>)[k] : undefined), o);
 
+/** Remove `[review.labels.…]` tables that hold no key, so resetting an entry leaves no empty header behind. */
+export function dropEmptyLabelTables(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const h = HEADER.exec(lines[i]!)?.[1]?.trim();
+    if (h?.startsWith("review.labels.")) {
+      let j = i + 1;
+      while (j < lines.length && lines[j]!.trim() === "") j++;
+      if (j >= lines.length || isHeader(lines[j]!)) {
+        // Its blank lines go with it.
+        i = j - 1;
+        continue;
+      }
+    }
+    out.push(lines[i]!);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 /**
  * Change settings in config.toml and return the config they make. Every key must be editable; the result is parsed
  * again and must hold exactly the asked values, or nothing is written (say, a key defined some way this can't edit).
@@ -271,14 +324,16 @@ export async function editConfig(path: string, patch: Record<string, unknown>): 
   }
   const wanted: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (!(key in EDITABLE)) return { error: `not a setting the dashboard can change: ${key}`, key };
+    if (!kindOf(key)) return { error: `not a setting the dashboard can change: ${key}`, key };
     try {
-      wanted[key] = tomlFor(key as EditableKey, value);
+      wanted[key] = tomlFor(key, value);
       text = patchToml(text, key, wanted[key]);
     } catch (e) {
       return { error: (e as Error).message, key };
     }
   }
+  // A label table left with no key (everything in it went back to the default) is dropped.
+  text = dropEmptyLabelTables(text);
   let raw: unknown;
   let config: Config;
   try {

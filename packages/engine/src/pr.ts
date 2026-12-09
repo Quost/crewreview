@@ -1,9 +1,10 @@
+import { requestSelfReview } from "./request-self.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { patchFingerprint, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewKnobs } from "@crewreview/core";
 import { gitAuthEnv, type Checks, type HostAdapter, type Thread } from "@crewreview/hosts";
 import type { Harness } from "@crewreview/harness";
-import { createTranslator, languageName, matchLocale, type Translator } from "@crewreview/i18n";
+import { createTranslator, languageName, matchLocale, type MessageKey, type Translator } from "@crewreview/i18n";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { diffText, mergeBase, resolveRef } from "./git.ts";
@@ -131,8 +132,8 @@ export function reviewKnobs(config: Config, repo?: LinkedRepo): ReviewKnobs {
   const r = config.review;
   const g = repo?.review;
   return resolveReview(
-    { profile: r.profile, lenses: r.lenses, verifierRaise: r.verifierRaise, policy: r.policy, severityStyle: r.severityStyle, maxNits: r.maxNits },
-    g ? { profile: g.profile, lenses: g.lenses, allowApprove: g.allowApprove, requestChangesAt: g.requestChangesAt, requireTrusted: g.requireTrusted, approveMaxChangedLines: g.approveMaxChangedLines, severityStyle: g.severityStyle, maxNits: g.maxNits } : {},
+    { profile: r.profile, lenses: r.lenses, verifierRaise: r.verifierRaise, policy: r.policy, severityStyle: r.severityStyle, labels: r.labels, maxNits: r.maxNits },
+    g ? { profile: g.profile, lenses: g.lenses, allowApprove: g.allowApprove, requestChangesAt: g.requestChangesAt, requireTrusted: g.requireTrusted, approveMaxChangedLines: g.approveMaxChangedLines, severityStyle: g.severityStyle, labels: g.labels, maxNits: g.maxNits } : {},
   );
 }
 
@@ -162,6 +163,9 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
     d.store.update(id, { status: "skipped", note: "already-on-host" });
     return { kind: "skipped", reason: "already-on-host", reviewId: id };
   }
+
+  // Let people see the crew is on it (review.requestSelf); never held up by the host's answer.
+  if (mode !== "dry-run") await requestSelfReview(d, x, pr, "start");
 
   const limits = pickLimits(d.config, d.quota);
   // [roles] routes the lenses and the verifier through seats, unless this repository names its own harness.
@@ -278,14 +282,14 @@ function stopped(d: PrDeps, reviewId: number | undefined): PrOutcome {
 /** Post a finished review. Refuses when the pull request moved on since: the review would describe old code. */
 export async function postReview(d: PrDeps, x: PrTarget, reviewId: number): Promise<PrOutcome> {
   const row = d.store.get(reviewId);
-  if (!row?.jobDir) return { kind: "failed", reviewId, error: "no report for this review" };
+  if (!row?.jobDir) return { kind: "failed", reviewId, error: d.ui.t("error.reviewNoReport") };
   // Past this point cancelling does nothing: the post may already be on its way.
   if (d.lock && !d.lock()) return { kind: "cancelled", reviewId };
   // Two approvals at once (the dashboard and the terminal, a double click) must not post it twice: the first one takes
   // the row, the other finds it taken.
-  const taken = { kind: "failed", reviewId, error: "this review is already being posted" } as const;
+  const taken = { kind: "failed", reviewId, error: d.ui.t("error.reviewPosting") } as const;
   if (row.status === "posting") return taken;
-  if (row.status !== "pending" && row.status !== "running") return { kind: "failed", reviewId, error: `this review is ${row.status}` };
+  if (row.status !== "pending" && row.status !== "running") return { kind: "failed", reviewId, error: d.ui.t("error.reviewStatus", { status: d.ui.t(`web.status.${row.status}` as MessageKey) }) };
   if (!d.store.claimReview(reviewId, row.status)) return taken;
   try {
     return await postClaimed(d, x, row as ReviewRow & { jobDir: string });
@@ -305,7 +309,7 @@ async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: st
   }
   const { t } = commentTranslator(x.repo, d.config, d.ui);
   const knobs = reviewKnobs(d.config, x.repo);
-  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, maxNits: knobs.maxNits });
+  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, labels: knobs.labels, maxNits: knobs.maxNits });
   const poster = x.poster ?? x.host;
   try {
     if ("error" in poster) throw new Error(poster.error);

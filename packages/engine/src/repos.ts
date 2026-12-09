@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, LabelOverridesSchema, RE_REVIEW_WHO, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES } from "@crewreview/core";
 import { globMatch, parseOwnerUrl, parseRepoUrl, repoRef, type RepoRef } from "@crewreview/hosts";
 import { z } from "zod";
 import { ConfigError, parseDuration } from "./config.ts";
@@ -39,8 +39,12 @@ const ReviewSettings = z
     requireTrusted: z.boolean().optional(),
     /** Above this many changed lines, no automatic approval: over review.policy.approveMaxChangedLines. */
     approveMaxChangedLines: z.number().int().min(0).optional(),
-    /** crewreview (🔴 🟠 🟡 ⚪) or signs (⛔ ⚠ 💅). */
-    severityStyle: z.enum(["crewreview", "signs"]).optional(),
+    /** crewreview (🔴 🟠 🟡 ⚪), signs (⛔ ⚠ 💅) or custom: over review.severityStyle. */
+    severityStyle: z.enum(SEVERITY_STYLES).optional(),
+    /** Icons and names over review.labels, entry by entry. */
+    labels: LabelOverridesSchema.optional(),
+    /** Over review.requestSelf: off, on-start or on-queue. */
+    requestSelf: z.enum(REQUEST_SELF).optional(),
     /** At most this many nits inline; the rest listed in the summary. */
     maxNits: z.number().int().min(0).optional(),
     /** More project rules for the reviewers, besides AGENTS.md and the like: paths in the repository; a folder gives its .md files. */
@@ -125,7 +129,10 @@ const AttendSettings = z
       .default([]),
     harness: z.string().optional(),
     resolve: z.boolean().default(true),
+    /** After answering, ask the reviewers to look again. */
     reReview: z.boolean().default(true),
+    /** Who: commented (reviewers who asked for changes and whoever wrote what was answered) or all (everyone who reviewed). */
+    reReviewWho: z.enum(RE_REVIEW_WHO).default("commented"),
     /** auto: after a round that touched two or more items, one comment on the pull request says what each one got (kept up to date, not repeated). off: only the replies in each thread. */
     summary: z.enum(["auto", "off"]).default("auto"),
     maxAttempts: z.number().int().min(1).default(3),
@@ -213,6 +220,8 @@ function tomlValue(v: unknown): string {
   if (typeof v === "string") return JSON.stringify(v);
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return `[${v.map(tomlValue).join(", ")}]`;
+  // A table (review.labels): written inline, so the entry stays one line.
+  if (v && typeof v === "object") return `{ ${Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k)} = ${tomlValue(x)}`).join(", ")} }`;
   throw new Error(`can't write ${typeof v} to TOML`);
 }
 

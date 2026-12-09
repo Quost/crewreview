@@ -112,6 +112,11 @@ class FakeHost implements HostAdapter {
   async requestReReview() {
     return true;
   }
+  asked: string[][] = [];
+  async requestReviewers(_pr: PullRequest, users: string[]) {
+    this.asked.push(users);
+    return true;
+  }
   headRefspec(n: number, local: string) {
     return `+refs/pull/${n}/head:${local}`;
   }
@@ -220,6 +225,26 @@ describe("pull request reviews end to end (fake host, real git, fake agents)", (
     const again = await reviewPullRequest(d, target, 1, "inbox");
     expect(again).toMatchObject({ kind: "skipped", reason: "already-on-host" });
     expect(harness.runs).toBe(before);
+  }, 60_000);
+
+  test("review.requestSelf = on-start asks the host once per head, and the crew review goes on", async () => {
+    const { d, repo, ref } = await setup("inbox");
+    d.config = parseConfig({ review: { settle: "0s", lenses: ["correctness", "tests"], requestSelf: "on-start" } });
+    const sha1 = await pushPull(8, "discount");
+    const host = new FakeHost(ref, [pr(8, sha1)]);
+    const target: PrTarget = { repo, host, token: "t" };
+    expect((await reviewPullRequest(d, target, 8, "inbox")).kind).toBe("pending");
+    expect(host.asked).toEqual([["quost"]]);
+    // The same head reviewed again (forced): not asked twice.
+    await reviewPullRequest(d, target, 8, "inbox", { force: true });
+    expect(host.asked).toHaveLength(1);
+    // A push is a new head: asked again.
+    await writeFile(join(work, "src", "cart.ts"), "export const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);\nexport const discount = (t: number, pct: number) => t - t * Math.min(pct, 1) - 0;\n");
+    await sh(["commit", "-qam", "again"], work);
+    const sha2 = await pushPull(8, "discount");
+    host.prs = [pr(8, sha2)];
+    await reviewPullRequest(d, target, 8, "inbox");
+    expect(host.asked).toHaveLength(2);
   }, 60_000);
 
   test("auto mode posts at once; a push that only merges the base is skipped; a stale inbox item is refused", async () => {
