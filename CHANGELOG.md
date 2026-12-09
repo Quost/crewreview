@@ -4,7 +4,7 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
-## 0.34.0 — 2026-12-09
+## 0.35.0 — 2026-12-09
 
 ### Added
 
@@ -16,6 +16,11 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   will change (current value to default) and then only fills in the form: nothing is saved until you save. For a
   repository it means following the global setting everywhere; its account, pause and organization filters stay. The
   Settings page also has "Reset everything to recommended". The defaults come from the new `GET /api/settings/defaults`.
+
+## 0.34.0 — 2026-12-09
+
+### Added
+
 - **A simple way to set how the crew reviews.** The Limits page has a new Review style card. Pick a ready-made style
   (Thorough, the default and today's behavior; Balanced; Lean, which keeps every area but costs about 40% of a
   thorough review; Minimal, the cheapest) or move three sliders: cost, depth and quality, and speed. The crew sets
