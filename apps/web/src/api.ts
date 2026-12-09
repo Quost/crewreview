@@ -142,6 +142,16 @@ export interface Repo {
     trigger?: "all" | "asked" | null;
     askLabel?: string | null;
     profile?: ReviewProfile;
+    /** The repository's own style and knobs; unset follows the global ones. */
+    goals?: { preset?: "thorough" | "balanced" | "lean" | "minimal"; cost?: number; quality?: number; speed?: number };
+    lenses?: string[];
+    verify?: boolean;
+    verifierRaise?: boolean;
+    verifyScope?: "all" | "serious";
+    deltaFirst?: boolean;
+    context?: "full" | "compact";
+    maxNits?: number;
+    threads?: { total?: number; major?: number; minor?: number };
   };
   attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }

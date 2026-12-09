@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { handsOff, type ReviewProfile, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
+import { handsOff, profileDeltaFirst, profileVerifyScope, type ReviewProfile, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -60,7 +60,7 @@ export interface TeamView {
   /** The models and efforts to suggest for a seat of each harness. */
   choices: Record<string, SeatChoices>;
 }
-import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type ReviewMode } from "./repos.ts";
+import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type RepoTune, type ReviewMode } from "./repos.ts";
 import type { ReviewEvent, ReviewReport } from "./review.ts";
 import type { Store } from "./state.ts";
 
@@ -538,7 +538,7 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
+    patch: { tune?: RepoTune; review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
@@ -561,6 +561,11 @@ export class CrewDaemon {
     // null: back to the profile in the settings (review.profile).
     if (profile === null) delete review.profile;
     else if (profile !== undefined) review.profile = profile;
+    // Goals and knobs: a value for this repository, null back to the global ones.
+    for (const [k, v] of Object.entries(patch.tune ?? {})) {
+      if (v === null) delete (review as Record<string, unknown>)[k];
+      else if (v !== undefined) (review as Record<string, unknown>)[k] = v;
+    }
     const paused = patch.paused === undefined ? e.paused : patch.paused || undefined;
     const { autoMerge, ...attendRest } = patch.attend ?? {};
     const attend = { ...e.attend, ...attendRest };
@@ -625,6 +630,21 @@ export class CrewDaemon {
       "review.trigger": c.review.trigger,
       "review.askLabel": c.review.askLabel,
       "review.profile": c.review.profile,
+      "review.goals.preset": c.review.goals?.preset ?? null,
+      "review.goals.cost": c.review.goals?.cost ?? null,
+      "review.goals.quality": c.review.goals?.quality ?? null,
+      "review.goals.speed": c.review.goals?.speed ?? null,
+      "review.lenses": c.review.lenses,
+      "review.verifier": c.review.verifier,
+      "review.verifierRaise": c.review.verifierRaise,
+      // What the profile decides is shown as the value in effect, so it reads the same as the style's.
+      "review.verifyScope": c.review.verifyScope ?? profileVerifyScope(c.review.profile),
+      "review.deltaFirst": c.review.deltaFirst ?? profileDeltaFirst(c.review.profile),
+      "review.context": c.review.context,
+      "review.maxNits": c.review.maxNits,
+      "review.threads.total": c.review.threads.total ?? null,
+      "review.threads.major": c.review.threads.major ?? null,
+      "review.threads.minor": c.review.threads.minor ?? null,
       "review.policy.allowApprove": c.review.policy.allowApprove,
       "attend.quiet": durationText(c.attend.quiet),
       "attend.maxPerCycle": c.attend.maxPerCycle,

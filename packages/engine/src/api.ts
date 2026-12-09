@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_PROFILES, REVIEW_TRIGGERS, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
-import { REVIEW_MODES } from "./repos.ts";
+import { RepoTuneSchema, REVIEW_MODES, type RepoTune } from "./repos.ts";
 
 export interface ApiInfo {
   url: string;
@@ -152,7 +152,15 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const approve = b.review?.allowApprove === null ? null : flag(b.review?.allowApprove);
       // Auto-merge: a method for this repository, null to follow the setting for all of them.
       const autoMerge = b.attend?.autoMerge === null ? null : pick(b.attend?.autoMerge, ["off", "squash", "merge", "rebase"] as const);
+      // Simple and advanced mode: this repository's goals and knobs, each one or null for the global.
+      let tune: RepoTune | undefined;
+      if (b.review?.tune !== undefined) {
+        const parsed = RepoTuneSchema.safeParse(b.review.tune);
+        if (!parsed.success) return json({ error: "invalid", field: String(parsed.error.issues[0]?.path.join(".") || "tune") }, 400);
+        tune = parsed.data;
+      }
       const updated = await crew.updateRepo(repoMatch[1]!, {
+        tune,
         review: { ...clean(review), ...crit.values, ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}), ...(profile !== undefined ? { profile } : {}) },
         attend: { ...clean(attend), ...(autoMerge !== undefined ? { autoMerge } : {}) },
         paused: flag(b.paused),

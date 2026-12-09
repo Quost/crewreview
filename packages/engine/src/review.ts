@@ -198,7 +198,7 @@ function failedLens(lens: string, harness: string, durationMs: number, failure: 
 export async function runReview(o: ReviewOptions, version: string): Promise<ReviewReport> {
   const startedAt = new Date().toISOString();
   await mkdir(o.jobDir, { recursive: true });
-  const ctx = await buildContext({ ...o.target, jobDir: o.jobDir, extraContext: o.extraContext, guidelines: o.guidelines });
+  const ctx = await buildContext({ ...o.target, jobDir: o.jobDir, extraContext: o.extraContext, guidelines: o.guidelines, compact: o.config.review.context === "compact" });
   o.onEvent?.({ type: "context", context: ctx });
   if (ctx.files.length === 0) throw new ReviewError("no-changes", { base: o.target.base, head: o.target.branch });
   // Lines of files left out of the diff (a bundle, a generated file) aren't read, so they don't count.
@@ -218,8 +218,8 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     language: o.language,
     nonce,
     ...(ctx.reviewGuide ? { reviewGuide: ctx.reviewGuide } : {}),
-    // Only the lean profiles narrow a re-review to the delta; the others read the whole change as before.
-    ...(o.deltaFrom && (profile === "lean" || profile === "solo") && o.extraContext?.["delta.patch"] ? { focusDelta: true } : {}),
+    // Only when delta-first is on (the lean profiles by default) is a re-review narrowed to the delta; the others read the whole change as before.
+    ...(o.deltaFrom && (o.config.review.deltaFirst ?? (profile === "lean" || profile === "solo")) && o.extraContext?.["delta.patch"] ? { focusDelta: true } : {}),
   };
   const oracle = treeOracle(ctx.headDir);
   // With shared slots the pool is the limit: every lens may queue for one at once.
@@ -343,7 +343,7 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   let findings = sortFindings(dedupeFindings(results.flatMap((r) => r.findings))).map((f, i) => ({ ...f, id: `F${i + 1}` }));
 
   const verifier: VerifierSummary = { ran: false, dropped: [], downgraded: 0 };
-  const plan = planVerifier({ enabled: o.config.review.verifier, profile, findings });
+  const plan = planVerifier({ enabled: o.config.review.verifier, profile, scope: o.config.review.verifyScope, findings });
   if (plan.run) {
     await writeFile(
       join(ctx.ctxDir, "findings.json"),

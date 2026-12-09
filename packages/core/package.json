@@ -10,7 +10,8 @@
     "./stats": "./src/stats.ts",
     "./order": "./src/order.ts",
     "./eligibility": "./src/eligibility.ts",
-    "./profiles": "./src/profiles.ts"
+    "./profiles": "./src/profiles.ts",
+    "./goals": "./src/goals.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

@@ -13,6 +13,7 @@ import {
   type LeftOut,
   type Severity,
   type SeverityStyle,
+  type ThreadCaps,
 } from "@crewreview/core";
 import type { InlineComment, PostReviewInput, Thread } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
@@ -29,6 +30,8 @@ export interface PostStyle {
   severityStyle: SeverityStyle;
   /** At most this many nits go inline; the rest are listed in the summary, in one place. */
   maxNits: number;
+  /** Limits on inline threads beyond the nit cap. Unset: no limit. */
+  threads?: ThreadCaps;
 }
 
 const DEFAULT_STYLE: PostStyle = { severityStyle: "crewreview", maxNits: Number.POSITIVE_INFINITY };
@@ -81,6 +84,10 @@ export function leftOutLine(l: LeftOut, t: Translator): string {
     }
     case "over-nit-cap":
       return t.tp("post.overNitCap", l.count, { cap: l.cap ?? 0 });
+    case "over-thread-cap": {
+      const severities = (l.severities ?? []).map((s) => `${s.count} ${t.t(`severity.${s.severity}`)}`).join(", ");
+      return t.tp("post.overThreadCap", l.count, { severities });
+    }
     case "no-evidence":
       return t.tp("post.droppedNoEvidence", l.count);
     case "unread":
@@ -126,6 +133,7 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
     findings: report.findings,
     repeated: report.repeated ?? [],
     maxNits: style.maxNits,
+    caps: style.threads,
     verifierDropped: report.verifier.dropped.length,
     droppedByEvidence: report.droppedByEvidence ?? 0,
     droppedUnread: report.droppedUnread ?? 0,

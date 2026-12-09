@@ -46,7 +46,13 @@ export interface BuildContextOptions {
   extraContext?: Record<string, string>;
   /** More rules the repository's settings name: paths in it; a folder gives its .md files. */
   guidelines?: readonly string[];
+  /** Smaller caps on the rules, history, callers and docs; what is cut is still there to look up in ./head/. */
+  compact?: boolean;
 }
+
+/** Compact context keeps this share of every cap. */
+const COMPACT_SHARE = 0.5;
+const scaled = (n: number, compact?: boolean) => (compact ? Math.floor(n * COMPACT_SHARE) : n);
 
 /** The project's rules from the rules ref: the usual files, then the ones the settings name, then rule folders. */
 async function readGuidelines(root: string, ref: string, extra: readonly string[]): Promise<GuidelineDoc[]> {
@@ -113,7 +119,7 @@ export async function buildContext(o: BuildContextOptions): Promise<ChangeContex
     ].join("\n"),
   );
 
-  const fit = fitGuidelines(rankGuidelines(await readGuidelines(o.root, o.rulesRef, o.guidelines ?? []), files.map((f) => f.path)), GUIDELINE_CTX_ROOM);
+  const fit = fitGuidelines(rankGuidelines(await readGuidelines(o.root, o.rulesRef, o.guidelines ?? []), files.map((f) => f.path)), { perFile: scaled(GUIDELINE_CTX_ROOM.perFile, o.compact), total: scaled(GUIDELINE_CTX_ROOM.total, o.compact) });
   const guidelines = fit.included.map((d) => d.path);
   const parts = fit.included.map((d) => `<!-- ${d.path} -->\n${d.text}\n`);
   if (fit.cut.length) parts.unshift(guidelinesNote(fit.cut));
@@ -128,9 +134,9 @@ export async function buildContext(o: BuildContextOptions): Promise<ChangeContex
     if (log.length) history.push(`## ${f.path}`, ...log.map((l) => `- ${redactSecrets(l)}`), "");
   }
   // Capped like the rules: what is left out is for the agent to look up in ./head/ when it matters.
-  await writeFile(join(ctxDir, "history.md"), capSections(history.join("\n"), CTX_ROOM.history, "Read the files themselves in ./head/ for more.").text);
-  await writeFile(join(ctxDir, "callers.md"), capSections(await callersMarkdown(o.root, o.headSha, diff), CTX_ROOM.callers, "Search ./head/ for the name of a function you need the callers of.").text);
-  await writeFile(join(ctxDir, "docs.md"), capSections(await docsMarkdown(o.root, o.headSha, diff, files), CTX_ROOM.docs, "Search ./head/ for the names the change touches to find the docs that mention them.").text);
+  await writeFile(join(ctxDir, "history.md"), capSections(history.join("\n"), scaled(CTX_ROOM.history, o.compact), "Read the files themselves in ./head/ for more.").text);
+  await writeFile(join(ctxDir, "callers.md"), capSections(await callersMarkdown(o.root, o.headSha, diff), scaled(CTX_ROOM.callers, o.compact), "Search ./head/ for the name of a function you need the callers of.").text);
+  await writeFile(join(ctxDir, "docs.md"), capSections(await docsMarkdown(o.root, o.headSha, diff, files), scaled(CTX_ROOM.docs, o.compact), "Search ./head/ for the names the change touches to find the docs that mention them.").text);
   for (const [name, content] of Object.entries(o.extraContext ?? {})) {
     if (!/^[a-z0-9-]+\.(md|patch|txt|json)$/.test(name)) throw new Error(`bad context file name: ${name}`);
     await writeFile(join(ctxDir, name), content);

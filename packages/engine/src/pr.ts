@@ -131,9 +131,45 @@ export function reviewKnobs(config: Config, repo?: LinkedRepo): ReviewKnobs {
   const r = config.review;
   const g = repo?.review;
   return resolveReview(
-    { profile: r.profile, lenses: r.lenses, verifierRaise: r.verifierRaise, policy: r.policy, severityStyle: r.severityStyle, maxNits: r.maxNits },
-    g ? { profile: g.profile, lenses: g.lenses, allowApprove: g.allowApprove, requestChangesAt: g.requestChangesAt, requireTrusted: g.requireTrusted, approveMaxChangedLines: g.approveMaxChangedLines, severityStyle: g.severityStyle, maxNits: g.maxNits } : {},
+    {
+      profile: r.profile,
+      lenses: r.lenses,
+      verifierRaise: r.verifierRaise,
+      policy: r.policy,
+      severityStyle: r.severityStyle,
+      maxNits: r.maxNits,
+      verifier: r.verifier,
+      verifyScope: r.verifyScope,
+      deltaFirst: r.deltaFirst,
+      context: r.context,
+      threads: r.threads,
+    },
+    g
+      ? {
+          profile: g.profile,
+          lenses: g.lenses,
+          allowApprove: g.allowApprove,
+          requestChangesAt: g.requestChangesAt,
+          requireTrusted: g.requireTrusted,
+          approveMaxChangedLines: g.approveMaxChangedLines,
+          severityStyle: g.severityStyle,
+          maxNits: g.maxNits,
+          verify: g.verify,
+          verifierRaise: g.verifierRaise,
+          verifyScope: g.verifyScope,
+          deltaFirst: g.deltaFirst,
+          context: g.context,
+          threads: g.threads,
+          goals: g.goals,
+        }
+      : {},
   );
+}
+
+/** The config a review runs with: the knobs this repository resolved over the global review settings. */
+export function configWithKnobs(config: Config, knobs: ReviewKnobs): Config {
+  const { verifier, verifierRaise, verifyScope, deltaFirst, context } = knobs;
+  return { ...config, review: { ...config.review, verifier: verifier && config.review.verifier, verifierRaise, verifyScope, deltaFirst, context } };
 }
 
 export function commentTranslator(repo: LinkedRepo, config: Config, ui: Translator): { t: Translator; language: string } {
@@ -228,7 +264,7 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
         verifySeats,
         harness,
         verifier,
-        config: { ...d.config, review: { ...d.config.review, verifierRaise: knobs.verifierRaise } },
+        config: configWithKnobs(d.config, knobs),
         language,
         policy: knobs.policy,
         existingComments: existing(threads),
@@ -305,7 +341,7 @@ async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: st
   }
   const { t } = commentTranslator(x.repo, d.config, d.ui);
   const knobs = reviewKnobs(d.config, x.repo);
-  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, maxNits: knobs.maxNits });
+  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, maxNits: knobs.maxNits, threads: knobs.threads });
   const poster = x.poster ?? x.host;
   try {
     if ("error" in poster) throw new Error(poster.error);

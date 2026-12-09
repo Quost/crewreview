@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
+import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, GOAL_PRESETS, planConfigValues, planFromGoals, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -226,6 +226,35 @@ export const ConfigSchema = z
         verifier: z.boolean().default(true),
         /** The verifier may raise a severity, with a real place that shows the impact, up to major. */
         verifierRaise: z.boolean().default(true),
+        /**
+         * Simple mode: a preset (thorough, balanced, lean, minimal) and/or steps 0 to 4 for cost, quality and speed.
+         * The crew derives the knobs from them; a value set explicitly in the config wins over the derived one.
+         * Unset: thorough, which is the built-in behavior.
+         */
+        goals: z
+          .object({
+            preset: z.enum(GOAL_PRESETS).optional(),
+            cost: z.number().int().min(0).max(4).optional(),
+            quality: z.number().int().min(0).max(4).optional(),
+            speed: z.number().int().min(0).max(4).optional(),
+          })
+          .strict()
+          .optional(),
+        /** Which findings the verifier checks: all, or only blockers and majors. Unset: the profile decides. */
+        verifyScope: z.enum(["all", "serious"]).optional(),
+        /** A re-review starts from what changed since the last one. Unset: the profile decides (lean and solo do). */
+        deltaFirst: z.boolean().optional(),
+        /** How much project context each agent gets. */
+        context: z.enum(["full", "compact"]).default("full"),
+        /** Limits on inline threads. Blockers are never limited; unset means no limit. Nits have maxNits. */
+        threads: z
+          .object({
+            total: z.number().int().min(0).optional(),
+            major: z.number().int().min(0).optional(),
+            minor: z.number().int().min(0).optional(),
+          })
+          .strict()
+          .prefault({}),
         /** fast, standard or gate (see REVIEW_PROFILES). */
         profile: z.enum(REVIEW_PROFILES).default("standard"),
         /** How severities look in posts: crewreview (🔴 🟠 🟡 ⚪) or signs (⛔ ⚠ 💅). */
@@ -263,8 +292,37 @@ export class ConfigError extends Error {
   }
 }
 
+const setPath = (o: Record<string, unknown>, path: string, v: unknown) => {
+  const keys = path.split(".");
+  const last = keys.pop()!;
+  let at = o;
+  for (const k of keys) {
+    const next = at[k];
+    at = (at[k] = next && typeof next === "object" && !Array.isArray(next) ? { ...(next as object) } : {}) as Record<string, unknown>;
+  }
+  if (at[last] === undefined) at[last] = v;
+};
+
+/**
+ * Resolution order: a value written in the config, then the one the goals derive, then the built-in default. With no
+ * `[review.goals]` nothing is derived, so an existing config means what it always did.
+ */
+export function applyGoals(value: unknown): unknown {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const goals = (raw.review as { goals?: unknown } | undefined)?.goals;
+  if (!goals || typeof goals !== "object") return value;
+  const spec = goals as { preset?: never; cost?: number; quality?: number; speed?: number };
+  const out: Record<string, unknown> = { ...raw };
+  try {
+    for (const [k, v] of Object.entries(planConfigValues(planFromGoals(spec)))) setPath(out, k, v);
+  } catch {
+    return value;
+  }
+  return out;
+}
+
 export function parseConfig(value: unknown, path = "<inline>"): Config {
-  const r = ConfigSchema.safeParse(value ?? {});
+  const r = ConfigSchema.safeParse(applyGoals(value) ?? {});
   if (!r.success) {
     const msg = r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     throw new ConfigError(path, msg);

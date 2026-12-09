@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_PROFILES, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
+import { ALL_LENSES, CI_REQUIREMENTS, CONFLICT_POLICIES, GOAL_PRESETS, PLAN_KEYS, REVIEW_PROFILES, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -27,6 +27,20 @@ export const EDITABLE = {
   "review.askLabel": "label",
   "review.profile": "profile",
   "review.policy.allowApprove": "flag",
+  "review.goals.preset": "preset?",
+  "review.goals.cost": "step?",
+  "review.goals.quality": "step?",
+  "review.goals.speed": "step?",
+  "review.lenses": "lenses",
+  "review.verifier": "flag",
+  "review.verifierRaise": "flag",
+  "review.verifyScope": "scope?",
+  "review.deltaFirst": "flag?",
+  "review.context": "context",
+  "review.maxNits": "limit",
+  "review.threads.total": "limit?",
+  "review.threads.major": "limit?",
+  "review.threads.minor": "limit?",
   "attend.quiet": "duration",
   "attend.maxPerCycle": "count",
   "harness.default": "name",
@@ -57,6 +71,8 @@ function whole(key: string, value: unknown): number {
 /** A value as the dashboard sends it, as TOML text; undefined removes the key (back to the default). */
 export function tomlFor(key: EditableKey, value: unknown): string | undefined {
   const kind = EDITABLE[key];
+  // Every knob the goals set can go back to what the goals say: removing its line is how.
+  if (value === null && PLAN_KEYS.includes(key)) return undefined;
   if (value === null || (typeof value === "string" && value.trim() === "")) {
     if (kind.endsWith("?")) return undefined;
     throw new Error(`${key} needs a value`);
@@ -94,6 +110,32 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
       const text = String(value).trim();
       if (!text || text.length > 100 || /[\r\n,]/.test(text)) throw new Error(`${key}: a label, up to 100 characters, with no commas`);
       return JSON.stringify(text);
+    }
+    case "preset":
+      if (!GOAL_PRESETS.includes(value as never)) throw new Error(`${key}: one of ${GOAL_PRESETS.join(", ")}`);
+      return JSON.stringify(value);
+    case "step": {
+      const n = whole(key, value);
+      if (!Number.isInteger(n) || n < 0 || n > 4) throw new Error(`${key}: a whole number from 0 to 4`);
+      return String(n);
+    }
+    case "limit": {
+      const n = whole(key, value);
+      if (!Number.isInteger(n) || n < 0) throw new Error(`${key}: a whole number from 0`);
+      return String(n);
+    }
+    case "scope":
+    case "context": {
+      const choices = kind.startsWith("scope") ? ["all", "serious"] : ["full", "compact"];
+      if (!choices.includes(String(value))) throw new Error(`${key}: one of ${choices.join(", ")}`);
+      return JSON.stringify(value);
+    }
+    case "lenses": {
+      // The built-in ids and a repository's own lens ids: lowercase words.
+      if (!Array.isArray(value) || value.length === 0 || !value.every((x) => typeof x === "string" && /^[a-z0-9][a-z0-9-]*$/.test(x))) {
+        throw new Error(`${key}: a list of lens ids such as ${ALL_LENSES.slice(0, 3).join(", ")}`);
+      }
+      return `[${value.map((x) => JSON.stringify(x)).join(", ")}]`;
     }
     case "profile":
       if (!REVIEW_PROFILES.includes(value as never)) throw new Error(`${key}: one of ${REVIEW_PROFILES.join(", ")}`);

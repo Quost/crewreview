@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type HarnessInfo, type Limits } from "../api.ts";
 import { duration, useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Pill, ProveButton, SectionHead, StatCard } from "../ui.tsx";
+import { GlobalStyle } from "./goals.tsx";
 import { SettingsCard } from "./settings.tsx";
 
 function Check({ value }: { value?: string }) {
@@ -105,6 +106,7 @@ export function LimitsPage({ version, agentsVersion }: { version: number; agents
         )}
         <p className="muted small">{t.t("web.limits.proveHint")}</p>
       </Card>
+      <GlobalStyle version={version} />
       <SettingsCard version={version} />
     </>
   );

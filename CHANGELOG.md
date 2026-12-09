@@ -6,6 +6,19 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- **A simple way to set how the crew reviews.** The Limits page has a new Review style card. Pick a ready-made style
+  (Thorough, the default and today's behavior; Balanced; Lean, which keeps every area but costs about 40% of a
+  thorough review; Minimal, the cheapest) or move three sliders: cost, depth and quality, and speed. The crew sets
+  the knobs underneath (how many agents read the change, which areas, what the verifier checks, how much context each
+  agent gets, whether a re-review starts from what changed, comment limits, parallel reviews, agents at once and
+  time limits) and shows what to expect: agent runs, relative cost, minutes and pull requests per hour. Advanced mode
+  starts from those values and lets you change each one, marks what you changed by hand as Custom, and offers to go
+  back to the style. In `config.toml` it is `[review.goals]` (`preset`, or `cost`, `quality`, `speed` from 0 to 4); a
+  value you write yourself always wins over the style's. Each repository can follow the global style or have its own
+  (`[repo.review.goals]` and its own knobs). New knobs: `review.verifyScope`, `review.deltaFirst`, `review.context`.
+- **Limits on inline comments.** `review.threads` (`total`, `major`, `minor`, also per repository) caps how many
+  findings get their own comment on a line, most serious first; blockers are never capped. The rest are counted in one
+  line of the summary. The default is no limit, so everything that matters is still posted.
 - **Reviews run in parallel.** `schedule.parallelReviews` (1 to 8, default 2, also on the Settings page) sets how many
   pull requests are reviewed at once; they still start in queue order. `limits.maxConcurrentAgents` now caps the review
   agents (lenses and verifiers) of the whole crew together, so reviews side by side share it instead of each taking

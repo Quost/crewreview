@@ -1,4 +1,5 @@
 import type { Finding, Severity } from "./model.ts";
+import type { VerifyScope } from "./goals.ts";
 import type { ReviewProfile } from "./profiles.ts";
 
 /** One agent session that covers one or more lenses. A group of one is an ordinary lens run. */
@@ -67,10 +68,10 @@ export interface VerifierPlan {
  * only when a finding is a blocker or major; minors and nits go out unverified, which the verdict treats as a missing
  * verifier (no approval, no request for changes it would have to back). Other profiles run it whenever there is a finding.
  */
-export function planVerifier(i: { enabled: boolean; profile: ReviewProfile; findings: readonly Pick<Finding, "severity">[] }): VerifierPlan {
+export function planVerifier(i: { enabled: boolean; profile: ReviewProfile; scope?: VerifyScope; findings: readonly Pick<Finding, "severity">[] }): VerifierPlan {
   if (!i.enabled) return { run: false, verified: false };
   if (i.findings.length === 0) return { run: false, verified: true };
-  if (VERIFIES_SERIOUS_ONLY.includes(i.profile)) {
+  if ((i.scope ?? (VERIFIES_SERIOUS_ONLY.includes(i.profile) ? "serious" : "all")) === "serious") {
     const serious = i.findings.some((f) => (["blocker", "major"] as Severity[]).includes(f.severity));
     return { run: serious, verified: false };
   }

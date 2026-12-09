@@ -64,7 +64,7 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
   }
 });
 
-async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, maxNits = Number.POSITIVE_INFINITY) {
+async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, maxNits = Number.POSITIVE_INFINITY, threads?: { total?: number; major?: number; minor?: number }) {
   const jobDir = await mkdtemp(join(tmpdir(), "crewreview-post-"));
   try {
     await mkdir(join(jobDir, "ctx"));
@@ -84,7 +84,7 @@ async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, ma
       jobDir,
       ...extra,
     } as unknown as ReviewReport;
-    return await renderHostReview(report, createTranslator("en"), "test", { severityStyle: "crewreview", maxNits });
+    return await renderHostReview(report, createTranslator("en"), "test", { severityStyle: "crewreview", maxNits, threads });
   } finally {
     await rm(jobDir, { recursive: true, force: true });
   }
@@ -197,4 +197,17 @@ test("a re-review says, one line per reason, what it left out and why", async ()
   expect(r.body).toContain("Focused on what changed since abcdef1, the last commit reviewed.");
   expect(r.body).toContain("#### Still open from the discussion\n\n- 🟠 `src/a.ts:3` Still racy");
   expect(r.comments.map((c) => c.line)).toEqual([1]);
+});
+
+test("a limit on inline threads leaves the rest in one line of the summary, and blockers always get their thread", async () => {
+  const findings = [f("F1", "blocker", 1), f("F2", "minor", 2), f("F3", "minor", 3), f("F4", "minor", 4)];
+  const all = await render(findings);
+  expect(all.comments).toHaveLength(4);
+  expect(all.body).not.toContain("inline comments");
+  const r = await render(findings, {}, Number.POSITIVE_INFINITY, { minor: 1 });
+  expect(r.comments.map((c) => c.line)).toEqual([1, 2]);
+  expect(r.body).toContain("2 findings past the limit of inline comments (2 minor) have no comment on their lines.");
+  const total = await render(findings, {}, Number.POSITIVE_INFINITY, { total: 0 });
+  expect(total.comments.map((c) => c.line)).toEqual([1]);
+  expect(total.body).toContain("3 findings past the limit of inline comments (3 minor)");
 });

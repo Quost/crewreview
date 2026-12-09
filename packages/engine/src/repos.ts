@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, GOAL_PRESETS, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
 import { globMatch, parseOwnerUrl, parseRepoUrl, repoRef, type RepoRef } from "@crewreview/hosts";
 import { z } from "zod";
 import { ConfigError, parseDuration } from "./config.ts";
@@ -43,12 +43,42 @@ const ReviewSettings = z
     severityStyle: z.enum(["crewreview", "signs"]).optional(),
     /** At most this many nits inline; the rest listed in the summary. */
     maxNits: z.number().int().min(0).optional(),
+    /** Simple mode for this repository: a preset and/or steps 0 to 4. Its own values below win over what these derive. */
+    goals: z
+      .object({
+        preset: z.enum(GOAL_PRESETS).optional(),
+        cost: z.number().int().min(0).max(4).optional(),
+        quality: z.number().int().min(0).max(4).optional(),
+        speed: z.number().int().min(0).max(4).optional(),
+      })
+      .strict()
+      .optional(),
+    /** Whether the verifier runs, over review.verifier. */
+    verify: z.boolean().optional(),
+    verifierRaise: z.boolean().optional(),
+    verifyScope: z.enum(["all", "serious"]).optional(),
+    deltaFirst: z.boolean().optional(),
+    context: z.enum(["full", "compact"]).optional(),
+    /** Limits on inline threads, over review.threads. */
+    threads: z
+      .object({ total: z.number().int().min(0).optional(), major: z.number().int().min(0).optional(), minor: z.number().int().min(0).optional() })
+      .strict()
+      .optional(),
     /** More project rules for the reviewers, besides AGENTS.md and the like: paths in the repository; a folder gives its .md files. */
     guidelines: z.array(z.string()).optional(),
     /** Post reviews as this account instead of yours: a login signed in to gh, or env:VARIABLE with its token. */
     account: z.string().optional(),
   })
   .strict();
+
+/** The review knobs a repository may tune (simple and advanced mode): a value sets one, null goes back to the global. */
+export const TUNE_KEYS = ["goals", "profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "threads"] as const;
+export type TuneKey = (typeof TUNE_KEYS)[number];
+const tuneShape = ReviewSettings.shape;
+export const RepoTuneSchema = z
+  .object(Object.fromEntries(TUNE_KEYS.map((k) => [k, tuneShape[k].nullable().optional()])) as { [K in TuneKey]: z.ZodOptional<z.ZodNullable<(typeof tuneShape)[K]>> })
+  .strict();
+export type RepoTune = z.output<typeof RepoTuneSchema>;
 
 const AttendSettings = z
   .object({
