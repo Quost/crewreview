@@ -1,13 +1,13 @@
 import { mkdir, open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 /** The line `XDG_DOWNLOAD_DIR="$HOME/Descargas"` of `~/.config/user-dirs.dirs`, with `$HOME` filled in. */
 export function xdgDownloadDir(userDirs: string, home: string): string | undefined {
   const m = /^\s*XDG_DOWNLOAD_DIR\s*=\s*"([^"\n]+)"\s*$/m.exec(userDirs);
   if (!m) return undefined;
   const raw = m[1]!;
-  const dir = raw === "$HOME" || raw === "$HOME/" ? home : raw.startsWith("$HOME/") ? join(home, raw.slice(6)) : raw;
+  const dir = raw === "$HOME" || raw === "$HOME/" ? home : raw.startsWith("$HOME/") ? posix.join(home, raw.slice(6)) : raw;
   // The file is the user's own, but a relative or home-less answer isn't a place to write to.
   return dir.startsWith("/") && dir !== "/" && dir !== home ? dir : undefined;
 }
@@ -18,7 +18,8 @@ export function downloadsDir(o: { platform: string; home: string; userDirs?: str
     const x = xdgDownloadDir(o.userDirs, o.home);
     if (x) return x;
   }
-  return join(o.home, "Downloads");
+  // Joined the way the platform writes paths, not the way the machine running this does.
+  return (o.platform === "win32" ? win32 : posix).join(o.home, "Downloads");
 }
 
 /** `name`, or `name (2)`, `name (3)`… before the extension, for the first one `taken` doesn't know. */

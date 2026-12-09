@@ -275,9 +275,11 @@ describe("POST /api/report/save", () => {
     const auth = { authorization: `Bearer ${server.token}` };
     const a = (await (await post("api/report/save?days=2", auth)).json()) as { path: string };
     const b = (await (await post("api/report/save?days=2", auth)).json()) as { path: string };
-    expect(a.path.startsWith(join(home, "Baixados"))).toBe(true);
+    // XDG's folder is a Linux thing: elsewhere the report goes to ~/Downloads.
+    const dir = join(home, process.platform === "linux" ? "Baixados" : "Downloads");
+    expect(a.path.startsWith(dir)).toBe(true);
     expect(await readFile(a.path, "utf8")).toContain("# Crewreview technical report");
     expect(b.path).not.toBe(a.path);
-    expect(await readdir(join(home, "Baixados"))).toHaveLength(2);
+    expect(await readdir(dir)).toHaveLength(2);
   });
 });
