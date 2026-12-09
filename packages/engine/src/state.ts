@@ -90,6 +90,15 @@ const ATTEND_COLS = `id, repo, number, title, url, head_sha AS headSha, status, 
 const COLS = `id, repo, number, title, url, head_sha AS headSha, status, event, findings, job_dir AS jobDir, error,
   posted_url AS postedUrl, signature, note, created_at AS createdAt, updated_at AS updatedAt`;
 
+/**
+ * An update that says the agent work is over: the job folder is saved once the agents are done, or the run reached a
+ * status past `running` and `posting` (failed, skipped, cancelled, pending, ...). Later updates (the inbox wait, the
+ * post) keep the first time.
+ */
+function agentDone(fields: { status?: string; jobDir?: string | null }): boolean {
+  return fields.jobDir != null || (fields.status !== undefined && fields.status !== "running" && fields.status !== "posting");
+}
+
 /** Durable state of the crew: which heads we saw, what we reviewed, what waits in the inbox. */
 export class Store {
   readonly db: Database;
@@ -102,6 +111,12 @@ export class Store {
     // A database from before the failure reason was kept: add the column.
     const cols = this.db.query("PRAGMA table_info(attend_items)").all() as { name: string }[];
     if (!cols.some((c) => c.name === "reason")) this.db.exec("ALTER TABLE attend_items ADD COLUMN reason TEXT");
+    // A database from before the end of the agent work was kept: add the column. Old rows stay null, and statistics
+    // fall back to their last update.
+    for (const table of ["reviews", "attends"]) {
+      const have = this.db.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
+      if (!have.some((c) => c.name === "finished_at")) this.db.exec(`ALTER TABLE ${table} ADD COLUMN finished_at INTEGER`);
+    }
   }
 
   close(): void {
@@ -158,8 +173,8 @@ export class Store {
     const map: Record<string, string> = { status: "status", event: "event", findings: "findings", jobDir: "job_dir", error: "error", postedUrl: "posted_url", signature: "signature", note: "note", headSha: "head_sha" };
     const keys = Object.keys(fields).filter((k) => k in map);
     if (keys.length === 0) return;
-    const sql = `UPDATE reviews SET ${keys.map((k) => `${map[k]} = ?`).join(", ")}, updated_at = ? WHERE id = ?`;
-    this.db.query(sql).run(...keys.map((k) => (fields as Record<string, string | number | null>)[k] ?? null), now, id);
+    const sql = `UPDATE reviews SET ${keys.map((k) => `${map[k]} = ?`).join(", ")}${agentDone(fields) ? ", finished_at = COALESCE(finished_at, ?)" : ""}, updated_at = ? WHERE id = ?`;
+    this.db.query(sql).run(...keys.map((k) => (fields as Record<string, string | number | null>)[k] ?? null), ...(agentDone(fields) ? [now] : []), now, id);
   }
 
   staleOthers(repo: string, number: number, keepId: number, now = Date.now()): number {
@@ -212,19 +227,23 @@ export class Store {
    * Only runs that published (status 'done') have their payload parsed, and a damaged one leaves the run without
    * detail instead of failing the query. Items are the ones waiting on you or given up right now, whatever the period.
    */
-  statsRows(o: { repo?: string; since?: number | null } = {}): { reviews: StatsReview[]; attends: StatsAttend[]; items: StatsItem[]; heads: StatsHead[] } {
+  statsRows(o: { repo?: string; since?: number | null } = {}): { reviews: (StatsReview & { jobDir: string | null })[]; attends: StatsAttend[]; items: StatsItem[]; heads: StatsHead[] } {
     const since = o.since ?? 0;
     // Two shapes, with and without the repository, so each can use its index.
     const where = (time: string): { sql: string; args: (string | number)[] } =>
       o.repo === undefined ? { sql: `${time} >= ?`, args: [since] } : { sql: `${time} >= ? AND repo = ?`, args: [since, o.repo] };
     const w = where("updated_at");
     const reviews = this.db
-      .query(`SELECT repo, number, status, event, findings, updated_at AS updatedAt FROM reviews WHERE ${w.sql}`)
-      .all(...w.args) as StatsReview[];
+      .query(
+        `SELECT repo, number, status, event, findings, updated_at AS updatedAt, url, created_at AS createdAt, finished_at AS finishedAt, job_dir AS jobDir,
+           (SELECT first_seen FROM heads h WHERE h.repo = reviews.repo AND h.number = reviews.number AND h.sha = reviews.head_sha) AS headSeenAt
+         FROM reviews WHERE ${w.sql}`,
+      )
+      .all(...w.args) as (StatsReview & { jobDir: string | null })[];
     const attends = (
       this.db
         .query(
-          `SELECT repo, number, status, commit_sha AS commitSha, updated_at AS updatedAt,
+          `SELECT repo, number, status, commit_sha AS commitSha, updated_at AS updatedAt, url, created_at AS createdAt, finished_at AS finishedAt,
              CASE WHEN status = 'done' THEN payload END AS payload,
              CASE WHEN json_valid(payload) THEN json_extract(payload, '$.harness') END AS harness
            FROM attends WHERE ${w.sql}`,
@@ -451,7 +470,9 @@ export class Store {
     const map: Record<string, string> = { status: "status", jobDir: "job_dir", worktree: "worktree", commitSha: "commit_sha", payload: "payload", error: "error", note: "note" };
     const keys = Object.keys(fields).filter((k) => k in map);
     if (keys.length === 0) return;
-    this.db.query(`UPDATE attends SET ${keys.map((k) => `${map[k]} = ?`).join(", ")}, updated_at = ? WHERE id = ?`).run(...keys.map((k) => (fields as Record<string, string | null>)[k] ?? null), now, id);
+    this.db
+      .query(`UPDATE attends SET ${keys.map((k) => `${map[k]} = ?`).join(", ")}${agentDone(fields) ? ", finished_at = COALESCE(finished_at, ?)" : ""}, updated_at = ? WHERE id = ?`)
+      .run(...keys.map((k) => (fields as Record<string, string | null>)[k] ?? null), ...(agentDone(fields) ? [now] : []), now, id);
   }
 
   getAttend(id: number): AttendRow | undefined {

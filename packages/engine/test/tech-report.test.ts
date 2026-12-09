@@ -111,6 +111,9 @@ describe("createTechReport", () => {
     expect(report.ciCaps).toEqual([{ repo: "acme-shop", number: 5, rounds: 2, max: 2 }]);
     expect(report.autoMergeRefused).toEqual([{ repo: "acme-shop", number: 6 }]);
     expect(report.log.lines.at(0)).toBe("started");
+    expect(md).toContain("End to end times");
+    expect(report.endToEnd?.review.count).toBeGreaterThanOrEqual(0);
+    expect(report.endToEnd?.review.min?.url ?? null).toBeNull(); // links stay out of the report
   });
 
   test("never contains a secret, an env value, finding text, a title or the home folder", async () => {

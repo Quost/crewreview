@@ -1,7 +1,8 @@
-import { KNOWN_VERDICTS, splitMinutes, type Stats } from "@crewreview/core/stats";
+import { KNOWN_VERDICTS, splitMinutes, type DurationExtreme, type DurationSummary, type Stats } from "@crewreview/core/stats";
 import { useEffect, useState } from "react";
 import { api, type Repo } from "../api.ts";
 import { useT } from "../i18n.ts";
+import { DailyChart, Histogram, safeHref } from "../stats-charts.tsx";
 import { Card, Empty, Segmented, SectionHead, StatCard } from "../ui.tsx";
 
 type Period = "1" | "7" | "30" | "all";
@@ -33,6 +34,26 @@ export function StatsPage({ version }: { version: number }) {
     const p = splitMinutes(minutes);
     return p.unit === "minutes" ? t.t("stats.duration.minutes", { m: p.m }) : p.unit === "hours" ? t.t("stats.duration.hours", { h: p.d * 24 + p.h, m: p.m }) : t.t("stats.duration.days", { d: p.d, h: p.h });
   };
+  const dur = (ms: number | null) => (ms === null ? t.t("stats.dur.none") : ms < 60_000 ? t.t("stats.dur.seconds", { s: Math.round(ms / 1000) }) : time(ms / 60_000));
+  const bucket = (b: { fromMin: number; toMin: number | null }) =>
+    b.toMin === null ? t.t("stats.bucket.gt", { from: b.fromMin }) : b.fromMin === 0 ? t.t("stats.bucket.lt", { to: b.toMin }) : t.t("stats.bucket.range", { from: b.fromMin, to: b.toMin });
+  const pr = (e: DurationExtreme | null) => {
+    if (!e) return <span className="muted">{t.t("stats.dur.none")}</span>;
+    const href = safeHref(e.url);
+    const name = `${e.repo}#${e.number}`;
+    return (
+      <>
+        {dur(e.ms)}{" "}
+        {href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer" aria-label={t.t("stats.dur.openPr", { repo: e.repo, number: e.number })} className="mono small">
+            {name}
+          </a>
+        ) : (
+          <span className="mono small">{name}</span>
+        )}
+      </>
+    );
+  };
   const options: { value: Period; label: string }[] = [
     { value: "1", label: t.t("stats.period.today") },
     { value: "7", label: t.t("stats.period.days", { days: 7 }) },
@@ -40,7 +61,7 @@ export function StatsPage({ version }: { version: number }) {
     { value: "all", label: t.t("stats.period.all") },
   ];
   const s = stats;
-  const active = s?.daily.filter((d) => d.reviews + d.replies + d.fixes + d.resolved > 0).length ?? 0;
+  const active = s?.daily.filter((d) => d.reviews + d.replies + d.fixes + d.resolved + d.reviewRuns + d.answers > 0).length ?? 0;
   const top = Math.max(1, ...(s?.daily.map((d) => d.minutes) ?? []));
 
   return (
@@ -129,6 +150,75 @@ export function StatsPage({ version }: { version: number }) {
             </p>
           )}
 
+          <h2 className="stats-heading">{t.t("stats.section.durations")}</h2>
+          <Card>
+            <div className="table-wrap">
+              <table className="dur-table">
+                <thead>
+                  <tr>
+                    <th>{t.t("stats.dur.col.metric")}</th>
+                    <th className="num">{t.t("stats.dur.col.count")}</th>
+                    <th className="num">{t.t("stats.dur.col.avg")}</th>
+                    <th className="num">{t.t("stats.dur.col.median")}</th>
+                    <th className="num">{t.t("stats.dur.col.p90")}</th>
+                    <th>{t.t("stats.dur.col.shortest")}</th>
+                    <th>{t.t("stats.dur.col.longest")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(
+                    [
+                      ["stats.dur.review", s.durations.review],
+                      ["stats.dur.wait", s.durations.wait],
+                      ["stats.dur.lead", s.durations.lead],
+                      ["stats.dur.answer", s.durations.answer],
+                      ["stats.dur.answerPublished", s.durations.answerPublished],
+                    ] as [Parameters<typeof t.t>[0], DurationSummary][]
+                  ).map(([key, x]) => (
+                    <tr key={key}>
+                      <th scope="row">{t.t(key)}</th>
+                      <td className="num">{n(x.count)}</td>
+                      <td className="num">{dur(x.avgMs)}</td>
+                      <td className="num">{dur(x.medianMs)}</td>
+                      <td className="num">{dur(x.p90Ms)}</td>
+                      <td>{pr(x.min)}</td>
+                      <td>{pr(x.max)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted small">{t.t("stats.dur.note")}</p>
+          </Card>
+          {s.durations.agent && (
+            <>
+              <h2 className="stats-heading">{t.t("stats.section.agentWork")}</h2>
+              <div className="stat-grid">
+                <StatCard label={t.t("stats.agent.runsPerReview")} value={s.durations.agent.runsPerReview.toLocaleString(t.locale, { maximumFractionDigits: 1 })} />
+                <StatCard label={t.t("stats.agent.minutesPerReview")} value={s.durations.agent.minutesPerReview.toLocaleString(t.locale, { maximumFractionDigits: 1 })} />
+                {s.durations.agent.costUsd !== null && <StatCard label={t.t("stats.agent.cost")} value={s.durations.agent.costUsd.toLocaleString(t.locale, { style: "currency", currency: "USD" })} />}
+                {s.durations.agent.costPerReview !== null && <StatCard label={t.t("stats.agent.costPerReview")} value={s.durations.agent.costPerReview.toLocaleString(t.locale, { style: "currency", currency: "USD" })} />}
+              </div>
+              <p className="muted small">{t.t("stats.agent.note", { reviews: s.durations.agent.reviews })}</p>
+            </>
+          )}
+
+          <h2 className="stats-heading">{t.t("stats.section.charts")}</h2>
+          {s.durations.review.count + s.durations.answer.count === 0 ? (
+            <Card>
+              <Empty>{t.t("stats.chart.empty")}</Empty>
+            </Card>
+          ) : (
+            <div className="chart-grid-2">
+              <Card title={t.t("stats.chart.daily")}>
+                <DailyChart daily={s.daily} time={dur} />
+              </Card>
+              <Card title={t.t("stats.chart.histogram")}>
+                <Histogram buckets={s.durations.histogram} labels={s.durations.histogram.map(bucket)} />
+              </Card>
+            </div>
+          )}
+
           <Card title={t.t("stats.section.daily")}>
             {active === 0 ? (
               <Empty>{t.t("web.stats.empty")}</Empty>
@@ -139,6 +229,9 @@ export function StatsPage({ version }: { version: number }) {
                     <tr>
                       <th>{t.t("stats.col.day")}</th>
                       <th className="num">{t.t("stats.col.reviews")}</th>
+                      <th className="num">{t.t("stats.col.medianReview")}</th>
+                      <th className="num">{t.t("stats.col.answers")}</th>
+                      <th className="num">{t.t("stats.col.medianAnswer")}</th>
                       <th className="num">{t.t("stats.col.replies")}</th>
                       <th className="num">{t.t("stats.col.fixes")}</th>
                       <th className="num">{t.t("stats.col.resolved")}</th>
@@ -150,6 +243,9 @@ export function StatsPage({ version }: { version: number }) {
                       <tr key={d.day}>
                         <td className="mono nowrap">{d.day}</td>
                         <td className="num">{n(d.reviews)}</td>
+                        <td className="num">{d.reviewMedianMs === null ? "–" : dur(d.reviewMedianMs)}</td>
+                        <td className="num">{n(d.answers)}</td>
+                        <td className="num">{d.answerMedianMs === null ? "–" : dur(d.answerMedianMs)}</td>
                         <td className="num">{n(d.replies)}</td>
                         <td className="num">{n(d.fixes)}</td>
                         <td className="num">{n(d.resolved)}</td>

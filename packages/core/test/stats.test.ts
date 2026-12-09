@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeStats, splitMinutes, DEFAULT_STATS_MINUTES, dayKey, median, parseStatsDays, periodStart, statsPayload, timeSaved, type StatsAttend, type StatsReview } from "../src/index.ts";
+import { computeStats, splitMinutes, DEFAULT_STATS_MINUTES, dayKey, median, durationHistogram, reportAgentWork, summarizeDurations, parseStatsDays, periodStart, statsPayload, timeSaved, type StatsAttend, type StatsReview } from "../src/index.ts";
 
 // Local times, so the day boundaries hold in any time zone.
 const at = (day: number, h = 12, m = 0) => new Date(2026, 4, day, h, m).getTime();
@@ -265,5 +265,130 @@ describe("computeStats", () => {
   test("heads seen in the period", () => {
     const heads = [{ repo: "a", number: 1, firstSeen: at(20) }, { repo: "a", number: 1, firstSeen: at(2) }];
     expect(computeStats({ ...base, reviews: [], attends: [], heads }).headsSeen).toBe(1);
+  });
+});
+
+const MIN = 60_000;
+const timed = (o: Partial<StatsReview> & { mins: number }): StatsReview => {
+  const { mins, ...rest } = o;
+  const start = at(20, 9);
+  return review({ createdAt: start, finishedAt: start + mins * MIN, updatedAt: start + mins * MIN, ...rest });
+};
+
+describe("duration summary", () => {
+  const x = (ms: number, number: number) => ({ ms, repo: "a", number, url: `https://h/pr/${number}` });
+
+  test("is empty without samples", () => {
+    expect(summarizeDurations([])).toEqual({ count: 0, avgMs: null, medianMs: null, p90Ms: null, min: null, max: null });
+  });
+
+  test("count, average, median, nearest-rank p90, shortest and longest with their pull request", () => {
+    const s = summarizeDurations([1, 2, 3, 4, 5, 6, 7, 8, 9, 100].map((m, i) => x(m * MIN, i + 1)));
+    expect(s.count).toBe(10);
+    expect(s.avgMs).toBe(14.5 * MIN);
+    expect(s.medianMs).toBe(5.5 * MIN);
+    expect(s.p90Ms).toBe(9 * MIN); // rank ceil(0.9 × 10) = 9
+    expect(s.min).toEqual(x(1 * MIN, 1));
+    expect(s.max).toEqual(x(100 * MIN, 10));
+  });
+
+  test("one sample is every statistic", () => {
+    const s = summarizeDurations([x(7, 3)]);
+    expect([s.avgMs, s.medianMs, s.p90Ms, s.min?.number, s.max?.number]).toEqual([7, 7, 7, 3, 3]);
+  });
+});
+
+describe("duration histogram", () => {
+  test("puts each duration in its bucket; an edge belongs to the bucket above", () => {
+    const h = durationHistogram([0, 4.9, 5, 9.99, 10, 17, 25, 30, 90].map((m) => m * MIN));
+    expect(h.map((b) => b.count)).toEqual([2, 2, 1, 1, 1, 2]);
+    expect(h.map((b) => [b.fromMin, b.toMin])).toEqual([[0, 5], [5, 10], [10, 15], [15, 20], [20, 30], [30, null]]);
+  });
+});
+
+describe("review and answer durations", () => {
+  test("review duration is start to the agents finishing, not the inbox wait", () => {
+    const r = timed({ mins: 10, updatedAt: at(20, 9) + 300 * MIN, status: "posted" });
+    const s = computeStats({ ...base, reviews: [r], attends: [] });
+    expect(s.durations.review.medianMs).toBe(10 * MIN);
+    // the same row, post time counts for the lead time
+    expect(s.durations.review.count).toBe(1);
+  });
+
+  test("a row without a finish time ends at its last update, or at the report's finish time", () => {
+    const old = review({ createdAt: at(20, 9), updatedAt: at(20, 9, 12) });
+    const withReport = review({ number: 2, createdAt: at(20, 9), updatedAt: at(20, 14), agent: { runs: 1, ms: 1, costUsd: null, finishedAt: at(20, 9, 8) } });
+    const s = computeStats({ ...base, reviews: [old, withReport], attends: [] });
+    expect(s.durations.review.min?.number).toBe(2);
+    expect(s.durations.review.min?.ms).toBe(8 * MIN);
+    expect(s.durations.review.max?.ms).toBe(12 * MIN);
+  });
+
+  test("failed and running reviews have no duration", () => {
+    const s = computeStats({ ...base, reviews: [timed({ mins: 3, status: "failed" }), timed({ mins: 3, status: "running" })], attends: [] });
+    expect(s.durations.review.count).toBe(0);
+  });
+
+  test("wait is first seen to start, lead is first seen to posted", () => {
+    const seen = at(20, 8, 30);
+    const posted = timed({ mins: 10, headSeenAt: seen });
+    const inbox = timed({ mins: 10, number: 2, status: "pending", headSeenAt: seen });
+    const unseen = timed({ mins: 10, number: 3 });
+    const s = computeStats({ ...base, reviews: [posted, inbox, unseen], attends: [] });
+    expect(s.durations.wait.count).toBe(2);
+    expect(s.durations.wait.medianMs).toBe(30 * MIN);
+    expect(s.durations.lead.count).toBe(1);
+    expect(s.durations.lead.medianMs).toBe(40 * MIN);
+    // a head first seen after the job started (replaced while it ran) has neither
+    const later = timed({ mins: 10, number: 4, headSeenAt: at(20, 9, 5) });
+    const l = computeStats({ ...base, reviews: [later], attends: [] });
+    expect([l.durations.wait.count, l.durations.lead.count]).toEqual([0, 0]);
+  });
+
+  test("answers: duration to the agent finishing, and to being published", () => {
+    const a = attend({ createdAt: at(20, 10), finishedAt: at(20, 10, 4), updatedAt: at(20, 10, 30) });
+    const failed = attend({ number: 2, status: "failed", createdAt: at(20, 10), updatedAt: at(20, 10, 1) });
+    const s = computeStats({ ...base, reviews: [], attends: [a, failed] });
+    expect(s.durations.answer.count).toBe(1);
+    expect(s.durations.answer.medianMs).toBe(4 * MIN);
+    expect(s.durations.answerPublished.medianMs).toBe(30 * MIN);
+  });
+
+  test("per day: count and median, and the period and repository narrow it", () => {
+    const rs = [timed({ mins: 4 }), timed({ mins: 12, number: 2 }), timed({ mins: 30, number: 3 }), timed({ mins: 99, number: 4, repo: "b" })];
+    const s = computeStats({ ...base, reviews: rs, attends: [], repo: "a" });
+    const today = s.daily.at(-1)!;
+    expect(today.reviewRuns).toBe(3);
+    expect(today.reviewMedianMs).toBe(12 * MIN);
+    expect(today.answers).toBe(0);
+    expect(today.answerMedianMs).toBeNull();
+    expect(s.durations.histogram.map((b) => b.count)).toEqual([1, 0, 1, 0, 0, 1]);
+    expect(computeStats({ ...base, reviews: rs, attends: [], days: 1 }).durations.review.count).toBe(4);
+  });
+
+  test("agent work per review, with cost only when reported", () => {
+    const work = (runs: number, ms: number, costUsd: number | null) => ({ runs, ms, costUsd, finishedAt: null });
+    const rs = [timed({ mins: 5, agent: work(8, 20 * MIN, null) }), timed({ mins: 5, number: 2, agent: work(4, 10 * MIN, null) }), timed({ mins: 5, number: 3 })];
+    const a = computeStats({ ...base, reviews: rs, attends: [] }).durations.agent!;
+    expect([a.reviews, a.runsPerReview, a.minutesPerReview, a.costUsd, a.costPerReview]).toEqual([2, 6, 15, null, null]);
+    const c = computeStats({ ...base, reviews: [timed({ mins: 5, agent: work(2, MIN, 0.5) }), timed({ mins: 5, number: 2, agent: work(2, MIN, 1) })], attends: [] }).durations.agent!;
+    expect([c.costUsd, c.costPerReview]).toEqual([1.5, 0.75]);
+    expect(computeStats({ ...base, reviews: [timed({ mins: 5 })], attends: [] }).durations.agent).toBeNull();
+  });
+});
+
+describe("reportAgentWork", () => {
+  test("counts lenses that ran plus the verifier when it ran, and sums time and cost", () => {
+    const w = reportAgentWork(
+      JSON.stringify({ finishedAt: "2026-05-20T10:00:00.000Z", lenses: [{ durationMs: 1000, status: "ok", usage: { costUsd: 0.25 } }, { durationMs: 500, status: "failed" }, { durationMs: 9, status: "skipped" }], verifier: { ran: true, durationMs: 250 } }),
+    )!;
+    expect([w.runs, w.ms, w.costUsd, w.finishedAt]).toEqual([3, 1750, 0.25, Date.parse("2026-05-20T10:00:00.000Z")]);
+    expect(reportAgentWork(JSON.stringify({ lenses: [{ durationMs: 5, status: "ok" }], verifier: { ran: false, durationMs: 7 }, usage: {} }))).toEqual({ runs: 1, ms: 5, costUsd: null, finishedAt: null });
+  });
+
+  test("reads damaged reports as nothing", () => {
+    expect(reportAgentWork("nope")).toBeNull();
+    expect(reportAgentWork("[]")).toBeNull();
+    expect(reportAgentWork("{}")).toBeNull();
   });
 });

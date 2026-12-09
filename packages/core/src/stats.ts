@@ -8,6 +8,26 @@ export interface StatsReview {
   event: string | null;
   findings: number;
   updatedAt: number;
+  url?: string;
+  /** When the review job started. */
+  createdAt?: number;
+  /** When the agents finished, before any wait in the inbox. Absent in rows saved before it was kept. */
+  finishedAt?: number | null;
+  /** When the crew first saw the head this review is about. */
+  headSeenAt?: number | null;
+  /** What the agents did, read from the review's report. */
+  agent?: StatsAgentWork | null;
+}
+
+/** The agent work of one review, from its report: lenses plus the verifier when it ran. */
+export interface StatsAgentWork {
+  runs: number;
+  /** Summed duration of those runs, in ms. */
+  ms: number;
+  /** Cost in USD when the harnesses reported it, else null. */
+  costUsd: number | null;
+  /** When the report says the review finished (ms), if it says. */
+  finishedAt: number | null;
 }
 
 /** What an attendant run saved, reduced to what counting needs (see `statsPayload`). */
@@ -27,6 +47,11 @@ export interface StatsAttend {
   status: string;
   commitSha: string | null;
   updatedAt: number;
+  url?: string;
+  /** When the run started. */
+  createdAt?: number;
+  /** When the agent finished, before any wait in the inbox. Absent in rows saved before it was kept. */
+  finishedAt?: number | null;
   /** The agent named in what the run saved; set even when the payload is not read (only published runs read it). */
   harness?: string;
   payload: StatsPayload | null;
@@ -80,9 +105,44 @@ export interface TimeSavedLine {
   minutes: number;
 }
 
+/** One pull request's time, kept to name the shortest and the longest. */
+export interface DurationExtreme {
+  ms: number;
+  repo: string;
+  number: number;
+  url: string | null;
+}
+
+/** Count, mean, median, 90th percentile (nearest rank), shortest and longest of a set of durations in ms. */
+export interface DurationSummary {
+  count: number;
+  avgMs: number | null;
+  medianMs: number | null;
+  p90Ms: number | null;
+  min: DurationExtreme | null;
+  max: DurationExtreme | null;
+}
+
+/** One bar of the histogram: durations from `fromMin` (included) up to `toMin` (excluded); null is open ended. */
+export interface DurationBucket {
+  fromMin: number;
+  toMin: number | null;
+  count: number;
+}
+
+/** Bucket edges in minutes for the review duration histogram: <5, 5-10, 10-15, 15-20, 20-30, >30. */
+export const HISTOGRAM_EDGES_MIN: readonly number[] = [5, 10, 15, 20, 30];
+
 export interface StatsDay {
   /** Local date, YYYY-MM-DD. */
   day: string;
+  /** Reviews that reached the host or your inbox that day (the ones with a duration). */
+  reviewRuns: number;
+  /** Median review duration of those, null when none. */
+  reviewMedianMs: number | null;
+  /** Answers published that day. */
+  answers: number;
+  answerMedianMs: number | null;
   reviews: number;
   replies: number;
   fixes: number;
@@ -127,6 +187,22 @@ export interface Stats {
     byHarness: Record<string, { runs: number; failed: number }>;
   };
   headsSeen: number;
+  durations: {
+    /** Start of the review job to the agents finishing (the post, or the inbox). */
+    review: DurationSummary;
+    /** First sight of the head to the start of the review. */
+    wait: DurationSummary;
+    /** First sight of the head to the review posted. */
+    lead: DurationSummary;
+    /** Start of the attendant run to the agent finishing. */
+    answer: DurationSummary;
+    /** Start of the attendant run to the answer published. */
+    answerPublished: DurationSummary;
+    /** Review durations by bucket, always the same buckets. */
+    histogram: DurationBucket[];
+    /** Agent work per review, from reports; null when no review in the period has one. */
+    agent: { reviews: number; runsPerReview: number; minutesPerReview: number; costUsd: number | null; costPerReview: number | null } | null;
+  };
   /** Median time from a comment to the crew's answer; null when no answer has a known comment time. */
   response: { medianMs: number | null; samples: number };
   timeSaved: { minutes: number; lines: TimeSavedLine[] };
@@ -192,6 +268,79 @@ export function splitMinutes(total: number): { unit: "minutes" | "hours" | "days
   const h = Math.floor((t % 1440) / 60);
   const m = t % 60;
   return { unit: t < 60 ? "minutes" : t < 2880 ? "hours" : "days", d, h, m };
+}
+
+/** Nearest-rank percentile (same definition as the technical report): the value at rank ceil(p/100 × n) of the sorted values. */
+function nearestRank(values: readonly number[], p: number): number | null {
+  if (values.length === 0) return null;
+  const s = [...values].sort((a, b) => a - b);
+  return s[Math.min(s.length, Math.max(1, Math.ceil((p / 100) * s.length))) - 1]!;
+}
+
+/** Count, mean (rounded), median, p90, shortest and longest. Ties for shortest or longest keep the first listed. */
+export function summarizeDurations(samples: readonly DurationExtreme[]): DurationSummary {
+  if (samples.length === 0) return { count: 0, avgMs: null, medianMs: null, p90Ms: null, min: null, max: null };
+  const ms = samples.map((x) => x.ms);
+  let min = samples[0]!;
+  let max = samples[0]!;
+  for (const x of samples) {
+    if (x.ms < min.ms) min = x;
+    if (x.ms > max.ms) max = x;
+  }
+  return { count: samples.length, avgMs: Math.round(ms.reduce((a, b) => a + b, 0) / ms.length), medianMs: median(ms), p90Ms: nearestRank(ms, 90), min, max };
+}
+
+/** Durations (ms) counted into minute buckets given by their upper edges; one more open bucket above the last edge. */
+export function durationHistogram(ms: readonly number[], edgesMin: readonly number[] = HISTOGRAM_EDGES_MIN): DurationBucket[] {
+  const buckets: DurationBucket[] = [];
+  let from = 0;
+  for (const e of edgesMin) (buckets.push({ fromMin: from, toMin: e, count: 0 }), (from = e));
+  buckets.push({ fromMin: from, toMin: null, count: 0 });
+  for (const v of ms) {
+    const m = v / 60_000;
+    const b = buckets.find((x) => x.toMin === null || m < x.toMin);
+    if (b) b.count++;
+  }
+  return buckets;
+}
+
+/** The agent work in a review's report.json, read defensively; null when it has no lenses to count. */
+export function reportAgentWork(json: string): StatsAgentWork | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (!Array.isArray(o.lenses)) return null;
+  const num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
+  const obj = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null ? (x as Record<string, unknown>) : {});
+  let runs = 0;
+  let ms = 0;
+  let cost = 0;
+  let hasCost = false;
+  const add = (r: Record<string, unknown>) => {
+    runs++;
+    ms += num(r.durationMs);
+    const c = obj(r.usage).costUsd;
+    if (typeof c === "number" && Number.isFinite(c) && c >= 0) (cost += c, (hasCost = true));
+  };
+  for (const l of o.lenses) {
+    const r = obj(l);
+    if (r.status !== "skipped") add(r);
+  }
+  const ver = obj(o.verifier);
+  if (ver.ran === true) add(ver);
+  const reportCost = obj(o.usage).costUsd;
+  const finished = typeof o.finishedAt === "string" ? Date.parse(o.finishedAt) : Number.NaN;
+  return {
+    runs,
+    ms,
+    costUsd: hasCost ? cost : typeof reportCost === "number" && reportCost > 0 ? reportCost : null,
+    finishedAt: Number.isFinite(finished) ? finished : null,
+  };
 }
 
 export function median(values: readonly number[]): number | null {
@@ -288,6 +437,48 @@ export function computeStats(input: StatsInput): Stats {
     }
   }
 
+  // Durations. A row without a finish time (saved before it was kept) ends at its last update, which for a review
+  // that waited in the inbox also counts the wait.
+  const extreme = (r: { repo: string; url?: string }, n: number, ms: number): DurationExtreme => ({ ms, repo: r.repo, number: n, url: r.url || null });
+  const timedReviews = reviews.filter((r) => REVIEWED.has(r.status) && r.createdAt !== undefined);
+  const reviewSamples: (DurationExtreme & { at: number })[] = [];
+  for (const r of timedReviews) {
+    const ms = (r.finishedAt ?? r.agent?.finishedAt ?? r.updatedAt) - r.createdAt!;
+    if (ms >= 0) reviewSamples.push({ ...extreme(r, r.number, ms), at: r.updatedAt });
+  }
+  const waitSamples: DurationExtreme[] = [];
+  const leadSamples: DurationExtreme[] = [];
+  for (const r of timedReviews) {
+    if (r.headSeenAt == null) continue;
+    const wait = r.createdAt! - r.headSeenAt;
+    // A head first seen after the job started was replaced while it ran: its first sight says nothing about this wait.
+    if (wait < 0) continue;
+    waitSamples.push(extreme(r, r.number, wait));
+    const lead = r.updatedAt - r.headSeenAt;
+    if (r.status === "posted") leadSamples.push(extreme(r, r.number, lead));
+  }
+  const answerSamples: (DurationExtreme & { at: number })[] = [];
+  const publishedSamples: DurationExtreme[] = [];
+  for (const a of done) {
+    if (a.createdAt === undefined) continue;
+    const full = a.updatedAt - a.createdAt;
+    const ms = (a.finishedAt ?? a.updatedAt) - a.createdAt;
+    if (ms >= 0) answerSamples.push({ ...extreme(a, a.number, ms), at: a.updatedAt });
+    if (full >= 0) publishedSamples.push(extreme(a, a.number, full));
+  }
+  const withAgent = timedReviews.filter((r) => r.agent && r.agent.runs > 0);
+  const costs = withAgent.filter((r) => r.agent!.costUsd !== null);
+  const totalCost = costs.reduce((n, r) => n + r.agent!.costUsd!, 0);
+  const agent: Stats["durations"]["agent"] = withAgent.length
+    ? {
+        reviews: withAgent.length,
+        runsPerReview: withAgent.reduce((n, r) => n + r.agent!.runs, 0) / withAgent.length,
+        minutesPerReview: withAgent.reduce((n, r) => n + r.agent!.ms, 0) / withAgent.length / 60_000,
+        costUsd: costs.length ? totalCost : null,
+        costPerReview: costs.length ? totalCost / costs.length : null,
+      }
+    : null;
+
   const reviewsPosted = posted.length;
   const total = { review: reviewsPosted, reply: sum((c) => c.replies), fix: sum((c) => c.fix), conflict: sum((c) => c.conflict + c.ci) };
 
@@ -300,7 +491,7 @@ export function computeStats(input: StatsInput): Stats {
   for (let i = 0; i < span; i++) {
     const d = new Date(first);
     d.setDate(first.getDate() + i);
-    const row: StatsDay = { day: dayKey(d.getTime()), reviews: 0, replies: 0, fixes: 0, resolved: 0, minutes: 0 };
+    const row: StatsDay = { day: dayKey(d.getTime()), reviewRuns: 0, reviewMedianMs: null, answers: 0, answerMedianMs: null, reviews: 0, replies: 0, fixes: 0, resolved: 0, minutes: 0 };
     daily.push(row);
     index.set(row.day, row);
   }
@@ -308,6 +499,16 @@ export function computeStats(input: StatsInput): Stats {
     const row = index.get(dayKey(r.updatedAt));
     if (row) (row.reviews++, (row.minutes += minutes.review));
   }
+  const medianByDay = (samples: readonly { ms: number; at: number }[], set: (row: StatsDay, count: number, med: number | null) => void) => {
+    const by = new Map<string, number[]>();
+    for (const x of samples) by.set(dayKey(x.at), [...(by.get(dayKey(x.at)) ?? []), x.ms]);
+    for (const [k, v] of by) {
+      const row = index.get(k);
+      if (row) set(row, v.length, median(v));
+    }
+  };
+  medianByDay(reviewSamples, (row, n, m) => ((row.reviewRuns = n), (row.reviewMedianMs = m)));
+  medianByDay(answerSamples, (row, n, m) => ((row.answers = n), (row.answerMedianMs = m)));
   for (const c of counts) {
     const row = index.get(dayKey(c.a.updatedAt));
     if (!row) continue;
@@ -351,6 +552,15 @@ export function computeStats(input: StatsInput): Stats {
       byHarness,
     },
     headsSeen: heads.length,
+    durations: {
+      review: summarizeDurations(reviewSamples),
+      wait: summarizeDurations(waitSamples),
+      lead: summarizeDurations(leadSamples),
+      answer: summarizeDurations(answerSamples),
+      answerPublished: summarizeDurations(publishedSamples),
+      histogram: durationHistogram(reviewSamples.map((x) => x.ms)),
+      agent,
+    },
     response: { medianMs: median(waits), samples: waits.length },
     timeSaved: timeSaved(total, minutes),
     daily,
