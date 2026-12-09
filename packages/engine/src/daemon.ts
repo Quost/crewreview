@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_RULES, Limiter, needsCi, handsOff, orderWork, reviewEligibility, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
+import { DEFAULT_RULES, Limiter, handsOff, orderWork, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
 import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolveToken, type HostAdapter } from "@crewreview/hosts";
 import { posterFor } from "./account.ts";
 import { defaultConcurrency, type Config } from "./config.ts";
+import { decidePull, decisionInput, startOrder, when } from "./decide.ts";
 import { attendPullRequest, type AttendDeps, type AttendOutcome } from "./attend.ts";
 import { autoMergeStep, type AutoMergeEvent } from "./automerge.ts";
 import { reviewPullRequest, type PrDeps, type PrOutcome, type PrTarget } from "./pr.ts";
@@ -58,7 +59,7 @@ export async function connect(repo: LinkedRepo, version: string): Promise<PrTarg
   return { repo, host, token: tk.token, poster: await posterFor(repo, version) };
 }
 
-class NoToken extends Error {}
+export class NoToken extends Error {}
 
 /** The repositories of an organization link with open pull requests, read with a token found on this machine. */
 export async function openInOrg(org: LinkedRepo, version: string): Promise<string[]> {
@@ -71,10 +72,9 @@ interface Due {
   target: PrTarget;
   pr: PullRequest;
   firstSeen: number;
+  /** You asked for it now: it goes first. */
+  forced: boolean;
 }
-
-/** The milliseconds of a host timestamp, or `fallback` when it isn't one. */
-const when = (iso: string, fallback: number) => Date.parse(iso) || fallback;
 
 /** Said once per commit and reason: a pull request skipped every few minutes isn't news. */
 function saySkip(d: PrDeps, log: (e: DaemonEvent) => void, repo: string, pr: PullRequest, reason: SkipReason): void {
@@ -226,25 +226,10 @@ export async function runCycle(
       for (const pr of await target.host.listOpenPullRequests()) {
         // A head the crew sees for the first time dates from the host's last update, not from now: a repository
         // linked a moment ago has pull requests pushed days ago, which don't need to settle.
-        const off = handsOff({ marked: d.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
-        if (off) {
-          saySkip(d, log, repo.id, pr, off === "marked" ? "hands-off" : "label");
-          continue;
-        }
         const firstSeen = d.store.firstSeen(repo.id, pr.number, pr.headSha, Math.min(now(), Date.parse(pr.updatedAt) || now()));
-        const input = {
-          pr,
-          me,
-          rules,
-          reviewedSha: d.store.lastDone(repo.id, pr.number)?.headSha,
-          failuresOnHead: d.store.failures(repo.id, pr.number, pr.headSha),
-          firstSeenAt: firstSeen,
-          now: now(),
-          ci: undefined,
-        };
-        let e = reviewEligibility(input);
-        // Only ask for CI when everything else says yes: it costs a request per pull request.
-        if (e.eligible && needsCi(rules)) e = reviewEligibility({ ...input, ci: (await target.host.getChecks(pr)).state });
+        const input = decisionInput(d.store, repo, pr, { me, rules, firstSeenAt: firstSeen, now: now() });
+        // The same decision the review queue shows. Only ask for CI when everything else says yes: it costs a request.
+        const { decision: e } = await decidePull(input, async () => (await target.host.getChecks(pr)).state);
         if (!e.eligible) {
           // Said once per commit and reason: a draft skipped every few minutes isn't news.
           const said = `${pr.headSha}:${e.reason}`;
@@ -253,14 +238,14 @@ export async function runCycle(
           d.skipsSaid?.set(key, said);
           continue;
         }
-        due.push({ target, pr, firstSeen });
+        due.push({ target, pr, firstSeen, forced: input.reviewNow === true });
       }
     } catch (err) {
       failed(repo.id, err);
     }
   }
   // In the order the settings ask for (the oldest first by default); a stack still goes bottom up.
-  const queue = orderWork(due, d.config.schedule.order, (x) => ({ pr: x.pr, repo: x.target.repo.id, opened: when(x.pr.createdAt ?? "", x.firstSeen), updated: when(x.pr.updatedAt, x.firstSeen) }));
+  const queue = startOrder(due, d.config.schedule.order, (x) => ({ repo: x.target.repo.id, pr: x.pr, firstSeen: x.firstSeen, forced: x.forced }));
   let reviewed = 0;
   let dropped = 0;
   const items = queue.slice(0, d.config.schedule.maxReviewsPerCycle);
@@ -281,6 +266,8 @@ export async function runCycle(
           dropped++;
           continue;
         }
+        // What you asked for now is answered by starting it: it doesn't hold the next heads too.
+        if (item.forced) d.store.setReviewNow(item.target.repo.id, item.pr.number, undefined);
         log({ type: "start", repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, sha: item.pr.headSha });
         return item;
       }

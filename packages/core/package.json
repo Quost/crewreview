@@ -8,7 +8,8 @@
     ".": "./src/index.ts",
     "./seat-choices": "./src/seat-choices.ts",
     "./stats": "./src/stats.ts",
-    "./order": "./src/order.ts"
+    "./order": "./src/order.ts",
+    "./eligibility": "./src/eligibility.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

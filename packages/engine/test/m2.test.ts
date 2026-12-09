@@ -470,6 +470,21 @@ describe("cancelling, hands-off and the order of the reviews", () => {
       expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([73]);
     }, 60_000);
 
+    test("review now: the daemon starts that pull request first, past settling, and the ask is used up", async () => {
+      const sha = await pushPull(74, "discount");
+      await pushPull(75, "discount");
+      const { d, repo, ref, store } = await setup("inbox");
+      // A long settle time: nothing is due, except what you asked for now.
+      const config = parseConfig({ review: { settle: "10h", lenses: ["correctness"] }, schedule: { maxReviewsPerCycle: 5, parallelReviews: 1 } });
+      const host = new FakeHost(ref, [pr(74, sha, { createdAt: new Date(2026, 0, 1).toISOString() }), pr(75, sha, { createdAt: new Date(2026, 0, 2).toISOString() })]);
+      store.setReviewNow(repo.id, 75, sha);
+      const events: DaemonEvent[] = [];
+      await runCycle({ ...d, config, skipsSaid: new Map() }, [repo], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+      expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([75]);
+      expect(events.filter((e) => e.type === "skip")).toMatchObject([{ number: 74, reason: "settling" }]);
+      expect(store.reviewNowSha(repo.id, 75)).toBeUndefined();
+    }, 60_000);
+
     test("the API validates the criteria it is sent", () => {
       expect(criteria(undefined)).toEqual({ values: {} });
       expect(criteria({ ci: "passing", conflicts: "skip", trigger: "asked", askLabel: " ai " })).toEqual({ values: { ci: "passing", conflicts: "skip", trigger: "asked", askLabel: "ai" } });
@@ -527,7 +542,9 @@ describe("cancelling, hands-off and the order of the reviews", () => {
       const { w, events, r } = await run({ parallelReviews: 2 }, { maxConcurrentAgents: 8 }, [60, 61, 62]);
       expect(r).toEqual({ reviewed: 3, waiting: 0 });
       expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([60, 61, 62]);
-      expect(w.order).toEqual([60, 61, 62]);
+      // The two that start together reach their first agent in whichever order their look-ups end; the third waits for a slot.
+      expect(w.order.slice(0, 2).sort()).toEqual([60, 61]);
+      expect(w.order[2]).toBe(62);
       const a = w.byPr.get(60)!;
       const b = w.byPr.get(61)!;
       expect(b.first).toBeLessThan(a.last); // 61 began before 60 ended

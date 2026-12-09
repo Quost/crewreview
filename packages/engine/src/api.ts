@@ -49,6 +49,10 @@ export function criteria(r: Record<string, unknown> | undefined): { values: Reco
   return { values };
 }
 
+const flagOf = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+/** A list of branch names from a request (empty: any branch); anything else is left alone. */
+const branches = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === "string" && /^[^\s,]{1,200}$/.test(x)) ? (v as string[]) : undefined);
+
 export function newToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 }
@@ -123,8 +127,8 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
     if (repoMatch && m === "PATCH") {
       const b = await body();
       const pick = <T extends string>(v: unknown, list: readonly T[]) => (list.includes(v as T) ? (v as T) : undefined);
-      const review = { mode: pick(b.review?.mode, REVIEW_MODES), authors: pick(b.review?.authors, ["others", "all", "mine"] as const) };
-      const flag = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+      const review = { mode: pick(b.review?.mode, REVIEW_MODES), authors: pick(b.review?.authors, ["others", "all", "mine"] as const), reviewDrafts: flagOf(b.review?.reviewDrafts), reviewBots: flagOf(b.review?.reviewBots), baseBranches: branches(b.review?.baseBranches) };
+      const flag = flagOf;
       const attend = { mode: pick(b.attend?.mode, REVIEW_MODES), fromCrew: flag(b.attend?.fromCrew), conflicts: flag(b.attend?.conflicts), ci: flag(b.attend?.ci), protectedFiles: pick(b.attend?.protectedFiles, ["approve", "auto"] as const), decide: pick(b.attend?.decide, ["ask", "own"] as const), autonomy: pick(b.attend?.autonomy, ["standard", "full"] as const) };
       const clean = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as Partial<T>;
       // A review account is checked before it's saved: its token is found and it isn't you. "" goes back to you.
@@ -217,6 +221,14 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       if (stopped) return json({ ok: true, stopped });
       // Past the point of no return: the push or the post is on its way and can't be taken back.
       return crew.jobPublishing(repo, Number(n)) ? json({ error: "publishing" }, 409) : json({ error: "not-running" }, 404);
+    }
+    // Which pull requests the crew will review, in what order, and why not the others.
+    if (p === "/api/reviews" && m === "GET") return json(await crew.reviewQueue());
+    const nowMatch = /^\/api\/reviews\/([a-z0-9._-]+)\/([0-9]+)\/now$/.exec(p);
+    if (nowMatch && m === "POST") {
+      const r = await crew.reviewNow(nowMatch[1]!, Number(nowMatch[2]!));
+      if ("ok" in r) return json(r);
+      return json(r, r.error === "not-found" ? 404 : r.error === "host" ? 502 : 409);
     }
     if (p === "/api/pulls" && m === "GET") return json(await crew.pulls({ status: url.searchParams.get("status") === "1" }));
     const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss|hands-off)$/.exec(p);

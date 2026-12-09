@@ -1,5 +1,6 @@
-import { needsCi, reviewEligibility, type SkipReason } from "@crewreview/core";
+import { type SkipReason } from "@crewreview/core";
 import { countRepos, hostTransport, resolveToken } from "@crewreview/hosts";
+import { decidePull, decisionInput } from "./decide.ts";
 import { connect, openInOrg, rulesFor } from "./daemon.ts";
 import type { PrDeps, PrTarget } from "./pr.ts";
 import { expandOrgs, isOrg, type LinkedRepo } from "./repos.ts";
@@ -61,21 +62,9 @@ export async function previewLink(
       for (const pr of await target.host.listOpenPullRequests()) {
         p.pullRequests++;
         if (pr.author.toLowerCase() === me.toLowerCase() && !pr.draft) p.ownOpen++;
-        const input = {
-          pr,
-          me,
-          rules,
-          reviewedSha: d.store.lastDone(repo.id, pr.number)?.headSha,
-          failuresOnHead: d.store.failures(repo.id, pr.number, pr.headSha),
-          firstSeenAt: d.store.seenAt(repo.id, pr.number, pr.headSha) ?? (Date.parse(pr.updatedAt) || now),
-          now,
-          ci: undefined,
-        };
-        let e = reviewEligibility(input);
-        if (e.eligible && needsCi(rules) && ciCalls < MAX_CI_CALLS) {
-          ciCalls++;
-          e = reviewEligibility({ ...input, ci: (await target.host.getChecks(pr)).state });
-        }
+        const input = decisionInput(d.store, repo, pr, { me, rules, firstSeenAt: d.store.seenAt(repo.id, pr.number, pr.headSha) ?? (Date.parse(pr.updatedAt) || now), now });
+        // CI costs a request per pull request: only so many, then the rest are judged without it.
+        const { decision: e } = await decidePull(input, async () => (ciCalls < MAX_CI_CALLS ? (ciCalls++, (await target.host.getChecks(pr)).state) : undefined));
         if (e.eligible) {
           p.wouldReview.push({ repo: repo.ref.slug, number: pr.number, title: pr.title, url: pr.url });
           p.agentRuns += runsPerReview;
