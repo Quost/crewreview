@@ -568,6 +568,8 @@ describe("cancelling, hands-off and the order of the reviews", () => {
     test("two reviews overlap, and they start in queue order", async () => {
       const { w, events, r } = await run({ parallelReviews: 2 }, { maxConcurrentAgents: 8 }, [60, 61, 62], { pr: 60, until: 61 });
       expect(r).toEqual({ reviewed: 3, waiting: 0 });
+      // Each one really ran: two fetches into the same mirror at once used to fail on its ref locks.
+      expect(events.filter((e) => e.type === "outcome").map((e) => (e as { outcome: { kind: string } }).outcome.kind)).not.toContain("failed");
       expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([60, 61, 62]);
       // The two that start together reach their first agent in whichever order their look-ups end; the third waits for a slot.
       expect(w.order.slice(0, 2).sort()).toEqual([60, 61]);

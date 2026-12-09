@@ -54,6 +54,9 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- **Two reviews of the same repository at once no longer collide in git.** Fetches and checkouts into
+  Crewreview's copy of a repository take turns, so a second review running beside the first doesn't fail on git's
+  ref locks.
 - **Texts that were still in English.** The description of a pull request the crew opens (plan, risks, self-review,
   footer) follows the comment language; a cancelled run no longer shows `web.status.cancelled` in History; the steps of
   a task and the roles on the Team page are read out in your language; the categories on findings (Correctness,
