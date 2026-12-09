@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, download, type HistoryRow } from "../api.ts";
+import { api, fetchReport, ApiError, type HistoryRow } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
@@ -8,13 +8,37 @@ const TONE: Record<string, "ok" | "warn" | "bad" | "neutral" | "live"> = { poste
 export function HistoryPage({ version }: { version: number }) {
   const t = useT();
   const [rows, setRows] = useState<HistoryRow[] | undefined>();
-  const [building, setBuilding] = useState(false);
-  const [reportFailed, setReportFailed] = useState(false);
-  const getReport = async () => {
-    setBuilding(true);
-    setReportFailed(false);
-    setReportFailed(!(await download("/api/report", "crewreview-report.md")));
-    setBuilding(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const fail = (e: unknown, key: "web.report.copyFailed" | "web.report.saveFailed") => {
+    const why = e instanceof ApiError ? (e.body?.code ? `${e.body.code}` : e.message) : e instanceof Error ? e.message : "";
+    setNote({ ok: false, text: `${t.t(key)}${why ? ` (${why})` : ""}` });
+  };
+  // 127.0.0.1 is a secure context, so the clipboard is there; a refusal (no focus, no permission) is shown, not hidden.
+  const copyReport = async () => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      await navigator.clipboard.writeText(await fetchReport());
+      setNote({ ok: true, text: t.t("web.report.copied") });
+    } catch (e) {
+      fail(e, "web.report.copyFailed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Save goes through the daemon: a blob download does nothing inside the desktop app's webview.
+  const saveReport = async () => {
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const r = await api.post<{ path: string }>("/api/report/save");
+      setNote({ ok: true, text: t.t("web.report.saved", { path: r.path }) });
+    } catch (e) {
+      fail(e, "web.report.saveFailed");
+    } finally {
+      setBusy(false);
+    }
   };
   useEffect(() => {
     api.get<HistoryRow[]>("/api/history?limit=100").then(setRows, () => setRows([]));
@@ -25,9 +49,16 @@ export function HistoryPage({ version }: { version: number }) {
         title={t.t("web.nav.history")}
         actions={
           <>
-            {reportFailed && <span className="bad-text small">{t.t("web.report.failed")}</span>}
-            <button className="btn ghost" onClick={getReport} disabled={building} title={t.t("web.report.hint")}>
-              {t.t("web.report.download")}
+            {note && (
+              <span className={`${note.ok ? "ok-text" : "bad-text"} small`} role={note.ok ? "status" : "alert"}>
+                {note.text}
+              </span>
+            )}
+            <button className="btn ghost" onClick={copyReport} disabled={busy} title={t.t("web.report.copyHint")}>
+              {t.t("web.report.copy")}
+            </button>
+            <button className="btn ghost" onClick={saveReport} disabled={busy} title={t.t("web.report.hint")}>
+              {t.t("web.report.save")}
             </button>
           </>
         }
