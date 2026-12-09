@@ -22,8 +22,31 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 - **Review criteria in the dashboard.** The Harnesses & limits page has a Review criteria section (who is asked for,
   CI, conflicts, ask label, settle time, CI wait, failed tries, order, parallel reviews), and each repository sets its
   own CI, conflicts, trigger and ask label, or follows the global ones, plus drafts, bots and target branches.
+- **Show the crew as a reviewer.** `review.requestSelf` (`off` by default, `on-start`, `on-queue`), also per repository,
+  makes the crew add its own account to the pull request's requested reviewers, so people see it is on it: when it starts
+  the review, or as soon as it sees the new commit. Once per commit, done by Crewreview and never by an agent (GitHub
+  `requested_reviewers`, GitLab `reviewers`, keeping the ones already there).
+- **Who is asked to look again.** After the attendant answers, a repository can ask the reviewers who commented (as
+  before), everyone who reviewed (`attend.reReviewWho = "all"`), or nobody (`attend.reReview = false`). Both are in the
+  repository's settings now, with a plain-language hint.
+- **How comments look.** `review.severityStyle = "custom"` plus `[review.labels]` set the icon and name of each severity
+  (`[review.labels.severity.blocker] icon = "🛑", label = "Must fix"`) and of each category, the lens shown on a finding
+  (`[review.labels.category.security] icon = "🔒"`). An icon has at most 8 characters and a name at most 40, on one line,
+  with no links. Names are translated into the comment language unless set; categories were English ids before. A
+  repository overrides single entries under `[repo.review.labels]`. The Settings page and each repository have a "How
+  comments look" section with a live preview. Changing icons or names never affects how Crewreview recognizes its own
+  comments: the hidden markers don't depend on them.
+- **Stricter translation checks.** `check:l10n` now needs a text for every status, skip reason, verdict and trust reason,
+  step state, lens and label style, and flags a translation that is still the English text unless it is a listed term.
+
 ### Fixed
 
+- **Texts that were still in English.** The description of a pull request the crew opens (plan, risks, self-review,
+  footer) follows the comment language; a cancelled run no longer shows `web.status.cancelled` in History; the steps of
+  a task and the roles on the Team page are read out in your language; the categories on findings (Correctness,
+  Security, Contracts, Docs…) are translated; "Polish loop", "Config", "Handoffs" and the balance label are translated
+  in pt-BR, es, de and zh-CN where they were not; and the "no report", "already being posted" and "nothing to publish"
+  messages go through the translations.
 - **The desktop app's report and links work.** The History page now has "Copy report" (to paste into an AI) and
   "Save report" (writes into your Downloads folder, never overwriting, and shows the path); the old download did
   nothing in the app. Links to other sites open in your browser from the desktop app, and look like links with an
