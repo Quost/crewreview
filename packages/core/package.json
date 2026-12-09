@@ -14,7 +14,8 @@
     "./goals": "./src/goals.ts",
     "./model": "./src/model.ts",
     "./labels": "./src/labels.ts",
-    "./review-request": "./src/review-request.ts"
+    "./review-request": "./src/review-request.ts",
+    "./draft": "./src/draft.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

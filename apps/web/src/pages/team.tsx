@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { sameDraft } from "@crewreview/core/draft";
 import { EFFORT_LEVELS } from "@crewreview/core/seat-choices";
 import { api, ApiError, unreachable, type TeamRole, type TeamView } from "../api.ts";
+import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Pill, Avatar, SectionHead } from "../ui.tsx";
 
@@ -202,6 +204,15 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
 
   const setBalance = (role: TeamRole, balance: Balance) => setDraft((d) => d && { ...d, roles: { ...d.roles, [role]: { ...d.roles[role], balance } } });
 
+  // What is typed and what is saved: the guard asks before the page is left with the difference.
+  const dirty = draft !== undefined && baseline !== "" && !sameDraft(draft, JSON.parse(baseline));
+  const saveNow = useRef<() => Promise<boolean>>(async () => false);
+  useUnsavedGuard(dirty, {
+    label: t.t("web.nav.team"),
+    save: () => saveNow.current(),
+    discard: () => team && (setDraft(draftOf(team)), setBaseline(JSON.stringify(draftOf(team)))),
+  });
+
   if (!team || !draft) {
     return (
       <>
@@ -222,7 +233,6 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
     return [...new Set([...used, ...known])];
   };
   const routed = ROLES.some((r) => draft.roles[r].seats.length > 0);
-  const dirty = JSON.stringify(draft) !== baseline;
 
   const ids = draft.seats.map((s) => s.id.trim());
   const problem = ids.some((id) => !SEAT.test(id))
@@ -233,14 +243,10 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
         ? t.t("web.team.badRuns")
         : undefined;
 
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    // Enter picks an option in a select, and the browser also submits the form with it: choosing a model or effort
-    // must not save the whole team. Only the Salvar button (or Enter in a text field) saves.
-    if (!(e.nativeEvent as SubmitEvent).submitter && document.activeElement instanceof HTMLSelectElement) return;
+  const saveTeam = async (): Promise<boolean> => {
     if (problem) {
       setNotice({ bad: problem });
-      return;
+      return false;
     }
     setBusy(true);
     setNotice({});
@@ -264,12 +270,22 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
       setDraft(saved);
       setBaseline(JSON.stringify(saved));
       setNotice({ ok: t.t("web.team.saved", { path: r.team.configPath ?? "config.toml" }) });
+      return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
       setNotice({ bad: unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.team.failed", { error: b?.error ?? String(err) }) });
+      return false;
     } finally {
       setBusy(false);
     }
+  };
+  saveNow.current = saveTeam;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    // Enter picks an option in a select, and the browser also submits the form with it: choosing a model or effort
+    // must not save the whole team. Only the Salvar button (or Enter in a text field) saves.
+    if (!(e.nativeEvent as SubmitEvent).submitter && document.activeElement instanceof HTMLSelectElement) return;
+    await saveTeam();
   };
 
   return (
@@ -440,6 +456,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
             <button className="btn primary" disabled={busy || !dirty || !!problem}>
               {t.t("web.settings.save")}
             </button>
+            <UnsavedBadge dirty={dirty} />
             {dirty && (
               <button
                 type="button"

@@ -5,8 +5,8 @@ import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollabo
 import { createTranslator, matchLocale, type Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
 import { previewLabels } from "./publish.ts";
-import { cleanLabels, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
-import type { Config } from "./config.ts";
+import { cleanLabels, DEFAULT_PRESET, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
+import { parseConfig, type Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
 import { checkAccount, saveAccountToken, type AccountProblem, type TokenSaved } from "./account.ts";
@@ -61,7 +61,7 @@ export interface TeamView {
   /** The models and efforts to suggest for a seat of each harness. */
   choices: Record<string, SeatChoices>;
 }
-import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type RepoTune, type ReviewMode } from "./repos.ts";
+import { findLinked, isOrg, loadRepos, newRepoEntry, RepoEntrySchema, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type RepoTune, type ReviewMode } from "./repos.ts";
 import type { ReviewEvent, ReviewReport } from "./review.ts";
 import type { Store } from "./state.ts";
 
@@ -199,6 +199,67 @@ export interface PullItemView {
 
 /** The review criteria a repository may set for itself, over the global review.* ones. */
 type RepoCriteria = "ci" | "conflicts" | "trigger" | "askLabel";
+
+/** Every setting the dashboard can change, as it would write it, for this config. */
+export function settingValues(c: Config): Record<EditableKey, unknown> {
+  const values: Record<EditableKey, unknown> = {
+    "schedule.interval": durationText(c.schedule.interval),
+    "schedule.offHoursInterval": durationText(c.schedule.offHoursInterval),
+    "schedule.peakHours": c.schedule.peakHours,
+    "schedule.maxReviewsPerCycle": c.schedule.maxReviewsPerCycle,
+    "schedule.parallelReviews": c.schedule.parallelReviews,
+    "schedule.keepAwake": c.schedule.keepAwake,
+    "schedule.order": c.schedule.order,
+    "limits.maxConcurrentAgents": c.limits.maxConcurrentAgents ?? null,
+    "limits.agentTimeout": durationText(c.limits.agentTimeout),
+    "limits.stallTimeout": durationText(c.limits.stallTimeout),
+    "limits.fullTimeout": durationText(c.limits.fullTimeout),
+    "limits.maxDiffLines": c.limits.maxDiffLines,
+    "limits.dailyRuns": c.limits.dailyRuns ?? null,
+    "review.settle": durationText(c.review.settle),
+    "review.ciMaxWait": durationText(c.review.ciMaxWait),
+    "review.maxFailures": c.review.maxFailures,
+    "review.ci": c.review.ci,
+    "review.conflicts": c.review.conflicts,
+    "review.trigger": c.review.trigger,
+    "review.askLabel": c.review.askLabel,
+    "review.profile": c.review.profile,
+    "review.goals.preset": c.review.goals?.preset ?? null,
+    "review.goals.cost": c.review.goals?.cost ?? null,
+    "review.goals.quality": c.review.goals?.quality ?? null,
+    "review.goals.speed": c.review.goals?.speed ?? null,
+    "review.lenses": c.review.lenses,
+    "review.verifier": c.review.verifier,
+    "review.verifierRaise": c.review.verifierRaise,
+    // What the profile decides is shown as the value in effect, so it reads the same as the style's.
+    "review.verifyScope": c.review.verifyScope ?? profileVerifyScope(c.review.profile),
+    "review.deltaFirst": c.review.deltaFirst ?? profileDeltaFirst(c.review.profile),
+    "review.context": c.review.context,
+    "review.maxNits": c.review.maxNits,
+    "review.threads.total": c.review.threads.total ?? null,
+    "review.threads.major": c.review.threads.major ?? null,
+    "review.threads.minor": c.review.threads.minor ?? null,
+    "review.severityStyle": c.review.severityStyle,
+    "review.requestSelf": c.review.requestSelf,
+    "review.policy.allowApprove": c.review.policy.allowApprove,
+    "attend.quiet": durationText(c.attend.quiet),
+    "attend.maxPerCycle": c.attend.maxPerCycle,
+    "harness.default": c.harness.default,
+    "harness.verifier": c.harness.verifier ?? null,
+    "updates.check": c.updates.check,
+    "stats.minutesPerReview": c.stats.minutesPerReview,
+    "stats.minutesPerReply": c.stats.minutesPerReply,
+    "stats.minutesPerFix": c.stats.minutesPerFix,
+    "stats.minutesPerConflict": c.stats.minutesPerConflict,
+    "git.name": c.git.name ?? null,
+    "git.email": c.git.email ?? null,
+    "git.signingKey": c.git.signingKey ?? null,
+    "git.gpgFormat": c.git.gpgFormat ?? null,
+    "git.sign": c.git.sign ?? null,
+    "git.gpgProgram": c.git.gpgProgram ?? null,
+  };
+  return values;
+}
 
 export class CrewDaemon {
   readonly startedAt = Date.now();
@@ -620,63 +681,36 @@ export class CrewDaemon {
   /** Every setting the dashboard can change, as it would write it, and the app's own when it runs inside it. */
   settings() {
     const c = this.o.config;
-    const values: Record<EditableKey, unknown> = {
-      "schedule.interval": durationText(c.schedule.interval),
-      "schedule.offHoursInterval": durationText(c.schedule.offHoursInterval),
-      "schedule.peakHours": c.schedule.peakHours,
-      "schedule.maxReviewsPerCycle": c.schedule.maxReviewsPerCycle,
-      "schedule.parallelReviews": c.schedule.parallelReviews,
-      "schedule.keepAwake": c.schedule.keepAwake,
-      "schedule.order": c.schedule.order,
-      "limits.maxConcurrentAgents": c.limits.maxConcurrentAgents ?? null,
-      "limits.agentTimeout": durationText(c.limits.agentTimeout),
-      "limits.stallTimeout": durationText(c.limits.stallTimeout),
-      "limits.fullTimeout": durationText(c.limits.fullTimeout),
-      "limits.maxDiffLines": c.limits.maxDiffLines,
-      "limits.dailyRuns": c.limits.dailyRuns ?? null,
-      "review.settle": durationText(c.review.settle),
-      "review.ciMaxWait": durationText(c.review.ciMaxWait),
-      "review.maxFailures": c.review.maxFailures,
-      "review.ci": c.review.ci,
-      "review.conflicts": c.review.conflicts,
-      "review.trigger": c.review.trigger,
-      "review.askLabel": c.review.askLabel,
-      "review.profile": c.review.profile,
-      "review.goals.preset": c.review.goals?.preset ?? null,
-      "review.goals.cost": c.review.goals?.cost ?? null,
-      "review.goals.quality": c.review.goals?.quality ?? null,
-      "review.goals.speed": c.review.goals?.speed ?? null,
-      "review.lenses": c.review.lenses,
-      "review.verifier": c.review.verifier,
-      "review.verifierRaise": c.review.verifierRaise,
-      // What the profile decides is shown as the value in effect, so it reads the same as the style's.
-      "review.verifyScope": c.review.verifyScope ?? profileVerifyScope(c.review.profile),
-      "review.deltaFirst": c.review.deltaFirst ?? profileDeltaFirst(c.review.profile),
-      "review.context": c.review.context,
-      "review.maxNits": c.review.maxNits,
-      "review.threads.total": c.review.threads.total ?? null,
-      "review.threads.major": c.review.threads.major ?? null,
-      "review.threads.minor": c.review.threads.minor ?? null,
-      "review.severityStyle": c.review.severityStyle,
-      "review.requestSelf": c.review.requestSelf,
-      "review.policy.allowApprove": c.review.policy.allowApprove,
-      "attend.quiet": durationText(c.attend.quiet),
-      "attend.maxPerCycle": c.attend.maxPerCycle,
-      "harness.default": c.harness.default,
-      "harness.verifier": c.harness.verifier ?? null,
-      "updates.check": c.updates.check,
-      "stats.minutesPerReview": c.stats.minutesPerReview,
-      "stats.minutesPerReply": c.stats.minutesPerReply,
-      "stats.minutesPerFix": c.stats.minutesPerFix,
-      "stats.minutesPerConflict": c.stats.minutesPerConflict,
-      "git.name": c.git.name ?? null,
-      "git.email": c.git.email ?? null,
-      "git.signingKey": c.git.signingKey ?? null,
-      "git.gpgFormat": c.git.gpgFormat ?? null,
-      "git.sign": c.git.sign ?? null,
-      "git.gpgProgram": c.git.gpgProgram ?? null,
-    };
+    const values = settingValues(c);
     return { values, labels: c.review.labels, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
+  }
+
+  /**
+   * What "Reset to recommended defaults" fills in: the schema's own defaults (an empty config, a freshly linked
+   * repository), so the dashboard never keeps a copy of them. `style` is the review style a reset picks.
+   */
+  defaults() {
+    const c = parseConfig({});
+    const r = RepoEntrySchema.parse({ id: "defaults", url: "defaults" });
+    return {
+      values: settingValues(c),
+      labels: c.review.labels,
+      style: { preset: DEFAULT_PRESET },
+      repo: {
+        review: { mode: r.review.mode, authors: r.review.authors, reviewDrafts: r.review.reviewDrafts, reviewBots: r.review.reviewBots, baseBranches: r.review.baseBranches },
+        attend: {
+          mode: r.attend.mode,
+          fromCrew: r.attend.fromCrew,
+          conflicts: r.attend.conflicts,
+          ci: r.attend.ci,
+          protectedFiles: r.attend.protectedFiles,
+          decide: r.attend.decide,
+          autonomy: r.attend.autonomy,
+          reReview: r.attend.reReview,
+          reReviewWho: r.attend.reReviewWho,
+        },
+      },
+    };
   }
 
   /** How a finding and the summary count read with the settings being edited (not saved yet), in the comment language. */

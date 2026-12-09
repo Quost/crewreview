@@ -3,7 +3,7 @@ import { api, type HarnessInfo, type Limits } from "../api.ts";
 import { duration, useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Pill, ProveButton, SectionHead, StatCard } from "../ui.tsx";
 import { GlobalStyle } from "./goals.tsx";
-import { SettingsCard } from "./settings.tsx";
+import { SettingsCard, type ResetSignal } from "./settings.tsx";
 
 function Check({ value }: { value?: string }) {
   const t = useT();
@@ -20,6 +20,8 @@ export function LimitsPage({ version, agentsVersion }: { version: number; agents
     api.get<HarnessInfo[]>("/api/harnesses").then(setHarnesses, () => setHarnesses([]));
     api.get<Limits>("/api/limits").then(setLimits, () => {});
   }, [agentsVersion]);
+  // "Reset everything to recommended" on the settings below: each form fills its draft when this changes.
+  const [resetAll, setResetAll] = useState<ResetSignal | undefined>();
   const u = limits?.usageToday;
   return (
     <>
@@ -106,8 +108,8 @@ export function LimitsPage({ version, agentsVersion }: { version: number; agents
         )}
         <p className="muted small">{t.t("web.limits.proveHint")}</p>
       </Card>
-      <GlobalStyle version={version} />
-      <SettingsCard version={version} />
+      <GlobalStyle version={version} resetAll={resetAll} />
+      <SettingsCard version={version} resetAll={resetAll} onResetAll={(defaults) => setResetAll((r) => ({ n: (r?.n ?? 0) + 1, defaults }))} />
     </>
   );
 }

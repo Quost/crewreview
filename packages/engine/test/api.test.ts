@@ -117,6 +117,39 @@ describe("local API", () => {
     expect(s.labels).toEqual({});
   });
 
+  test("the defaults come from the schema, need the token, and match a config with nothing in it", async () => {
+    expect((await fetch(`${server.url}api/settings/defaults`)).status).toBe(401);
+    const d = (await (await fetch(`${server.url}api/settings/defaults`, { headers: auth() })).json()) as {
+      values: Record<string, unknown>;
+      labels: unknown;
+      style: { preset: string };
+      repo: { review: Record<string, unknown>; attend: Record<string, unknown> };
+    };
+    const live = (await (await fetch(`${server.url}api/settings`, { headers: auth() })).json()) as { values: Record<string, unknown> };
+    // This daemon runs on parseConfig({}), so what it holds now is the defaults, key for key.
+    expect(d.values).toEqual(live.values);
+    expect(d.values["review.ci"]).toBe("any");
+    expect(d.values["schedule.keepAwake"]).toBe(true);
+    expect(d.values["limits.dailyRuns"]).toBeNull();
+    expect(d.labels).toEqual({});
+    expect(d.style).toEqual({ preset: "thorough" });
+    expect(d.repo.review).toEqual({ mode: "inbox", authors: "others", reviewDrafts: false, reviewBots: false, baseBranches: [] });
+    expect(d.repo.attend).toMatchObject({ mode: "off", fromCrew: false, conflicts: false, ci: false, protectedFiles: "approve", decide: "own", autonomy: "standard", reReview: true, reReviewWho: "commented" });
+  });
+
+  test("the defaults ignore what the config on disk says", async () => {
+    const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
+    const before = (await (await fetch(`${server.url}api/settings/defaults`, { headers: auth() })).json()) as { values: Record<string, unknown> };
+    const patched = await fetch(`${server.url}api/settings`, { method: "PATCH", headers: h, body: JSON.stringify({ values: { "review.ci": "passing", "limits.dailyRuns": 7 } }) });
+    expect(patched.status).toBe(200);
+    const live = (await (await fetch(`${server.url}api/settings`, { headers: auth() })).json()) as { values: Record<string, unknown> };
+    expect(live.values["review.ci"]).toBe("passing");
+    const after = (await (await fetch(`${server.url}api/settings/defaults`, { headers: auth() })).json()) as { values: Record<string, unknown> };
+    expect(after.values).toEqual(before.values);
+    expect(after.values["review.ci"]).toBe("any");
+    await fetch(`${server.url}api/settings`, { method: "PATCH", headers: h, body: JSON.stringify({ values: { "review.ci": "any", "limits.dailyRuns": null } }) });
+  });
+
   test("tasks: none yet, a task on a repository that isn't linked, an unknown task, a malformed id", async () => {
     const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
     expect(await (await fetch(`${server.url}api/tasks`, { headers: auth() })).json()).toEqual([]);
