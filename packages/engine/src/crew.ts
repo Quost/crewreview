@@ -4,7 +4,7 @@ import { resolveHarness, runConformance, type Harness, type HarnessEvent } from 
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
 import type { Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { handsOff, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
+import { handsOff, type ReviewProfile, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -287,7 +287,7 @@ export class CrewDaemon {
       if (a) Object.assign(a, { status: ok ? "ok" : "failed", endedAt: Date.now(), detail });
     };
     if (e.type === "lens-start") start(e.lens, e.harness, e.seat);
-    else if (e.type === "lens-done") end(e.result.lens, e.result.status === "ok", e.result.status === "ok" ? `${e.result.findings.length}` : e.result.error);
+    else if (e.type === "lens-done") end(e.agent ?? e.result.lens, e.result.status === "ok", e.result.status === "ok" ? `${e.result.findings.length}` : e.result.error);
     else if (e.type === "verifier-start") start("verifier", e.harness, e.seat);
     else if (e.type === "verifier-done") end("verifier", e.ok, e.ok ? `-${e.dropped}` : e.error);
     else if (e.type === "attendant-start") start("attendant", e.harness, e.seat);
@@ -515,20 +515,23 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
+    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
     if (idx === -1) return undefined;
     const entries = repos.map(({ ref: _ref, ...e }) => e);
     const e = entries[idx]!;
-    const { account, allowApprove, ...rest } = patch.review ?? {};
+    const { account, allowApprove, profile, ...rest } = patch.review ?? {};
     const review = { ...e.review, ...rest };
     if (account === null) delete review.account;
     else if (account !== undefined) review.account = account;
     // null: back to the setting for every repository (review.policy.allowApprove).
     if (allowApprove === null) delete review.allowApprove;
     else if (allowApprove !== undefined) review.allowApprove = allowApprove;
+    // null: back to the profile in the settings (review.profile).
+    if (profile === null) delete review.profile;
+    else if (profile !== undefined) review.profile = profile;
     const paused = patch.paused === undefined ? e.paused : patch.paused || undefined;
     const { autoMerge, ...attendRest } = patch.attend ?? {};
     const attend = { ...e.attend, ...attendRest };
@@ -586,6 +589,7 @@ export class CrewDaemon {
       "limits.dailyRuns": c.limits.dailyRuns ?? null,
       "review.settle": durationText(c.review.settle),
       "review.ciMaxWait": durationText(c.review.ciMaxWait),
+      "review.profile": c.review.profile,
       "review.policy.allowApprove": c.review.policy.allowApprove,
       "attend.quiet": durationText(c.attend.quiet),
       "attend.maxPerCycle": c.attend.maxPerCycle,

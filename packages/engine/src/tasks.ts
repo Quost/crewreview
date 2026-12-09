@@ -471,6 +471,7 @@ async function review(d: TaskDeps, x: PrTarget, rec0: TaskRecord, round: number)
       jobDir: join(taskDir(d, rec.id), "reviews", String(round)),
       lenses,
       partial: false,
+      profile: d.config.review.profile,
       harness,
       lensSeats: routed ? d.seats?.picker("review") : undefined,
       verifySeats: routed ? d.seats?.picker("verify") : undefined,

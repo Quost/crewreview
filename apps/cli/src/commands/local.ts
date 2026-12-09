@@ -60,6 +60,7 @@ export async function localReview(c: Ctx, a: LocalOptions): Promise<{ report: Re
         jobDir,
         lenses,
         partial: a.lens !== undefined,
+        profile: knobs.profile,
         harness,
         verifier,
         config: { ...config, review: { ...config.review, verifier: a.verify && config.review.verifier, verifierRaise: knobs.verifierRaise } },
