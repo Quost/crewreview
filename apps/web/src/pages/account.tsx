@@ -260,11 +260,14 @@ function GitLabSteps({ selected, repos, saved, onSaved }: { selected: Repo[]; re
           <p className="muted small">{t.t("web.account.err.pickOne")}</p>
         ) : (
           <div className="row wrap">
-            {pages.map((r) => (
-              <a key={r.id} className="btn ghost" href={tokenPages(r).place} target="_blank" rel="noreferrer noopener">
-                {t.t("web.account.gl.open", { path: pathOf(r) })}
-              </a>
-            ))}
+            {pages.map((r) => {
+              const place = tokenPages(r).place;
+              return place ? (
+                <ExternalLink key={r.id} className="btn ghost" href={place}>
+                  {t.t("web.account.gl.open", { path: pathOf(r) })}
+                </ExternalLink>
+              ) : null;
+            })}
           </div>
         )}
         <dl className="fields">
@@ -397,9 +400,9 @@ function GitHubSteps({ selected, repos, saved, onSaved, onChanged }: { selected:
       <Step n={2} title={t.t("web.account.s1")} done={!!found.ok}>
         <p className="muted small">{t.t("web.account.s1Hint")}</p>
         <div className="row">
-          <a className="btn ghost" href={`https://${host}/signup`} target="_blank" rel="noreferrer noopener">
+          <ExternalLink className="btn ghost" href={`https://${host}/signup`}>
             {t.t("web.account.openSignup")}
-          </a>
+          </ExternalLink>
           <code>{host}/signup</code>
         </div>
         <form className="add" onSubmit={check}>
@@ -455,9 +458,9 @@ function GitHubSteps({ selected, repos, saved, onSaved, onChanged }: { selected:
           <>
             <p className="muted small">{t.t("web.account.gh.tokenHint")}</p>
             <div className="row">
-              <a className="btn ghost" href={tokenPages(selected[0] ?? repos[0]!).personal} target="_blank" rel="noreferrer noopener">
+              <ExternalLink className="btn ghost" href={tokenPages(selected[0] ?? repos[0]!).personal}>
                 {t.t("web.account.gh.openToken")}
-              </a>
+              </ExternalLink>
             </div>
             <TokenForm ids={ids} reviewOwnLabel={t.t("web.account.reviewOwn")} onSaved={onSaved} />
             {saved && <SavedNotice saved={saved} repos={repos} />}

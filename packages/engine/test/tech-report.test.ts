@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Harness } from "@crewreview/harness";
@@ -234,5 +234,52 @@ describe("GET /api/report", () => {
 
   test("refuses a repository id that isn't one", async () => {
     expect((await get("api/report?repo=../etc", { authorization: `Bearer ${server.token}` })).status).toBe(400);
+  });
+});
+
+describe("POST /api/report/save", () => {
+  let server: Awaited<ReturnType<typeof startApi>>;
+  let home: string;
+  const saved = { HOME: process.env.HOME, XDG: process.env.XDG_CONFIG_HOME };
+
+  beforeAll(async () => {
+    home = await mkdtemp(join(tmpdir(), "crewreview-report-save-"));
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = join(home, ".config");
+    await mkdir(join(home, ".config"), { recursive: true });
+    await writeFile(join(home, ".config", "user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Baixados"\n');
+    const d = appDirs({ CREWREVIEW_HOME: join(home, "app") });
+    const crew = new CrewDaemon({ dirs: d, config: parseConfig({}), version: "test", ui: createTranslator("en"), store: new Store(":memory:"), conformance: ConformanceStore.in(d.state), registry: new Map([["fake", harness]]) });
+    server = await startApi({ crew, page: new Response("<html></html>", { headers: { "content-type": "text/html" } }), stateDir: d.state });
+  });
+  afterAll(async () => {
+    server.stop();
+    if (saved.HOME === undefined) delete process.env.HOME;
+    else process.env.HOME = saved.HOME;
+    if (saved.XDG === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved.XDG;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const post = (path: string, headers: Record<string, string> = {}) => fetch(`${server.url}${path}`, { method: "POST", headers: { "x-crewreview": "1", ...headers } });
+
+  test("needs the token", async () => {
+    expect((await post("api/report/save")).status).toBe(401);
+  });
+
+  test("refuses a repository id that isn't one", async () => {
+    expect((await post("api/report/save?repo=../etc", { authorization: `Bearer ${server.token}` })).status).toBe(400);
+  });
+
+  test("writes into Downloads and never overwrites", async () => {
+    const auth = { authorization: `Bearer ${server.token}` };
+    const a = (await (await post("api/report/save?days=2", auth)).json()) as { path: string };
+    const b = (await (await post("api/report/save?days=2", auth)).json()) as { path: string };
+    // XDG's folder is a Linux thing: elsewhere the report goes to ~/Downloads.
+    const dir = join(home, process.platform === "linux" ? "Baixados" : "Downloads");
+    expect(a.path.startsWith(dir)).toBe(true);
+    expect(await readFile(a.path, "utf8")).toContain("# Crewreview technical report");
+    expect(b.path).not.toBe(a.path);
+    expect(await readdir(dir)).toHaveLength(2);
   });
 });

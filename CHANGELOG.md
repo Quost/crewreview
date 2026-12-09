@@ -4,6 +4,14 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **The desktop app's report and links work.** The History page now has "Copy report" (to paste into an AI) and
+  "Save report" (writes into your Downloads folder, never overwriting, and shows the path); the old download did
+  nothing in the app. Links to other sites open in your browser from the desktop app, and look like links with an
+  "opens in your browser" icon. The Pull requests page now says it is about answering reviews on your own pull
+  requests, with a tooltip on every button, and the review and answer labels say what they are about.
+
 ## 0.33.0 — 2026-12-08
 
 ### Added

@@ -26,7 +26,7 @@ export function PullsPage({ data, reload }: { data: PullsRepo[] | undefined; rel
   const total = (data ?? []).reduce((n, r) => n + r.pulls.length, 0);
   return (
     <>
-      <SectionHead title={t.t("web.nav.pulls")} actions={<button className="btn ghost" onClick={reload}>{t.t("web.pulls.refresh")}</button>} />
+      <SectionHead title={t.t("web.nav.pulls")} actions={<button className="btn ghost" onClick={reload} title={t.t("web.pulls.refreshHint")}>{t.t("web.pulls.refresh")}</button>} />
       <p className="muted lead">{t.t("web.pulls.intro")}</p>
       {note && <p className="bad-text">{note}</p>}
       {data === undefined && <Empty>{t.t("web.pulls.loading")}</Empty>}
@@ -37,7 +37,7 @@ export function PullsPage({ data, reload }: { data: PullsRepo[] | undefined; rel
             <p className="bad-text">{r.error === "no-token" ? t.t("web.pulls.noToken") : r.error}</p>
           </Card>
         ) : r.pulls.length === 0 ? null : (
-          <Card key={r.repo} title={<ExternalLink href={r.repoUrl}><span className="mono">{r.repo}</span></ExternalLink>} actions={r.paused ? <Pill>{t.t("web.pulls.paused")}</Pill> : <Pill tone="accent">{t.t(`web.pulls.mode.${r.mode}` as never)}</Pill>}>
+          <Card key={r.repo} title={<ExternalLink href={r.repoUrl}><span className="mono">{r.repo}</span></ExternalLink>} actions={r.paused ? <Pill>{t.t("web.pulls.paused")}</Pill> : <Pill tone="accent" title={t.t(`web.pulls.mode.${r.mode}Hint` as never)}>{t.t(`web.pulls.mode.${r.mode}` as never)}</Pill>}>
             {r.paused && <p className="muted small">{t.t("web.pulls.pausedHint")}</p>}
             <div className="pulls">
               {groups(r.pulls).map((g) => {
@@ -127,7 +127,7 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
         </div>
         <div className="pull-actions">
           {waiting.length > 1 && (
-            <button className="btn ghost" disabled={busy === id} onClick={() => act(id, `/api/repos/${r.repo}/attend/${p.number}/reset-items`)}>
+            <button className="btn ghost" disabled={busy === id} title={t.t("web.pulls.retryAllHint")} onClick={() => act(id, `/api/repos/${r.repo}/attend/${p.number}/reset-items`)}>
               {t.t("web.pulls.retryAll")}
             </button>
           )}
@@ -141,7 +141,7 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
               {t.t(p.handsOff ? "web.pulls.resumeActing" : "web.pulls.stopActing")}
             </button>
           )}
-          <button className="btn primary" disabled={busy === id || p.busy || p.draft || r.paused} title={r.paused ? t.t("web.pulls.pausedHint") : p.draft ? t.t("web.pulls.draftHint") : undefined} onClick={() => act(id, `/api/pulls/${r.repo}/${p.number}/attend`)}>
+          <button className="btn primary" disabled={busy === id || p.busy || p.draft || r.paused} title={r.paused ? t.t("web.pulls.pausedHint") : p.draft ? t.t("web.pulls.draftHint") : p.busy ? t.t("web.pulls.busy") : t.t("web.pulls.attendNowHint")} onClick={() => act(id, `/api/pulls/${r.repo}/${p.number}/attend`)}>
             {t.t("web.pulls.attendNow")}
           </button>
         </div>

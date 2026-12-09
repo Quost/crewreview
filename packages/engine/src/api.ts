@@ -257,6 +257,16 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       return t ? json(t) : json({ error: "not-found" }, 404);
     }
     // The technical report, to download: Markdown with a JSON appendix, redacted. It's built here and goes nowhere else.
+    if (p === "/api/report/save" && m === "POST") {
+      const repo = url.searchParams.get("repo") ?? undefined;
+      if (repo !== undefined && !/^[a-z0-9][a-z0-9._-]{0,100}$/.test(repo)) return json({ error: "bad-repo" }, 400);
+      const days = Number.parseInt(url.searchParams.get("days") ?? "", 10);
+      try {
+        return json({ path: await crew.saveTechReport({ days: Number.isFinite(days) ? days : undefined, repo }) });
+      } catch (e: any) {
+        return json({ error: "save-failed", code: typeof e?.code === "string" ? e.code : undefined }, 500);
+      }
+    }
     if (p === "/api/report" && m === "GET") {
       const repo = url.searchParams.get("repo") ?? undefined;
       if (repo !== undefined && !/^[a-z0-9][a-z0-9._-]{0,100}$/.test(repo)) return json({ error: "bad-repo" }, 400);
