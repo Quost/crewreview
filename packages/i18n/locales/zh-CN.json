@@ -1125,5 +1125,15 @@
   "web.settings.help.gitSigningKey": "密钥 ID（GPG、X.509）或 SSH 公钥路径。填写后所有提交都会签名。若仓库分支要求签名提交，没有它 Crewreview 就不会提交，并在该轮中说明。",
   "web.settings.help.gitFormat": "gpg.format：openpgp、ssh 或 x509。留空：git 默认值 openpgp。密钥是 SSH 密钥时选 ssh。",
   "web.settings.help.gitSign": "设置了密钥时：签名。开：没有密钥也签名（git 用它的默认值）。关：即使有密钥也从不签名。",
-  "web.settings.help.gitProgram": "负责签名的程序：gpg.program；格式为 ssh 时是 gpg.ssh.program（例如 ssh-keygen）。留空：git 默认值。"
+  "web.settings.help.gitProgram": "负责签名的程序：gpg.program；格式为 ssh 时是 gpg.ssh.program（例如 ssh-keygen）。留空：git 默认值。",
+  "web.settings.profile": "审查档位",
+  "web.settings.help.profile": "每次审查做多少。标准：每个视角一个代理，每条发现都由验证器复核。快速：跳过契约和文档视角。把关：标准档，并且只批准可信的审查。精简：两个代理（代码、设计）共用对改动的阅读，验证器只对阻断和严重发现运行，成本约为标准的三分之一，质量损失很小。单人：一个代理一次阅读覆盖所有视角，最便宜，每个视角的深度略低。每个仓库可以单独选择。",
+  "web.profile.fast": "快速",
+  "web.profile.standard": "标准",
+  "web.profile.gate": "把关",
+  "web.profile.lean": "精简（更省）",
+  "web.profile.solo": "单人（最省）",
+  "web.repos.profile": "审查档位",
+  "web.repos.profileHint": "精简档用两个代理代替每个视角一个，并且只复核阻断和严重发现。单人档用一个代理覆盖所有视角：最便宜，每个视角的深度略低。与设置一致：沿用设置中所有仓库的审查档位。",
+  "web.repos.profileDefault": "与设置一致"
 }

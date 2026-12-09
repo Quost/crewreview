@@ -1146,5 +1146,15 @@
   "web.settings.help.gitSigningKey": "Um id de chave (GPG, X.509) ou o caminho de uma chave pública SSH. Preencher assina todos os commits. Em um repositório cuja branch exige commits assinados, sem isso o Crewreview não faz commit, e a rodada avisa.",
   "web.settings.help.gitFormat": "gpg.format: openpgp, ssh ou x509. Vazio: o padrão do git, openpgp. Use ssh quando a chave for SSH.",
   "web.settings.help.gitSign": "Quando há chave: assina. Ligado: assina mesmo sem chave (o git usa o padrão dele). Desligado: nunca assina, mesmo com chave.",
-  "web.settings.help.gitProgram": "O programa que assina: gpg.program, ou gpg.ssh.program quando o formato é ssh (por exemplo ssh-keygen). Vazio: o padrão do git."
+  "web.settings.help.gitProgram": "O programa que assina: gpg.program, ou gpg.ssh.program quando o formato é ssh (por exemplo ssh-keygen). Vazio: o padrão do git.",
+  "web.settings.profile": "Perfil de revisão",
+  "web.settings.help.profile": "Quanto cada revisão faz. Padrão: um agente por lente e um verificador para cada achado. Rápido: pula as lentes de contratos e de docs. Gate: padrão, e só aprova uma revisão confiável. Enxuto: dois agentes (código, design) dividem a leitura da mudança e o verificador só roda para achados bloqueantes e graves, por cerca de um terço do custo do padrão e com pouca perda. Solo: um único agente cobre todas as lentes numa só leitura, o mais barato, com um pouco menos de profundidade por lente. Cada repositório pode escolher o seu.",
+  "web.profile.fast": "Rápido",
+  "web.profile.standard": "Padrão",
+  "web.profile.gate": "Gate",
+  "web.profile.lean": "Enxuto (mais barato)",
+  "web.profile.solo": "Solo (o mais barato)",
+  "web.repos.profile": "Perfil de revisão",
+  "web.repos.profileHint": "Enxuto usa dois agentes em vez de um por lente e só verifica achados bloqueantes e graves. Solo usa um agente para todas as lentes: o mais barato, com um pouco menos de profundidade por lente. Como nas configurações: segue o perfil de revisão das configurações de todos os repositórios.",
+  "web.repos.profileDefault": "Como nas configurações"
 }

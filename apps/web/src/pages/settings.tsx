@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { WORK_ORDERS } from "@crewreview/core/order";
+import { REVIEW_PROFILES } from "@crewreview/core/profiles";
 import { api, ApiError, unreachable } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Toggle, SectionHead } from "../ui.tsx";
@@ -12,7 +13,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order";
+type Kind = "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "profile";
 interface Field {
   key: string;
   kind: Kind;
@@ -79,6 +80,7 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "review.settle", kind: "duration", label: t.t("web.settings.settle"), help: t.t("web.settings.help.settle") },
         { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), help: t.t("web.settings.help.quiet") },
         { key: "review.ciMaxWait", kind: "duration", label: t.t("web.limits.ciWait"), help: t.t("web.settings.help.ciWait") },
+        { key: "review.profile", kind: "profile", label: t.t("web.settings.profile"), help: t.t("web.settings.help.profile") },
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
       ],
     },
@@ -141,6 +143,16 @@ export function SettingsCard({ version }: { version: number }) {
           {WORK_ORDERS.map((o) => (
             <option key={o} value={o}>
               {t.t(`web.settings.order.${o}` as never)}
+            </option>
+          ))}
+        </select>
+      );
+    if (f.kind === "profile")
+      return (
+        <select value={(v as string) ?? "standard"} onChange={(e) => set(f.key, e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
+          {REVIEW_PROFILES.map((x) => (
+            <option key={x} value={x}>
+              {t.t(`web.profile.${x}` as never)}
             </option>
           ))}
         </select>

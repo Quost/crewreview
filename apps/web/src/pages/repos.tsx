@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { REVIEW_PROFILES } from "@crewreview/core/profiles";
 import { api, ApiError, unreachable, type Preview, type Repo } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Segmented, Toggle, Pill, SectionHead } from "../ui.tsx";
@@ -144,6 +145,24 @@ export function ReposPage({ version }: { version: number }) {
                 ]}
                 onChange={(v) => patch(r.id, { review: { allowApprove: v === "default" ? null : v === "on" } })}
               />
+            </div>
+            <div className="setting">
+              <div>
+                <strong>{t.t("web.repos.profile")}</strong>
+                <p className="muted small">{t.t("web.repos.profileHint")}</p>
+              </div>
+              <select
+                value={r.review.profile ?? ""}
+                aria-label={t.t("web.repos.profile")}
+                onChange={(e) => patch(r.id, { review: { profile: e.target.value === "" ? null : e.target.value } })}
+              >
+                <option value="">{t.t("web.repos.profileDefault")}</option>
+                {REVIEW_PROFILES.map((x) => (
+                  <option key={x} value={x}>
+                    {t.t(`web.profile.${x}` as never)}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="setting">
               <div>
