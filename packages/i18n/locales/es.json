@@ -1383,7 +1383,7 @@
   "post.overThreadCap.other": "{count} hallazgos por encima del límite de comentarios en línea ({severities}) no tienen comentario en sus líneas.",
   "web.goals.title": "Estilo de revisión",
   "web.goals.intro": "Elige lo que quieres y el equipo ajusta todos los valores de fondo. Pasa a Avanzado para cambiar cualquiera a mano.",
-  "web.goals.simple": "Simple",
+  "web.goals.simple": "Sencillo",
   "web.goals.advanced": "Avanzado",
   "web.goals.presets": "Estilos listos",
   "web.goals.current": "Estilo actual: {name}",

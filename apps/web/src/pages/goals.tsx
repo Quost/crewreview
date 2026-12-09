@@ -370,6 +370,7 @@ export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) =>
     verifierRaise: !!gv("verifierRaise"),
     policy: {} as never,
     severityStyle: "crewreview",
+    labels: {},
     maxNits: Number(gv("maxNits")),
     verifier: !!gv("verifier"),
     verifyScope: gv("verifyScope") as never,

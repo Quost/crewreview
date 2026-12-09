@@ -173,6 +173,7 @@ describe("resolution: explicit value, then the style's, then the built-in", () =
     lenses: planFromGoals().lenses,
     verifierRaise: true,
     policy: { ...DEFAULT_POLICY },
+    labels: {},
     severityStyle: "crewreview",
     maxNits: 5,
     verifier: true,
