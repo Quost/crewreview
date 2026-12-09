@@ -339,6 +339,10 @@ describe("review and answer durations", () => {
     expect(s.durations.wait.medianMs).toBe(30 * MIN);
     expect(s.durations.lead.count).toBe(1);
     expect(s.durations.lead.medianMs).toBe(40 * MIN);
+    // a head first seen after the job started (replaced while it ran) has neither
+    const later = timed({ mins: 10, number: 4, headSeenAt: at(20, 9, 5) });
+    const l = computeStats({ ...base, reviews: [later], attends: [] });
+    expect([l.durations.wait.count, l.durations.lead.count]).toEqual([0, 0]);
   });
 
   test("answers: duration to the agent finishing, and to being published", () => {

@@ -451,9 +451,11 @@ export function computeStats(input: StatsInput): Stats {
   for (const r of timedReviews) {
     if (r.headSeenAt == null) continue;
     const wait = r.createdAt! - r.headSeenAt;
-    if (wait >= 0) waitSamples.push(extreme(r, r.number, wait));
+    // A head first seen after the job started was replaced while it ran: its first sight says nothing about this wait.
+    if (wait < 0) continue;
+    waitSamples.push(extreme(r, r.number, wait));
     const lead = r.updatedAt - r.headSeenAt;
-    if (r.status === "posted" && lead >= 0) leadSamples.push(extreme(r, r.number, lead));
+    if (r.status === "posted") leadSamples.push(extreme(r, r.number, lead));
   }
   const answerSamples: (DurationExtreme & { at: number })[] = [];
   const publishedSamples: DurationExtreme[] = [];
