@@ -137,7 +137,20 @@ export interface Repo {
   /** Linked but left alone: no reviews or answers until resumed. */
   paused?: boolean;
   /** `account`: reviews post as this account (a gh login, or env:VARIABLE) instead of you. `allowApprove` unset: the setting for all. */
-  review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; account?: string; allowApprove?: boolean };
+  review: {
+    mode: "off" | "inbox" | "auto";
+    authors: "others" | "all" | "mine";
+    account?: string;
+    allowApprove?: boolean;
+    reviewDrafts: boolean;
+    reviewBots: boolean;
+    baseBranches: string[];
+    /** The review criteria: unset (or null just after saving) follows the global one. */
+    ci?: "any" | "not-failing" | "passing" | null;
+    conflicts?: "review" | "skip" | null;
+    trigger?: "all" | "asked" | null;
+    askLabel?: string | null;
+  };
   attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }
 
@@ -372,6 +385,47 @@ export interface BlockedItem {
   reason?: string;
   /** A red CI left to you after this many rounds in a row of fixes. */
   ciCapped?: number;
+}
+
+/** What the crew does with one open pull request (GET /api/reviews). */
+export interface QueueItem {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  draft: boolean;
+  conflicts?: boolean;
+  ci?: "green" | "green-with-warnings" | "running" | "red" | "none" | "unknown";
+  state: "reviewing" | "queued" | "reviewed" | "skipped";
+  position?: number;
+  reason?: string;
+  retryAt?: number;
+  reviewedAt?: number;
+  result?: string;
+  resultUrl?: string;
+  forced: boolean;
+  canNow: boolean;
+  handsOff?: "marked" | "label";
+  updatedAt?: number;
+}
+
+export interface QueueRepo {
+  repo: string;
+  repoUrl: string;
+  mode: "inbox" | "auto";
+  paused: boolean;
+  me?: string;
+  trigger: "all" | "asked";
+  askLabel: string;
+  error?: string;
+  pulls: QueueItem[];
+}
+
+export interface ReviewQueue {
+  at: number;
+  perCycle: number;
+  parallel: number;
+  repos: QueueRepo[];
 }
 
 export interface PullsRepo {

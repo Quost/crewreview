@@ -11,9 +11,10 @@ import { TeamPage } from "./pages/team.tsx";
 import { NowPage } from "./pages/now.tsx";
 import { PullsPage } from "./pages/pulls.tsx";
 import { ReposPage } from "./pages/repos.tsx";
+import { ReviewsPage } from "./pages/reviews.tsx";
 import { SetupPage } from "./pages/setup.tsx";
 
-const PAGES = ["setup", "now", "pulls", "inbox", "tasks", "history", "stats", "repos", "team", "limits", "account"] as const;
+const PAGES = ["setup", "now", "reviews", "pulls", "inbox", "tasks", "history", "stats", "repos", "team", "limits", "account"] as const;
 type Page = (typeof PAGES)[number];
 
 function pageFromHash(): Page {
@@ -27,7 +28,7 @@ export interface Live {
   log: LogEntry[];
   connected: boolean;
   /** Bumped when the daemon says a list changed. */
-  version: { inbox: number; repos: number; history: number; settings: number; harnesses: number; tasks: number; pulls: number };
+  version: { inbox: number; repos: number; history: number; settings: number; harnesses: number; tasks: number; pulls: number; reviews: number };
 }
 
 export function App() {
@@ -35,7 +36,7 @@ export function App() {
   const t = useMemo(() => createTranslator(locale), [locale]);
   const [token, setToken] = useState(() => takeToken());
   const [page, setPage] = useState<Page>(pageFromHash);
-  const [live, setLive] = useState<Live>({ agents: [], log: [], connected: false, version: { inbox: 0, repos: 0, history: 0, settings: 0, harnesses: 0, tasks: 0, pulls: 0 } });
+  const [live, setLive] = useState<Live>({ agents: [], log: [], connected: false, version: { inbox: 0, repos: 0, history: 0, settings: 0, harnesses: 0, tasks: 0, pulls: 0, reviews: 0 } });
   const [, tick] = useState(0);
 
   useEffect(() => {
@@ -137,6 +138,7 @@ export function App() {
   const nav: { id: Page; label: string; badge?: number }[] = [
     ...(repoCount === 0 || page === "setup" ? [{ id: "setup" as const, label: t.t("web.nav.setup") }] : []),
     { id: "now", label: t.t("web.nav.now"), badge: live.agents.filter((a) => a.status === "running").length || undefined },
+    { id: "reviews", label: t.t("web.nav.reviews") },
     { id: "pulls", label: t.t("web.nav.pulls"), badge: pullsWaiting || undefined },
     { id: "inbox", label: t.t("web.nav.inbox"), badge: st?.inbox || undefined },
     { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined },
@@ -194,6 +196,7 @@ export function App() {
         <main className="main">
           {page === "setup" && <SetupPage onCheckNow={checkNow} repos={repoCount} agentsVersion={live.version.harnesses} />}
           {page === "now" && <NowPage live={live} onCheckNow={checkNow} />}
+          {page === "reviews" && <ReviewsPage version={live.version.reviews + live.version.repos + live.version.settings + live.version.pulls} />}
           {page === "pulls" && <PullsPage data={pulls} reload={loadPulls} />}
           {page === "inbox" && <InboxPage version={live.version.inbox} />}
           {page === "history" && <HistoryPage version={live.version.history} />}

@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, unreachable, type Preview, type Repo } from "../api.ts";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { api, ApiError, unreachable, type HostAccess, type Preview, type Repo } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, ExternalLink, Segmented, Toggle, Pill, SectionHead } from "../ui.tsx";
 
@@ -22,8 +22,13 @@ export function ReposPage({ version }: { version: number }) {
     }
   };
   const load = () => api.get<Repo[]>("/api/repos").then(setRepos, () => setRepos([]));
+  // The global criteria (what "follow global" means) and who the crew is on each host.
+  const [globals, setGlobals] = useState<Record<string, unknown>>({});
+  const [hosts, setHosts] = useState<HostAccess[]>([]);
   useEffect(() => {
     load();
+    api.get<{ values: Record<string, unknown> }>("/api/settings").then((s) => setGlobals(s.values), () => {});
+    api.get<HostAccess[]>("/api/hosts").then(setHosts, () => {});
   }, [version]);
 
   const modes = (label: (m: Mode) => string) => (["off", "inbox", "auto"] as Mode[]).map((m) => ({ value: m, label: label(m) }));
@@ -129,6 +134,7 @@ export function ReposPage({ version }: { version: number }) {
                 onChange={(authors) => patch(r.id, { review: { authors } })}
               />
             </div>
+            <CriteriaSettings repo={r} globals={globals} user={hosts.find((h) => h.kind === r.kind && h.host === r.host)?.user} patch={(body) => patch(r.id, body)} />
             <div className="setting">
               <div>
                 <strong>{t.t("web.repos.approve")}</strong>
@@ -232,6 +238,87 @@ export function ReposPage({ version }: { version: number }) {
           </div>
         </Card>
       ))}
+    </>
+  );
+}
+
+type Follow<T extends string> = T | "follow";
+
+/** What the crew needs from a pull request before it reviews it here; the first four may follow the global setting. */
+function CriteriaSettings({ repo: r, globals, user, patch }: { repo: Repo; globals: Record<string, unknown>; user?: string; patch: (body: unknown) => void }) {
+  const t = useT();
+  const rv = r.review;
+  const [bases, setBases] = useState((rv.baseBranches ?? []).join(", "));
+  useEffect(() => setBases((rv.baseBranches ?? []).join(", ")), [rv.baseBranches?.join(",")]);
+  const [label, setLabel] = useState(rv.askLabel ?? "");
+  useEffect(() => setLabel(rv.askLabel ?? ""), [rv.askLabel]);
+
+  const gCi = String(globals["review.ci"] ?? "any") as "any" | "not-failing" | "passing";
+  const gConflicts = String(globals["review.conflicts"] ?? "review") as "review" | "skip";
+  const gTrigger = String(globals["review.trigger"] ?? "all") as "all" | "asked";
+  const gLabel = String(globals["review.askLabel"] ?? "crewreview");
+  const trigger = rv.trigger ?? gTrigger;
+  const askLabel = rv.askLabel ?? gLabel;
+  const follow = (value: string) => t.t("web.criteria.follow", { value });
+  // One choice per row: its own, or "follow global", which is saved as null.
+  const options = <T extends string>(list: readonly T[], key: "ci" | "conflicts" | "trigger", global: T) => [
+    { value: "follow" as Follow<T>, label: follow(t.t(`web.criteria.${key}.${global}` as never)) },
+    ...list.map((v) => ({ value: v as Follow<T>, label: t.t(`web.criteria.${key}.${v}` as never) })),
+  ];
+  const row = (title: string, hint: string, control: ReactNode) => (
+    <div className="setting">
+      <div>
+        <strong>{title}</strong>
+        <p className="muted small">{hint}</p>
+      </div>
+      {control}
+    </div>
+  );
+  const saveBases = () => {
+    const list = bases.split(",").map((x) => x.trim()).filter(Boolean);
+    if (list.join(",") !== (rv.baseBranches ?? []).join(",")) patch({ review: { baseBranches: list } });
+  };
+  const saveLabel = () => {
+    if (label.trim() !== (rv.askLabel ?? "")) patch({ review: { askLabel: label.trim() === "" ? null : label.trim() } });
+  };
+  return (
+    <>
+      <div className="setting">
+        <div>
+          <strong>{t.t("web.criteria.title")}</strong>
+          <p className="muted small">
+            {t.t("web.criteria.repoHint")} <a href="#/reviews">{t.t("web.criteria.seeQueue")}</a>
+          </p>
+        </div>
+      </div>
+      {row(
+        t.t("web.criteria.trigger"),
+        trigger === "asked" ? (user ? t.t("web.criteria.trigger.hint.asked", { user, label: askLabel }) : t.t("web.criteria.trigger.hint.askedAnon", { label: askLabel })) : t.t("web.criteria.trigger.hint.all"),
+        <Segmented label={t.t("web.criteria.trigger")} value={(rv.trigger ?? "follow") as Follow<"all" | "asked">} options={options(["all", "asked"] as const, "trigger", gTrigger)} onChange={(v) => patch({ review: { trigger: v === "follow" ? null : v } })} />,
+      )}
+      {trigger === "asked" &&
+        row(
+          t.t("web.criteria.askLabel"),
+          t.t("web.criteria.askLabel.hint"),
+          <input className="mono criteria-label-input" value={label} placeholder={gLabel} onChange={(e) => setLabel(e.target.value)} onBlur={saveLabel} onKeyDown={(e) => e.key === "Enter" && saveLabel()} aria-label={t.t("web.criteria.askLabel")} spellCheck={false} autoCapitalize="off" />,
+        )}
+      {row(
+        t.t("web.criteria.ci"),
+        t.t("web.criteria.ci.hint"),
+        <Segmented label={t.t("web.criteria.ci")} value={(rv.ci ?? "follow") as Follow<"any" | "not-failing" | "passing">} options={options(["any", "not-failing", "passing"] as const, "ci", gCi)} onChange={(v) => patch({ review: { ci: v === "follow" ? null : v } })} />,
+      )}
+      {row(
+        t.t("web.criteria.conflicts"),
+        t.t("web.criteria.conflicts.hint"),
+        <Segmented label={t.t("web.criteria.conflicts")} value={(rv.conflicts ?? "follow") as Follow<"review" | "skip">} options={options(["review", "skip"] as const, "conflicts", gConflicts)} onChange={(v) => patch({ review: { conflicts: v === "follow" ? null : v } })} />,
+      )}
+      {row(t.t("web.criteria.drafts"), t.t("web.criteria.drafts.hint"), <Toggle label={rv.reviewDrafts ? t.t("web.on") : t.t("web.off")} checked={!!rv.reviewDrafts} onChange={(reviewDrafts) => patch({ review: { reviewDrafts } })} />)}
+      {row(t.t("web.criteria.bots"), t.t("web.criteria.bots.hint"), <Toggle label={rv.reviewBots ? t.t("web.on") : t.t("web.off")} checked={!!rv.reviewBots} onChange={(reviewBots) => patch({ review: { reviewBots } })} />)}
+      {row(
+        t.t("web.criteria.bases"),
+        t.t("web.criteria.bases.hint"),
+        <input className="mono criteria-label-input" value={bases} placeholder="main, develop" onChange={(e) => setBases(e.target.value)} onBlur={saveBases} onKeyDown={(e) => e.key === "Enter" && saveBases()} aria-label={t.t("web.criteria.bases")} spellCheck={false} autoCapitalize="off" />,
+      )}
     </>
   );
 }
