@@ -1474,3 +1474,24 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .bar-cell { display: flex; align-items: center; gap: 8px; min-width: 180px; }
 .bar-cell .bar { display: inline-block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--accent); }
 .bar-cell .bar[style*="width: 0%"] { min-width: 0; background: transparent; }
+
+/* ---- statistics charts ---- */
+.chart { margin: 0; }
+.chart-svg { width: 100%; height: auto; display: block; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-axis { fill: var(--muted); font-size: 11px; font-family: var(--font-sans); }
+.chart-axis-line { fill: var(--warn); }
+.chart-bar-review { fill: var(--accent); }
+.chart-bar-answer { fill: var(--live); }
+.chart-line { fill: none; stroke: var(--warn); stroke-width: 2; stroke-linejoin: round; }
+.chart-dot { fill: var(--warn); stroke: var(--surface); stroke-width: 1; }
+.chart rect:hover, .chart circle:hover { opacity: 0.75; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; color: var(--muted); }
+.chart-legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.swatch-review { background: var(--accent); }
+.swatch-answer { background: var(--live); }
+.swatch-line { background: var(--warn); height: 3px !important; vertical-align: middle; }
+.chart-values { margin-top: 8px; }
+.chart-values table { width: auto; min-width: 240px; }
+.dur-table td, .dur-table th { white-space: nowrap; }
+.chart-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
