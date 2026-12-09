@@ -4,6 +4,25 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Reviews run in parallel.** `schedule.parallelReviews` (1 to 8, default 2, also on the Settings page) sets how many
+  pull requests are reviewed at once; they still start in queue order. `limits.maxConcurrentAgents` now caps the review
+  agents (lenses and verifiers) of the whole crew together, so reviews side by side share it instead of each taking
+  that many.
+- **More ways to decide what gets reviewed.** `ci` (`any`, `not-failing`, `passing`), `conflicts` (`review`, `skip`)
+  and `trigger` (`all`, `asked`, with `askLabel`, default `crewreview`) under `[review]`, and per repository under
+  `[repo.review]`. A pull request left out says why: "CI is failing", "has merge conflicts" or "nobody asked the crew".
+- **A review queue in the dashboard.** The new Reviews page lists the open pull requests of every repository with review
+  on: which ones the crew is reviewing, which wait and in what order, which it already reviewed (with a link to the
+  result) and which it skips, each with the reason in plain words ("nobody asked: request a review from @crew or add the
+  label `crewreview`") and when it looks at it again. From there you can review one now (it skips only the waits:
+  settling, CI running, not asked, too many failures), keep the crew off a pull request, or cancel a running review. The
+  answer comes from `GET /api/reviews` and uses the same decision as the daemon.
+- **Review criteria in the dashboard.** The Harnesses & limits page has a Review criteria section (who is asked for,
+  CI, conflicts, ask label, settle time, CI wait, failed tries, order, parallel reviews), and each repository sets its
+  own CI, conflicts, trigger and ask label, or follows the global ones, plus drafts, bots and target branches.
+
 ## 0.33.0 — 2026-12-08
 
 ### Added

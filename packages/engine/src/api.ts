@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { parseStatsDays } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { REVIEW_MODES } from "./repos.ts";
 
@@ -22,6 +22,36 @@ export interface ApiOptions {
   stateDir: string;
   token?: string;
 }
+
+/**
+ * The review criteria of a repository from a request: a value to set, null (or "" for the label) to follow the
+ * global setting, absent to leave alone. A value that isn't one of the choices is an error, named by field.
+ */
+export function criteria(r: Record<string, unknown> | undefined): { values: Record<string, unknown> } | { error: string } {
+  const values: Record<string, unknown> = {};
+  if (!r) return { values };
+  const choice = (field: string, list: readonly string[]) => {
+    const v = r[field];
+    if (v === undefined) return true;
+    if (v !== null && !(typeof v === "string" && list.includes(v))) return false;
+    values[field] = v;
+    return true;
+  };
+  if (!choice("ci", CI_REQUIREMENTS)) return { error: "review.ci" };
+  if (!choice("conflicts", CONFLICT_POLICIES)) return { error: "review.conflicts" };
+  if (!choice("trigger", REVIEW_TRIGGERS)) return { error: "review.trigger" };
+  const label = r.askLabel;
+  if (label !== undefined) {
+    if (label === null || (typeof label === "string" && label.trim() === "")) values.askLabel = null;
+    else if (typeof label === "string" && label.trim().length <= 100 && !/[\r\n,]/.test(label)) values.askLabel = label.trim();
+    else return { error: "review.askLabel" };
+  }
+  return { values };
+}
+
+const flagOf = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+/** A list of branch names from a request (empty: any branch); anything else is left alone. */
+const branches = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length <= 50 && v.every((x) => typeof x === "string" && /^[^\s,]{1,200}$/.test(x)) ? (v as string[]) : undefined);
 
 export function newToken(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
@@ -97,8 +127,8 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
     if (repoMatch && m === "PATCH") {
       const b = await body();
       const pick = <T extends string>(v: unknown, list: readonly T[]) => (list.includes(v as T) ? (v as T) : undefined);
-      const review = { mode: pick(b.review?.mode, REVIEW_MODES), authors: pick(b.review?.authors, ["others", "all", "mine"] as const) };
-      const flag = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+      const review = { mode: pick(b.review?.mode, REVIEW_MODES), authors: pick(b.review?.authors, ["others", "all", "mine"] as const), reviewDrafts: flagOf(b.review?.reviewDrafts), reviewBots: flagOf(b.review?.reviewBots), baseBranches: branches(b.review?.baseBranches) };
+      const flag = flagOf;
       const attend = { mode: pick(b.attend?.mode, REVIEW_MODES), fromCrew: flag(b.attend?.fromCrew), conflicts: flag(b.attend?.conflicts), ci: flag(b.attend?.ci), protectedFiles: pick(b.attend?.protectedFiles, ["approve", "auto"] as const), decide: pick(b.attend?.decide, ["ask", "own"] as const), autonomy: pick(b.attend?.autonomy, ["standard", "full"] as const) };
       const clean = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as Partial<T>;
       // A review account is checked before it's saved: its token is found and it isn't you. "" goes back to you.
@@ -114,12 +144,15 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
           user = check.user;
         } else account = null;
       }
+      // Review criteria: a value for this repository, null to follow the setting for all of them.
+      const crit = criteria(b.review);
+      if ("error" in crit) return json({ error: "invalid", field: crit.error }, 400);
       // Automatic approvals: true or false for this repository, null to follow the setting for all of them.
       const approve = b.review?.allowApprove === null ? null : flag(b.review?.allowApprove);
       // Auto-merge: a method for this repository, null to follow the setting for all of them.
       const autoMerge = b.attend?.autoMerge === null ? null : pick(b.attend?.autoMerge, ["off", "squash", "merge", "rebase"] as const);
       const updated = await crew.updateRepo(repoMatch[1]!, {
-        review: { ...clean(review), ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}) },
+        review: { ...clean(review), ...crit.values, ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}) },
         attend: { ...clean(attend), ...(autoMerge !== undefined ? { autoMerge } : {}) },
         paused: flag(b.paused),
       });
@@ -188,6 +221,14 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       if (stopped) return json({ ok: true, stopped });
       // Past the point of no return: the push or the post is on its way and can't be taken back.
       return crew.jobPublishing(repo, Number(n)) ? json({ error: "publishing" }, 409) : json({ error: "not-running" }, 404);
+    }
+    // Which pull requests the crew will review, in what order, and why not the others.
+    if (p === "/api/reviews" && m === "GET") return json(await crew.reviewQueue());
+    const nowMatch = /^\/api\/reviews\/([a-z0-9._-]+)\/([0-9]+)\/now$/.exec(p);
+    if (nowMatch && m === "POST") {
+      const r = await crew.reviewNow(nowMatch[1]!, Number(nowMatch[2]!));
+      if ("ok" in r) return json(r);
+      return json(r, r.error === "not-found" ? 404 : r.error === "host" ? 502 : 409);
     }
     if (p === "/api/pulls" && m === "GET") return json(await crew.pulls({ status: url.searchParams.get("status") === "1" }));
     const pullMatch = /^\/api\/pulls\/([a-z0-9._-]+)\/([0-9]+)\/(attend|retry|dismiss|hands-off)$/.exec(p);

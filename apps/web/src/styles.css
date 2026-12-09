@@ -1474,3 +1474,10 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .bar-cell { display: flex; align-items: center; gap: 8px; min-width: 180px; }
 .bar-cell .bar { display: inline-block; height: 10px; min-width: 2px; border-radius: 3px; background: var(--accent); }
 .bar-cell .bar[style*="width: 0%"] { min-width: 0; background: transparent; }
+
+/* Review queue */
+.queue-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; }
+.queue-repo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
+.queue-row .queue-reason { margin: 6px 0 0; }
+.queue-row .pos { font-variant-numeric: tabular-nums; }
+.criteria-label-input { max-width: 220px; }

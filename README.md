@@ -338,6 +338,7 @@ interval = "3m"               # how often `crewreview run` checks, during peak h
 offHoursInterval = "20m"
 peakHours = "8-19"
 maxReviewsPerCycle = 2
+parallelReviews = 2           # pull requests reviewed at the same time; their agents share limits.maxConcurrentAgents
 keepAwake = true              # keep the computer from sleeping (not the screen) while agents work
 order = "oldest"              # which pull request goes first: oldest, newest, stale (longest without activity) or recent
 
@@ -347,7 +348,7 @@ auto = false                  # install it when idle and restart
 channel = "stable"            # or "beta"
 
 [limits]
-maxConcurrentAgents = 3
+maxConcurrentAgents = 3        # review agents running at once, all reviews together
 agentTimeout = "20m"
 maxDiffLines = 50000
 dailyRuns = 200               # most agent runs a day (each lens, verifier or attendant run counts one)
@@ -361,6 +362,10 @@ minutesPerConflict = 10         # a conflict or red-CI round fixed
 [review]
 settle = "3m"                 # wait after a new push
 ciMaxWait = "45m"             # wait for running CI up to this long
+ci = "any"                    # any, not-failing (skip red CI) or passing (wait for green, no time limit)
+conflicts = "review"          # or "skip" to leave pull requests with merge conflicts alone
+trigger = "all"               # or "asked": only review requests for the crew's account or the ask label
+askLabel = "crewreview"       # the label that asks for a review when trigger = "asked"
 lenses = ["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"]
 commentLanguage = "en"        # language the agents write findings in
 

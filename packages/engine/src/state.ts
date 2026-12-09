@@ -384,6 +384,15 @@ export class Store {
     this.setMeta(`hands-off:${repo}#${number}`, on ? String(now) : undefined);
   }
 
+  /** The head you asked to review now: the soft waits (settling, CI running, not asked) don't hold it, and it goes first. */
+  reviewNowSha(repo: string, number: number): string | undefined {
+    return this.meta(`review-now:${repo}#${number}`);
+  }
+
+  setReviewNow(repo: string, number: number, headSha: string | undefined): void {
+    this.setMeta(`review-now:${repo}#${number}`, headSha);
+  }
+
   /** The head whose answer you cancelled: the attendant leaves that head alone until it changes or you ask. */
   attendCancelledAt(repo: string, number: number): string | undefined {
     return this.meta(`attend-cancelled:${repo}#${number}`);

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -9,6 +9,7 @@ export const EDITABLE = {
   "schedule.offHoursInterval": "duration",
   "schedule.peakHours": "hours",
   "schedule.maxReviewsPerCycle": "count",
+  "schedule.parallelReviews": "count",
   "schedule.keepAwake": "flag",
   "schedule.order": "order",
   "limits.maxConcurrentAgents": "count?",
@@ -19,6 +20,11 @@ export const EDITABLE = {
   "limits.dailyRuns": "count?",
   "review.settle": "duration",
   "review.ciMaxWait": "duration",
+  "review.maxFailures": "count",
+  "review.ci": "ci",
+  "review.conflicts": "conflicts",
+  "review.trigger": "trigger",
+  "review.askLabel": "label",
   "review.policy.allowApprove": "flag",
   "attend.quiet": "duration",
   "attend.maxPerCycle": "count",
@@ -76,6 +82,18 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
     case "order":
       if (!WORK_ORDERS.includes(value as never)) throw new Error(`${key}: one of ${WORK_ORDERS.join(", ")}`);
       return JSON.stringify(value);
+    case "ci":
+    case "conflicts":
+    case "trigger": {
+      const choices: readonly string[] = kind === "ci" ? CI_REQUIREMENTS : kind === "conflicts" ? CONFLICT_POLICIES : REVIEW_TRIGGERS;
+      if (!choices.includes(String(value))) throw new Error(`${key}: one of ${choices.join(", ")}`);
+      return JSON.stringify(value);
+    }
+    case "label": {
+      const text = String(value).trim();
+      if (!text || text.length > 100 || /[\r\n,]/.test(text)) throw new Error(`${key}: a label, up to 100 characters, with no commas`);
+      return JSON.stringify(text);
+    }
     case "format":
       if (!["openpgp", "ssh", "x509"].includes(String(value))) throw new Error(`${key}: openpgp, ssh or x509`);
       return JSON.stringify(String(value));

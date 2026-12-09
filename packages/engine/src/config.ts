@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
+import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -122,6 +122,7 @@ export const ConfigSchema = z
       .prefault({}),
     limits: z
       .object({
+        /** Most review agent runs (lenses and verifiers) at once across the whole crew, all reviews together. */
         maxConcurrentAgents: z.number().int().min(1).max(32).optional(),
         agentTimeout: Duration.default(20 * 60_000),
         stallTimeout: Duration.default(8 * 60_000),
@@ -142,6 +143,8 @@ export const ConfigSchema = z
         /** Local hours, "8-19". Weekends count as off hours. */
         peakHours: z.string().regex(/^\d{1,2}-\d{1,2}$/).default("8-19"),
         maxReviewsPerCycle: z.number().int().min(1).max(50).default(2),
+        /** How many pull requests are reviewed at the same time. Their agents share limits.maxConcurrentAgents. */
+        parallelReviews: z.number().int().min(1).max(8).default(2),
         /** Keep the computer from sleeping (not the screen) while agents work, so a job isn't cut off halfway. */
         keepAwake: z.boolean().default(true),
         /**
@@ -211,6 +214,14 @@ export const ConfigSchema = z
         /** Wait for running CI up to this long. */
         ciMaxWait: Duration.default(DEFAULT_RULES.ciMaxWaitMs),
         maxFailures: z.number().int().min(1).default(DEFAULT_RULES.maxFailures),
+        /** What CI must say first: any (only wait for a running one), not-failing, or passing. */
+        ci: z.enum(CI_REQUIREMENTS).default(DEFAULT_RULES.ci),
+        /** review: pull requests with conflicts are reviewed too. skip: they wait until the conflicts are solved. */
+        conflicts: z.enum(CONFLICT_POLICIES).default(DEFAULT_RULES.conflicts),
+        /** all: every pull request. asked: only those you asked the crew for (review request or ask label). */
+        trigger: z.enum(REVIEW_TRIGGERS).default(DEFAULT_RULES.trigger),
+        /** The label that asks for a review when trigger = "asked". */
+        askLabel: z.string().trim().min(1).default(DEFAULT_RULES.askLabel),
         lenses: z.array(z.string()).default(["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"]),
         verifier: z.boolean().default(true),
         /** The verifier may raise a severity, with a real place that shows the impact, up to major. */

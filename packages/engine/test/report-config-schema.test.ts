@@ -23,7 +23,7 @@ const SHOWN = new Set([
   "schedule.interval", "schedule.offHoursInterval", "schedule.peakHours", "task.branchPrefix",
   "language", "review.commentLanguage", "attend.commentLanguage",
   // a linked repository's own settings
-  "id", "url", "include[]", "exclude[]", "attend.harness", "review.harness", "review.verifier", "review.account", "review.lenses[]", "review.baseBranches[]", "review.guidelines[]", "attend.skipLabels[]", "review.skipLabels[]", "attend.trustedBots[]", "attend.regenerate[].paths[]",
+  "id", "url", "include[]", "exclude[]", "attend.harness", "review.harness", "review.verifier", "review.account", "review.lenses[]", "review.baseBranches[]", "review.guidelines[]", "attend.skipLabels[]", "review.skipLabels[]", "review.askLabel", "attend.trustedBots[]", "attend.regenerate[].paths[]",
 ]);
 
 /** Settings that hold a command: the program is shown, so the secret goes after it. */
