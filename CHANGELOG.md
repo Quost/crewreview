@@ -4,6 +4,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Review and answer durations on the Statistics page.** Time from the start of a review to the agents finishing,
+  the wait from first seeing a commit to the review starting, the lead time to the post, and the same for answers:
+  count, average, median, 90th percentile, shortest and longest (with the pull request of each), for the chosen period
+  and repository. Two charts (reviews and answers per day with the median review time, and a histogram of review
+  times), agent runs and agent minutes per review, and the same numbers in `crewreview stats` and the technical
+  report. The store now keeps when the agents finished; older runs are measured to their last update.
+
 ## 0.33.0 — 2026-12-08
 
 ### Added
