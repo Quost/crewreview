@@ -1,4 +1,6 @@
 import type { ReviewProfile } from "@crewreview/core/profiles";
+import type { LabelOverrides, SeverityStyle } from "@crewreview/core/labels";
+import type { ReReviewWho, RequestSelf } from "@crewreview/core/review-request";
 // Talks to the local daemon. The token arrives once in the URL fragment and stays in this tab only.
 
 const KEY = "crewreview.token";
@@ -142,8 +144,13 @@ export interface Repo {
     trigger?: "all" | "asked" | null;
     askLabel?: string | null;
     profile?: ReviewProfile;
+    /** How comments look: unset follows the global settings. */
+    severityStyle?: SeverityStyle;
+    labels?: LabelOverrides;
+    requestSelf?: RequestSelf;
+    commentLanguage?: string;
   };
-  attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
+  attend: { reReview: boolean; reReviewWho: ReReviewWho; mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }
 
 /** A crew mode task, as the daemon keeps it (tasks/<id>/state.json). */
