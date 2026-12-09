@@ -12,6 +12,7 @@ import { QuotaBook } from "./quota.ts";
 import type { LinkedRepo } from "./repos.ts";
 import type { ReviewReport } from "./review.ts";
 import { readApiInfo } from "./api.ts";
+import { readStats } from "./stats.ts";
 import type { Store } from "./state.ts";
 
 export interface TechReportDeps {
@@ -214,6 +215,7 @@ export async function createTechReport(d: TechReportDeps, o: TechReportOptions =
     reviews,
     attends,
     runs: await runsOf(reviewRows),
+    endToEnd: readStats(d.store, d.config, { days, ...(repo ? { repo } : {}), now }).durations,
     items,
     ciCaps: caps,
     autoMergeRefused: d.store.autoMergeRefusals(repo),

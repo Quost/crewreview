@@ -66,6 +66,18 @@ export function minutesText(t: Translator, total: number): string {
   return t.t("stats.duration.days", { d: p.d, h: p.h });
 }
 
+/** A time in ms in words: "42 s" under a minute, else minutes and hours as `minutesText`. */
+export function statsDuration(t: Translator, ms: number | null): string {
+  if (ms === null) return t.t("stats.dur.none");
+  return ms < 60_000 ? t.t("stats.dur.seconds", { s: Math.round(ms / 1000) }) : minutesText(t, ms / 60_000);
+}
+
+/** The label of a histogram bucket: "under 5 min", "5 to 10 min", "over 30 min". */
+export function bucketText(t: Translator, b: { fromMin: number; toMin: number | null }): string {
+  if (b.toMin === null) return t.t("stats.bucket.gt", { from: b.fromMin });
+  return b.fromMin === 0 ? t.t("stats.bucket.lt", { to: b.toMin }) : t.t("stats.bucket.range", { from: b.fromMin, to: b.toMin });
+}
+
 export function periodText(t: Translator, days: Stats["days"]): string {
   if (days === "all") return t.t("stats.period.all");
   return days === 1 ? t.t("stats.period.today") : t.t("stats.period.days", { days });
@@ -108,6 +120,40 @@ export function renderStats(s: Stats, t: Translator, style: Style): string {
     out.push(`  ${style.dim(t.t("stats.byHarness"))}`);
     for (const [name, h] of harnesses) out.push(`    ${t.t("stats.harnessLine", { name, runs: n(h.runs), failed: n(h.failed) })}`);
   }
+
+  head(t.t("stats.section.durations"));
+  const d = s.durations;
+  const ext = (x: { ms: number; repo: string; number: number } | null) => (x ? `${statsDuration(t, x.ms)} (${x.repo}#${x.number})` : t.t("stats.dur.none"));
+  const lines: [string, typeof d.review][] = [
+    [t.t("stats.dur.review"), d.review],
+    [t.t("stats.dur.wait"), d.wait],
+    [t.t("stats.dur.lead"), d.lead],
+    [t.t("stats.dur.answer"), d.answer],
+    [t.t("stats.dur.answerPublished"), d.answerPublished],
+  ];
+  for (const [label, x] of lines) {
+    out.push(`  ${style.bold(label)}`);
+    if (x.count === 0) {
+      out.push(`    ${t.t("stats.dur.none")}`);
+      continue;
+    }
+    out.push(`    ${t.t("stats.dur.col.count")}: ${n(x.count)} · ${t.t("stats.dur.col.avg")}: ${statsDuration(t, x.avgMs)} · ${t.t("stats.dur.col.median")}: ${statsDuration(t, x.medianMs)} · ${t.t("stats.dur.col.p90")}: ${statsDuration(t, x.p90Ms)}`);
+    out.push(`    ${t.t("stats.dur.col.shortest")}: ${ext(x.min)} · ${t.t("stats.dur.col.longest")}: ${ext(x.max)}`);
+  }
+  if (d.review.count > 0) {
+    out.push(`  ${style.dim(t.t("stats.chart.histogram"))}`);
+    const top = Math.max(...d.histogram.map((b) => b.count), 1);
+    const labels = d.histogram.map((b) => bucketText(t, b));
+    const w = Math.max(...labels.map((l) => l.length));
+    d.histogram.forEach((b, i) => out.push(`    ${labels[i]!.padEnd(w)}  ${String(b.count).padStart(4)}  ${style.cyan("█".repeat(Math.max(b.count > 0 ? 1 : 0, Math.round((b.count / top) * 20))))}`));
+  }
+  if (d.agent) {
+    out.push(`  ${style.bold(t.t("stats.section.agentWork"))}`);
+    out.push(`    ${t.t("stats.agent.runsPerReview")}: ${d.agent.runsPerReview.toLocaleString(t.locale, { maximumFractionDigits: 1 })} · ${t.t("stats.agent.minutesPerReview")}: ${d.agent.minutesPerReview.toLocaleString(t.locale, { maximumFractionDigits: 1 })}`);
+    if (d.agent.costUsd !== null) out.push(`    ${t.t("stats.agent.cost")}: ${d.agent.costUsd.toLocaleString(t.locale, { style: "currency", currency: "USD" })} · ${t.t("stats.agent.costPerReview")}: ${d.agent.costPerReview!.toLocaleString(t.locale, { style: "currency", currency: "USD" })}`);
+    out.push(`    ${style.dim(t.t("stats.agent.note", { reviews: d.agent.reviews }))}`);
+  }
+  out.push(`  ${style.dim(t.t("stats.dur.note"))}`);
 
   head(`${t.t("stats.section.time")}`);
   for (const l of s.timeSaved.lines) out.push(`  ${t.t("stats.formulaLine", { count: n(l.count), unit: t.t(`stats.unit.${l.key}` as never), each: l.minutesEach, total: n(l.minutes) })}`);
