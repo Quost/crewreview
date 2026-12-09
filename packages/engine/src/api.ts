@@ -278,6 +278,7 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       return "error" in r ? json(r, r.error === "busy" ? 409 : 400) : json(r);
     }
     if (p === "/api/settings" && m === "GET") return json(crew.settings());
+    if (p === "/api/settings/defaults" && m === "GET") return json(crew.defaults());
     if (p === "/api/settings" && m === "PATCH") {
       const b = await body();
       const r = await crew.updateSettings({ values: b.values && typeof b.values === "object" ? b.values : undefined, autostart: b.autostart });

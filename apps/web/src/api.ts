@@ -497,3 +497,19 @@ export interface PullItem {
   last?: { status: string; at: number; commit?: string };
   blocked: BlockedItem[];
 }
+
+/** What "Reset to recommended defaults" fills in, as the daemon's schema defines it (GET /api/settings/defaults). */
+export interface Defaults {
+  /** Every setting on the Settings page, as GET /api/settings writes it. */
+  values: Record<string, unknown>;
+  labels: LabelOverrides;
+  /** The review style a reset picks. */
+  style: { preset: "thorough" | "balanced" | "lean" | "minimal" };
+  /** A repository's own values (the rest follows the global ones). */
+  repo: {
+    review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; reviewDrafts: boolean; reviewBots: boolean; baseBranches: string[] };
+    attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; conflicts: boolean; ci: boolean; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full"; reReview: boolean; reReviewWho: "commented" | "all" };
+  };
+}
+
+export const getDefaults = () => api.get<Defaults>("/api/settings/defaults");

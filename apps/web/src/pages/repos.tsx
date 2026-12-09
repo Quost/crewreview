@@ -1,10 +1,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, unreachable, type HostAccess, type Preview, type Repo } from "../api.ts";
+import { changesTo, repoDefaultState, repoResetBody, repoState } from "@crewreview/core/draft";
+import type { Translator } from "@crewreview/i18n";
+import { api, ApiError, getDefaults, unreachable, type Defaults, type HostAccess, type Preview, type Repo } from "../api.ts";
+import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { useT } from "../i18n.ts";
 import { RepoStyle } from "./goals.tsx";
 import { REQUEST_SELF } from "@crewreview/core/review-request";
 import { LabelsSettings } from "./labels.tsx";
-import { Card, Empty, ExternalLink, Segmented, Toggle, Pill, SectionHead } from "../ui.tsx";
+import { Card, Empty, ExternalLink, ResetButton, ResetDialog, Segmented, Toggle, Pill, SectionHead, type ResetRow } from "../ui.tsx";
 
 type Mode = Repo["review"]["mode"];
 
@@ -14,6 +17,16 @@ export function ReposPage({ version }: { version: number }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  // Repositories with a reset filled in and waiting to be saved: their settings are shown but not editable meanwhile.
+  const [resetting, setResetting] = useState<Set<string>>(new Set());
+  const setPending = (id: string, on: boolean) =>
+    setResetting((s) => {
+      if (s.has(id) === on) return s;
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const [previews, setPreviews] = useState<Record<string, Preview | "loading" | { failed: string }>>({});
   const preview = async (id: string) => {
     setPreviews((p) => ({ ...p, [id]: "loading" }));
@@ -104,6 +117,7 @@ export function ReposPage({ version }: { version: number }) {
           }
         >
           {previews[r.id] && <PreviewBox value={previews[r.id]!} />}
+          <RepoReset repo={r} onPending={(on) => setPending(r.id, on)} save={async (body) => { await api.patch(`/api/repos/${r.id}`, body); await load(); }} />
           {r.scope === "org" && (
             <p className="muted small">
               {t.t("web.repos.orgHint")}
@@ -111,7 +125,7 @@ export function ReposPage({ version }: { version: number }) {
               {r.exclude?.length ? ` ${t.t("web.repos.orgExcept", { list: r.exclude.join(", ") })}` : ""}
             </p>
           )}
-          <div className="settings">
+          <div className={`settings${resetting.has(r.id) ? " inert-pending" : ""}`} inert={resetting.has(r.id)}>
             <div className="setting">
               <div>
                 <strong>{t.t("web.repos.active")}</strong>
@@ -267,7 +281,7 @@ export function ReposPage({ version }: { version: number }) {
               />
             </div>
           </div>
-          <details className="labels-details">
+          <details className="labels-details" inert={resetting.has(r.id)}>
             <summary>{t.t("web.labels.title")}</summary>
             <LabelsSettings scope={{ kind: "repo", id: r.id, language: r.review.commentLanguage }} version={version} />
           </details>
@@ -358,33 +372,137 @@ function CriteriaSettings({ repo: r, globals, user, patch }: { repo: Repo; globa
   );
 }
 
+/** A repository's reset: the labels of its values in a reset list (key from repoState). */
+function repoRows(t: Translator, r: Repo, d: Defaults): ResetRow[] {
+  const follow = t.t("web.reset.follow");
+  const on = (v: unknown) => (v ? t.t("web.on") : t.t("web.off"));
+  const or = (v: unknown, f: (x: string) => string) => (v === null || v === undefined ? follow : f(String(v)));
+  const own = (v: unknown) => (v === "own" ? t.t("web.reset.own") : follow);
+  const rows: Record<string, [string, (v: unknown) => string]> = {
+    "review.mode": [t.t("web.repos.review"), (v) => t.t(`web.mode.${String(v)}` as never)],
+    "review.authors": [t.t("web.repos.authors"), (v) => t.t(`web.authors.${String(v)}` as never)],
+    "review.trigger": [t.t("web.criteria.trigger"), (v) => or(v, (x) => t.t(`web.criteria.trigger.${x}` as never))],
+    "review.askLabel": [t.t("web.criteria.askLabel"), (v) => or(v, String)],
+    "review.ci": [t.t("web.criteria.ci"), (v) => or(v, (x) => t.t(`web.criteria.ci.${x}` as never))],
+    "review.conflicts": [t.t("web.criteria.conflicts"), (v) => or(v, (x) => t.t(`web.criteria.conflicts.${x}` as never))],
+    "review.reviewDrafts": [t.t("web.criteria.drafts"), on],
+    "review.reviewBots": [t.t("web.criteria.bots"), on],
+    "review.baseBranches": [t.t("web.criteria.bases"), (v) => ((v as string[]).length ? (v as string[]).join(", ") : t.t("web.reset.empty"))],
+    "review.allowApprove": [t.t("web.repos.approve"), (v) => or(v, (x) => (x === "true" ? t.t("web.on") : t.t("web.off")))],
+    "review.style": [t.t("web.goals.title"), own],
+    "review.look": [t.t("web.labels.title"), own],
+    "review.requestSelf": [t.t("web.repos.requestSelf"), (v) => or(v, (x) => t.t(`web.requestSelf.${x}` as never))],
+    "attend.mode": [t.t("web.repos.attend"), (v) => t.t(`web.mode.${String(v)}` as never)],
+    "attend.reReview": [t.t("web.repos.reReview"), (v) => t.t(`web.repos.reReview.${String(v)}` as never)],
+    "attend.fromCrew": [t.t("web.repos.polish"), on],
+    "attend.conflicts": [t.t("web.repos.conflicts"), on],
+    "attend.ci": [t.t("web.repos.ci"), on],
+    "attend.autoMerge": [t.t("web.repos.autoMerge"), (v) => or(v, (x) => t.t(`web.repos.autoMerge.${x}` as never))],
+    "attend.protectedFiles": [t.t("web.repos.protected"), (v) => on(v === "auto")],
+    "attend.decide": [t.t("web.repos.decide"), (v) => on(v === "own")],
+    "attend.autonomy": [t.t("web.repos.autonomy"), (v) => on(v === "full")],
+  };
+  return changesTo(repoState(r), repoDefaultState(d.repo)).map((c) => ({ label: rows[c.key]![0], from: rows[c.key]![1](c.from), to: rows[c.key]![1](c.to) }));
+}
+
+/**
+ * "Reset to recommended defaults" for one repository: a confirmation lists what changes, then the reset waits as a
+ * draft (the settings below lock) until it is saved or undone. Account, pause and an organization's filters stay.
+ */
+function RepoReset({ repo, save, onPending }: { repo: Repo; save: (body: unknown) => Promise<void>; onPending: (on: boolean) => void }) {
+  const t = useT();
+  const [asking, setAsking] = useState<{ rows: ResetRow[]; defaults: Defaults } | undefined>();
+  const [pending, setPendingBody] = useState<{ body: unknown; count: number } | undefined>();
+  const [state, setState] = useState<{ bad?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const set = (p: typeof pending) => (setPendingBody(p), onPending(!!p));
+  useEffect(() => () => onPending(false), []);
+  const commit = async (): Promise<boolean> => {
+    if (!pending) return true;
+    setBusy(true);
+    setState({});
+    try {
+      await save(pending.body);
+      set(undefined);
+      return true;
+    } catch (err) {
+      const b = err instanceof ApiError ? err.body : undefined;
+      setState({ bad: unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: b?.error ?? String(err) }) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  useUnsavedGuard(!!pending, { label: `${t.t("web.reset.button")} (${repo.id})`, save: commit, discard: () => set(undefined) });
+  const ask = async () => {
+    try {
+      const defaults = await getDefaults();
+      setState({});
+      setAsking({ rows: repoRows(t, repo, defaults), defaults });
+    } catch (err) {
+      setState({ bad: unreachable(err) ? t.t("web.setup.unreachable") : String(err) });
+    }
+  };
+  return (
+    <div className="row">
+      {pending ? (
+        <>
+          <span>{t.tp("web.reset.repoPending", pending.count)}</span>
+          <button type="button" className="btn primary sm" disabled={busy} onClick={() => void commit()}>
+            {t.t("web.settings.save")}
+          </button>
+          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => (set(undefined), setState({}))}>
+            {t.t("web.settings.undo")}
+          </button>
+        </>
+      ) : (
+        <ResetButton what={repo.id} onClick={ask} />
+      )}
+      <UnsavedBadge dirty={!!pending} />
+      {state.bad && <span className="bad-text small">{state.bad}</span>}
+      {asking && (
+        <ResetDialog
+          title={t.t("web.reset.titleRepo", { repo: repo.id })}
+          rows={asking.rows}
+          onConfirm={() => (set(asking.rows.length ? { body: repoResetBody(asking.defaults.repo), count: asking.rows.length } : undefined), setAsking(undefined))}
+          onCancel={() => setAsking(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
 function AccountField({ repo }: { repo: Repo }) {
   const t = useT();
   const [value, setValue] = useState(repo.review.account ?? "");
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<{ ok?: string; bad?: string }>({});
   useEffect(() => setValue(repo.review.account ?? ""), [repo.review.account]);
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
+  const dirty = value.trim() !== (repo.review.account ?? "");
+  const save = async (): Promise<boolean> => {
     setBusy(true);
     setState({});
     try {
       const r = await api.patch<{ ok: boolean; user?: string }>(`/api/repos/${repo.id}`, { review: { account: value.trim() } });
       setState({ ok: r.user ? t.t("web.repos.accountAs", { user: r.user }) : undefined });
+      return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
       setState({ bad: unreachable(err) ? t.t("web.setup.unreachable") : b?.problem ? t.t(`account.error.${b.problem}` as never, { name: b.name ?? value, message: b.message ?? "" }) : String(err) });
+      return false;
     } finally {
       setBusy(false);
     }
   };
+  useUnsavedGuard(dirty, { label: `${t.t("web.repos.account")} (${repo.id})`, save, discard: () => setValue(repo.review.account ?? "") });
   return (
-    <form className="account" onSubmit={save}>
+    <form className="account" onSubmit={(e) => (e.preventDefault(), void save())}>
       <div className="add">
         <input value={value} onChange={(e) => setValue(e.target.value)} placeholder={t.t("web.repos.accountPlaceholder")} aria-label={t.t("web.repos.account")} spellCheck={false} autoCapitalize="off" />
-        <button className="btn ghost" disabled={busy || value.trim() === (repo.review.account ?? "")}>
+        <button className="btn ghost" disabled={busy || !dirty}>
           {t.t("web.repos.accountSave")}
         </button>
+        <UnsavedBadge dirty={dirty} />
       </div>
       {state.ok && <p className="ok-text small">{state.ok}</p>}
       {state.bad && <p className="bad-text small">{state.bad}</p>}

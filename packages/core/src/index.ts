@@ -5,6 +5,7 @@ export * from "./dedupe.ts";
 export * from "./verdict.ts";
 export * from "./guidelines.ts";
 export * from "./goals.ts";
+export * from "./draft.ts";
 export * from "./lens-groups.ts";
 export * from "./json.ts";
 export * from "./schema.ts";

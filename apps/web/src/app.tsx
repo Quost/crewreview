@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, connectEvents, takeToken, type LiveAgent, type LogEntry, type PullsRepo, type Repo, type Status, type TaskInfo } from "./api.ts";
 import { createTranslator, I18n, initialLocale, LANGUAGE_NAMES, LOCALES, relative, saveLocale, type Locale } from "./i18n.ts";
+import { useRouteGuard } from "./guard.tsx";
 import { AccountPage } from "./pages/account.tsx";
 import { HistoryPage } from "./pages/history.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
@@ -43,11 +44,21 @@ export function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
+  // Leaving a page with unsaved changes asks first (Save, Discard or Stay).
+  const guard = useRouteGuard((hash) => {
+    location.hash = hash;
+  });
+  const pageNow = useRef(page);
+  pageNow.current = page;
+  const check = useRef(guard.check);
+  check.current = guard.check;
   useEffect(() => {
-    const on = () => {
+    const on = (e: HashChangeEvent) => {
       // A link with a fresh token can arrive in a tab that's already open.
       if (location.hash.includes("token=")) setToken(takeToken());
-      setPage(pageFromHash());
+      const next = pageFromHash();
+      if (next !== pageNow.current && !check.current(e.oldURL, location.hash)) return;
+      setPage(next);
     };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
@@ -208,6 +219,7 @@ export function App() {
           {page === "team" && <TeamPage agentsVersion={live.agents.length + live.version.settings + live.version.harnesses} />}
         </main>
       </div>
+      {guard.dialog}
     </I18n.Provider>
   );
 }

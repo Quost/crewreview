@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { SEVERITIES, type Severity } from "@crewreview/core/model";
 import { SEVERITY_STYLES, cleanLabels, iconProblem, labelProblem, mergeLabels, type LabelEntry, type LabelOverrides, type SeverityStyle } from "@crewreview/core/labels";
-import { api, ApiError, unreachable } from "../api.ts";
+import { flatten, sameDraft } from "@crewreview/core/draft";
+import type { Translator } from "@crewreview/i18n";
+import { api, ApiError, getDefaults, unreachable } from "../api.ts";
+import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { lensName, useT } from "../i18n.ts";
-import { Card } from "../ui.tsx";
+import { Card, ResetButton, ResetDialog, type ResetRow } from "../ui.tsx";
+import type { ResetSignal } from "./settings.tsx";
 
 /** The lenses a finding can be filed under (a repository's own lens can be added by its id). */
 export const CATEGORIES = ["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"] as const;
@@ -14,6 +18,30 @@ interface Preview {
 }
 
 type Scope = { kind: "global" } | { kind: "repo"; id: string; language?: string };
+
+interface LabelState {
+  style: string;
+  labels: LabelOverrides;
+}
+
+/**
+ * What going from `now` to `target` would change in "How comments look": the style, then each icon or name that is
+ * set and would go back to the default (`unset` says what that reads as: "default", or "follow global" in a repository).
+ */
+export function labelChanges(t: Translator, now: LabelState, target: LabelState, unset = t.t("web.reset.byDefault")): ResetRow[] {
+  const styleName = (x: string) => (x === "follow" ? t.t("web.reset.follow") : t.t(`web.labels.style.${x}` as never));
+  const rows: ResetRow[] = [];
+  if (now.style !== target.style) rows.push({ label: t.t("web.labels.style"), from: styleName(now.style), to: styleName(target.style) });
+  const was = flatten(cleanLabels(now.labels));
+  const want = flatten(cleanLabels(target.labels));
+  for (const [key, value] of Object.entries(was)) {
+    if (want[key] === value) continue;
+    const [kind, id, field] = key.split(".") as ["severity" | "category", string, "icon" | "label"];
+    const who = kind === "severity" ? t.t(`severity.${id}` as never) : lensName(t, id);
+    rows.push({ label: `${who} · ${t.t(field === "icon" ? "web.labels.icon" : "web.labels.name")}`, from: String(value), to: want[key] === undefined ? unset : String(want[key]) });
+  }
+  return rows;
+}
 
 /** `**bold**` in a posted line, shown as bold text; nothing else is interpreted. */
 function Bold({ text }: { text: string }) {
@@ -28,7 +56,7 @@ function Bold({ text }: { text: string }) {
  * "How comments look": the icon and name of each severity and category, with a live preview of what is posted.
  * Global (config.toml) or one repository's own, which follows the global ones where it says nothing.
  */
-export function LabelsSettings({ scope, version }: { scope: Scope; version: number }) {
+export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; version: number; resetAll?: ResetSignal }) {
   const t = useT();
   const repo = scope.kind === "repo";
   const [style, setStyle] = useState<SeverityStyle | "follow">(repo ? "follow" : "crewreview");
@@ -40,6 +68,7 @@ export function LabelsSettings({ scope, version }: { scope: Scope; version: numb
   const [state, setState] = useState<{ ok?: string; bad?: string }>({});
   const [busy, setBusy] = useState(false);
   const [extra, setExtra] = useState("");
+  const [asking, setAsking] = useState<{ rows: ResetRow[]; to: LabelState } | undefined>();
 
   const load = async () => {
     try {
@@ -94,8 +123,8 @@ export function LabelsSettings({ scope, version }: { scope: Scope; version: numb
       return { ...d, [kind]: bucket } as LabelOverrides;
     });
 
-  const changed = style !== saved.style || JSON.stringify(cleanLabels(draft)) !== JSON.stringify(cleanLabels(saved.labels));
-  const save = async () => {
+  const changed = !sameDraft({ style, labels: cleanLabels(draft) }, { style: saved.style, labels: cleanLabels(saved.labels) });
+  const save = async (): Promise<boolean> => {
     setBusy(true);
     setState({});
     const clean = cleanLabels(draft);
@@ -112,17 +141,33 @@ export function LabelsSettings({ scope, version }: { scope: Scope; version: numb
       }
       setState({ ok: t.t("web.labels.saved") });
       await load();
+      return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
       setState({ bad: unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: b?.error ?? String(err) }) });
+      return false;
     } finally {
       setBusy(false);
     }
   };
-  const reset = () => {
-    setStyle(repo ? "follow" : "crewreview");
-    setDraft({});
+  useUnsavedGuard(changed, { label: repo ? `${t.t("web.labels.title")} (${scope.id})` : t.t("web.labels.title"), save, discard: () => void load() });
+  /** What the recommended defaults are here: the style and labels the settings start with, or (for a repository) following the global ones. */
+  const target = (d: { values: Record<string, unknown>; labels: LabelOverrides }): LabelState => (repo ? { style: "follow", labels: {} } : { style: String(d.values["review.severityStyle"]), labels: d.labels });
+  const fill = (to: LabelState) => {
+    setStyle(to.style as SeverityStyle | "follow");
+    setDraft(to.labels);
     setState({});
+  };
+  useEffect(() => {
+    if (resetAll && !repo) fill(target(resetAll.defaults));
+  }, [resetAll?.n]);
+  const askReset = async () => {
+    try {
+      const to = target(await getDefaults());
+      setAsking({ rows: labelChanges(t, { style, labels: draft }, to, repo ? t.t("web.reset.follow") : undefined), to });
+    } catch {
+      setState({ bad: t.t("web.setup.unreachable") });
+    }
   };
   const addCategory = () => {
     const id = extra.trim();
@@ -233,12 +278,11 @@ export function LabelsSettings({ scope, version }: { scope: Scope; version: numb
           <p className="muted small">{t.t("web.labels.markersNote")}</p>
         </fieldset>
         <div className="row">
-          <button type="button" className="btn primary" disabled={busy || invalid || !changed} onClick={save}>
+          <button type="button" className="btn primary" disabled={busy || invalid || !changed} onClick={() => void save()}>
             {t.t("web.settings.save")}
           </button>
-          <button type="button" className="btn ghost" onClick={reset}>
-            {t.t("web.labels.reset")}
-          </button>
+          <UnsavedBadge dirty={changed} />
+          <ResetButton what={t.t("web.labels.title")} onClick={askReset} />
           {changed && (
             <button type="button" className="btn ghost" onClick={load}>
               {t.t("web.settings.undo")}
@@ -248,6 +292,14 @@ export function LabelsSettings({ scope, version }: { scope: Scope; version: numb
         {state.ok && <p className="notice ok">{state.ok}</p>}
         {state.bad && <p className="notice bad">{state.bad}</p>}
       </div>
+      {asking && (
+        <ResetDialog
+          title={t.t("web.reset.titleSection", { section: t.t("web.labels.title") })}
+          rows={asking.rows}
+          onConfirm={() => (fill(asking.to), setAsking(undefined))}
+          onCancel={() => setAsking(undefined)}
+        />
+      )}
     </Card>
   );
 }

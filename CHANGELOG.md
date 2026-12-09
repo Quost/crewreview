@@ -6,6 +6,14 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- **The dashboard warns before you lose unsaved changes, and can reset settings to the recommended defaults.** Forms
+  with a draft (Settings, Review style, How comments look, Team, and a repository's account, style and labels) show an
+  "Unsaved changes" mark next to their Save button. Leaving the page asks with a dialog (Save and leave, Discard, or
+  Stay; Esc stays), and closing or reloading the tab asks the browser to confirm. Each section of the Settings page,
+  the review style, How comments look and each repository has a "Reset to recommended defaults" button. It lists what
+  will change (current value to default) and then only fills in the form: nothing is saved until you save. For a
+  repository it means following the global setting everywhere; its account, pause and organization filters stay. The
+  Settings page also has "Reset everything to recommended". The defaults come from the new `GET /api/settings/defaults`.
 - **A simple way to set how the crew reviews.** The Limits page has a new Review style card. Pick a ready-made style
   (Thorough, the default and today's behavior; Balanced; Lean, which keeps every area but costs about 40% of a
   thorough review; Minimal, the cheapest) or move three sliders: cost, depth and quality, and speed. The crew sets

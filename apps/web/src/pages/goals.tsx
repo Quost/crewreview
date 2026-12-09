@@ -16,10 +16,14 @@ import {
   type GoalSpec,
   type KnobId,
 } from "@crewreview/core/goals";
+import { sameDraft } from "@crewreview/core/draft";
 import { REVIEW_PROFILES, resolveReview, type ReviewKnobs } from "@crewreview/core/profiles";
-import { api, ApiError, unreachable, type Repo } from "../api.ts";
+import { api, ApiError, getDefaults, unreachable, type Defaults, type Repo } from "../api.ts";
+import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { lensName, useT } from "../i18n.ts";
-import { Card, Segmented, SectionHead, Toggle } from "../ui.tsx";
+import { Card, ResetButton, ResetDialog, Segmented, SectionHead, Toggle, type ResetRow } from "../ui.tsx";
+import type { Translator } from "@crewreview/i18n";
+import type { ResetSignal } from "./settings.tsx";
 
 type Values = Partial<Record<KnobId, unknown>>;
 
@@ -50,10 +54,50 @@ interface StyleProps {
   values: Values;
   /** Knobs the user changed by hand, so they differ from the style's value. */
   custom: KnobId[];
-  /** The plan of the saved style, which advanced mode starts from. */
-  onApply: (spec: GoalSpec) => Promise<void>;
+  /** Saves a style. Resolves false (or rejects) when it could not be saved. */
+  onApply: (spec: GoalSpec) => Promise<boolean | void>;
   onSet: (id: KnobId, value: unknown) => Promise<void>;
   error?: string;
+  /** What the dialogs call this style: the repository's name, for a repository's own. */
+  name?: string;
+  /** A reset of everything on the page, which fills this style's draft too. */
+  resetAll?: ResetSignal;
+}
+
+/** A knob's value as the reset list shows it. */
+function describe(v: unknown): string {
+  if (v === null || v === undefined) return "–";
+  if (typeof v === "boolean") return v ? "✓" : "✗";
+  if (Array.isArray(v)) return v.join(", ");
+  return typeof v === "number" && v >= 60_000 ? durationText(v) : String(v);
+}
+
+/** What a reset to the default style (the default preset, nothing set by hand) would change, from the style as it is. */
+export function styleResetRows(t: Translator, now: { goals: Goals; custom: KnobId[]; values: Values }, defaultPreset: GoalSpec["preset"] & string): ResetRow[] {
+  const target = resolveGoals({ preset: defaultPreset });
+  const nameOf = (g: Goals, custom: boolean) => (custom ? t.t("web.goals.custom") : presetOf(g) ? t.t(`web.goals.preset.${presetOf(g)}` as never) : t.t("web.goals.mix"));
+  const plans = planKnobValues(planFromGoals(target));
+  const rows: ResetRow[] = [];
+  const sameGoals = now.goals.cost === target.cost && now.goals.quality === target.quality && now.goals.speed === target.speed;
+  if (!sameGoals || now.custom.length) rows.push({ label: t.t("web.goals.title"), from: nameOf(now.goals, now.custom.length > 0), to: nameOf(target, false) });
+  for (const id of now.custom) rows.push({ label: t.t(`web.goals.knob.${id}` as never), from: describe(now.values[id]), to: describe(plans[id]) });
+  return rows;
+}
+
+/** The style held in the settings: its goals, the value of each knob, and the knobs set by hand. */
+function globalStyleOf(values: Record<string, unknown>) {
+  const goals: GoalSpec = {
+    ...(values["review.goals.preset"] ? { preset: values["review.goals.preset"] as never } : {}),
+    ...Object.fromEntries((["cost", "quality", "speed"] as const).filter((k) => typeof values[`review.goals.${k}`] === "number").map((k) => [k, values[`review.goals.${k}`]])),
+  };
+  const eff: Values = Object.fromEntries(KNOB_IDS.map((id) => [id, values[KNOB_PATHS[id]] ?? null]));
+  return { goals, eff, custom: customKnobIds(planFromGoals(goals), eff) };
+}
+
+/** What a reset of the review style would change on the Settings page, for the list that reset shows. */
+export function styleChanges(t: Translator, values: Record<string, unknown>, defaults: Defaults): ResetRow[] {
+  const g = globalStyleOf(values);
+  return styleResetRows(t, { goals: resolveGoals(g.goals), custom: g.custom, values: g.eff }, defaults.style.preset);
 }
 
 /** A whole number box that saves when you leave it; empty means "no value" where the knob allows it. */
@@ -83,13 +127,49 @@ function DurationField({ value, label, describedBy, onCommit }: { value: unknown
  * Simple mode (a style and three sliders, with what to expect) and advanced mode (every knob, starting from the
  * style's values, marked when changed by hand). The mapping from goals to knobs is core's planFromGoals.
  */
-export function StylePanel({ scope, goals, values, custom, onApply, onSet, error }: StyleProps) {
+export function StylePanel({ scope, goals, values, custom, onApply, onSet, error, name: owner, resetAll }: StyleProps) {
   const t = useT();
   const [mode, setMode] = useState<"simple" | "advanced">("simple");
-  const saved = useMemo(() => resolveGoals(goals), [goals]);
+  // By value, so a parent that builds `goals` again on every render doesn't wipe a draft.
+  const savedKey = JSON.stringify(resolveGoals(goals));
+  const saved = useMemo<Goals>(() => JSON.parse(savedKey), [savedKey]);
   const [draft, setDraft] = useState<Goals>(saved);
   useEffect(() => setDraft(saved), [saved]);
-  const dirty = draft.cost !== saved.cost || draft.quality !== saved.quality || draft.speed !== saved.speed;
+  const dirty = !sameDraft(draft, saved);
+  // A reset was filled in and waits to be applied: it clears what was set by hand, which the sliders don't show.
+  const [resetting, setResetting] = useState(false);
+  const [asking, setAsking] = useState<ResetRow[] | undefined>();
+  const [defaultPreset, setDefaultPreset] = useState<GoalSpec["preset"] & string>("thorough");
+  const [failed, setFailed] = useState<string | undefined>();
+  const unsaved = dirty || resetting;
+  const apply = async (spec: GoalSpec): Promise<boolean> => {
+    const ok = await Promise.resolve(onApply(spec)).then((x) => x !== false, () => false);
+    if (ok) setResetting(false);
+    return ok;
+  };
+  useUnsavedGuard(unsaved, {
+    label: owner ? `${t.t("web.goals.title")} (${owner})` : t.t("web.goals.title"),
+    save: () => apply(resetting ? { preset: defaultPreset } : specOf(draft)),
+    discard: () => (setDraft(saved), setResetting(false)),
+  });
+  const fill = (preset: GoalSpec["preset"] & string) => {
+    setDefaultPreset(preset);
+    setDraft(resolveGoals({ preset }));
+    setResetting(true);
+  };
+  useEffect(() => {
+    if (resetAll && scope === "global") fill(resetAll.defaults.style.preset);
+  }, [resetAll?.n]);
+  const askReset = async () => {
+    try {
+      const d = await getDefaults();
+      setAsking(styleResetRows(t, { goals: draft, custom, values }, d.style.preset));
+      setDefaultPreset(d.style.preset);
+      setFailed(undefined);
+    } catch {
+      setFailed(t.t("web.setup.unreachable"));
+    }
+  };
   const plan = useMemo(() => planFromGoals(draft), [draft]);
   const ids = scope === "repo" ? REPO_KNOB_IDS : KNOB_IDS;
   // What is shown as the estimate: the style being picked, or what really runs when nothing is being picked.
@@ -204,7 +284,21 @@ export function StylePanel({ scope, goals, values, custom, onApply, onSet, error
           onChange={setMode}
         />
         <strong>{t.t("web.goals.current", { name })}</strong>
+        <ResetButton what={t.t("web.goals.title")} onClick={askReset} />
+        {mode === "advanced" && <UnsavedBadge dirty={unsaved} />}
       </div>
+      {failed && <p className="notice bad">{failed}</p>}
+      {resetting && (
+        <p className="notice warn">
+          {t.t("web.reset.stylePending", { name: t.t(`web.goals.preset.${defaultPreset}` as never) })}{" "}
+          <button type="button" className="btn primary sm" onClick={() => apply({ preset: defaultPreset })}>
+            {t.t("web.goals.apply")}
+          </button>{" "}
+          <button type="button" className="btn ghost sm" onClick={() => (setDraft(saved), setResetting(false))}>
+            {t.t("web.settings.undo")}
+          </button>
+        </p>
+      )}
       {custom.length > 0 && (
         <p className="notice warn">
           {t.tp("web.goals.customNote", custom.length)}{" "}
@@ -242,9 +336,10 @@ export function StylePanel({ scope, goals, values, custom, onApply, onSet, error
             <p className="muted small">{t.t("web.goals.estimate.note")}</p>
           </div>
           <div className="row">
-            <button type="button" className="btn primary" disabled={!dirty && custom.length === 0} onClick={() => onApply(specOf(draft))}>
+            <button type="button" className="btn primary" disabled={!dirty && !resetting && custom.length === 0} onClick={() => apply(specOf(draft))}>
               {t.t("web.goals.apply")}
             </button>
+            <UnsavedBadge dirty={unsaved} />
             <span className="muted small">{t.t("web.goals.applyNote")}</span>
           </div>
         </>
@@ -279,15 +374,16 @@ export function StylePanel({ scope, goals, values, custom, onApply, onSet, error
         })
       )}
       {error && <p className="notice bad">{error}</p>}
+      {asking && (
+        <ResetDialog
+          title={t.t("web.reset.titleSection", { section: t.t("web.goals.title") })}
+          rows={asking}
+          onConfirm={() => (fill(defaultPreset), setAsking(undefined))}
+          onCancel={() => setAsking(undefined)}
+        />
+      )}
     </div>
   );
-}
-
-function describe(v: unknown): string {
-  if (v === null || v === undefined) return "–";
-  if (typeof v === "boolean") return v ? "✓" : "✗";
-  if (Array.isArray(v)) return v.join(", ");
-  return typeof v === "number" && v >= 60_000 ? durationText(v) : String(v);
 }
 
 interface SettingsBody {
@@ -295,7 +391,7 @@ interface SettingsBody {
 }
 
 /** Settings for the whole crew: the style, and every knob, on the Limits page. */
-export function GlobalStyle({ version }: { version: number }) {
+export function GlobalStyle({ version, resetAll }: { version: number; resetAll?: ResetSignal }) {
   const t = useT();
   const [values, setValues] = useState<Record<string, unknown> | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -303,20 +399,17 @@ export function GlobalStyle({ version }: { version: number }) {
   useEffect(() => void load(), [version]);
   if (!values) return null;
 
-  const goals: GoalSpec = {
-    ...(values["review.goals.preset"] ? { preset: values["review.goals.preset"] as never } : {}),
-    ...Object.fromEntries((["cost", "quality", "speed"] as const).filter((k) => typeof values[`review.goals.${k}`] === "number").map((k) => [k, values[`review.goals.${k}`]])),
-  };
-  const eff: Values = Object.fromEntries(KNOB_IDS.map((id) => [id, values[KNOB_PATHS[id]] ?? null]));
-  const custom = customKnobIds(planFromGoals(goals), eff);
-  const save = async (patch: Record<string, unknown>) => {
+  const { goals, eff, custom } = globalStyleOf(values);
+  const save = async (patch: Record<string, unknown>): Promise<boolean> => {
     setError(undefined);
     try {
       await api.patch("/api/settings", { values: patch });
       await load();
+      return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
       setError(unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: b?.error ?? String(err) }));
+      return false;
     }
   };
   return (
@@ -330,6 +423,7 @@ export function GlobalStyle({ version }: { version: number }) {
           values={eff}
           custom={custom}
           error={error}
+          resetAll={resetAll}
           onApply={(spec) =>
             // The style replaces what was set by hand: every knob it sets goes back to its value.
             save({
@@ -340,7 +434,7 @@ export function GlobalStyle({ version }: { version: number }) {
               "review.goals.speed": spec.speed ?? null,
             })
           }
-          onSet={(id, v) => save({ [KNOB_PATHS[id]]: v })}
+          onSet={async (id, v) => void (await save({ [KNOB_PATHS[id]]: v }))}
         />
       </Card>
     </>
@@ -428,6 +522,7 @@ export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) =>
             goals={r.goals ?? {}}
             values={eff}
             custom={custom}
+            name={repo.id}
             onApply={(spec) => tune({ ...clear, goals: spec })}
             onSet={(id, v) => {
               const k = TUNE_OF[id] ?? id;
