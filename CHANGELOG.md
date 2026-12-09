@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.35.0 — 2026-12-09
+
 ## 0.34.0 — 2026-12-09
 
 ### Added
