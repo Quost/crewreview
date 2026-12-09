@@ -11,23 +11,22 @@ import {
   unreviewedFiles,
   type Finding,
   type LeftOut,
+  makeLabeler,
+  type LabelOverrides,
+  type Labeler,
   type Severity,
   type SeverityStyle,
   type ThreadCaps,
 } from "@crewreview/core";
 import type { InlineComment, PostReviewInput, Thread } from "@crewreview/hosts";
-import type { Translator } from "@crewreview/i18n";
+import type { MessageKey, Translator } from "@crewreview/i18n";
 import type { ReviewReport } from "./review.ts";
 import { crewreviewLink } from "@crewreview/core";
 
-const ICONS: Record<SeverityStyle, Record<Severity, string>> = {
-  crewreview: { blocker: "🔴", major: "🟠", minor: "🟡", nit: "⚪" },
-  // ⛔ blocks, ⚠ is worth fixing, 💅 is polish.
-  signs: { blocker: "⛔", major: "⚠️", minor: "⚠️", nit: "💅" },
-};
-
 export interface PostStyle {
   severityStyle: SeverityStyle;
+  /** Icons and names changed by hand (review.labels). Only text: nothing here reaches the hidden markers. */
+  labels?: LabelOverrides;
   /** At most this many nits go inline; the rest are listed in the summary, in one place. */
   maxNits: number;
   /** Limits on inline threads beyond the nit cap. Unset: no limit. */
@@ -35,6 +34,20 @@ export interface PostStyle {
 }
 
 const DEFAULT_STYLE: PostStyle = { severityStyle: "crewreview", maxNits: Number.POSITIVE_INFINITY };
+
+/** How severities and categories read in a post, in the comment language. */
+export function labelerFor(t: Translator, style: Pick<PostStyle, "severityStyle" | "labels">): Labeler {
+  return makeLabeler({
+    style: style.severityStyle,
+    overrides: style.labels,
+    severityName: (s) => t.t(`severity.${s}`),
+    categoryName: (id) => {
+      const key = `lens.${id}` as MessageKey;
+      const name = t.t(key);
+      return name === key ? undefined : name;
+    },
+  });
+}
 
 /** Model text shown as prose inside the fold: no HTML, so it can't close the fold or open another one. */
 function prose(s: string): string {
@@ -52,14 +65,14 @@ function codeBlock(s: string): string[] {
  * Why a finding was flagged, folded under its statement: the scenario, the code it points at, and what the verifier
  * said when it checked it. Empty when there is nothing to show, so a plain finding stays one short comment.
  */
-export function whyFlagged(f: Finding, t: Translator): string[] {
+export function whyFlagged(f: Finding, t: Translator, L: Labeler = labelerFor(t, DEFAULT_STYLE)): string[] {
   const parts: string[][] = [];
   if (f.scenario?.trim()) parts.push([`**${t.t("post.scenario")}** ${prose(f.scenario)}`]);
   if (f.evidence?.trim()) parts.push([`**${t.t("post.evidence")}**`, "", ...codeBlock(f.evidence)]);
   const v = f.verification;
   const reason = v?.reason?.trim() ? prose(v.reason) : "";
   if (v && reason) {
-    const from = v.from ? t.t(`severity.${v.from}`) : "";
+    const from = v.from ? L.severity(v.from).label : "";
     if (v.action === "confirm") parts.push([t.t("post.verifier.confirm", { reason })]);
     if (v.action === "downgrade" && from) parts.push([t.t("post.verifier.downgrade", { from, reason })]);
     if (v.action === "upgrade" && from) parts.push([t.t("post.verifier.upgrade", { from, place: `\`${(v.evidence ?? "").replace(/`/g, "")}\``, reason })]);
@@ -69,17 +82,17 @@ export function whyFlagged(f: Finding, t: Translator): string[] {
 }
 
 /** One summary entry: the statement and, folded, why it was flagged, indented to sit inside the list item. */
-function summaryEntry(f: Finding, t: Translator, ICON: Record<Severity, string>): string[] {
-  const why = whyFlagged(f, t);
+function summaryEntry(f: Finding, t: Translator, L: Labeler): string[] {
+  const why = whyFlagged(f, t, L);
   const inner = [f.body.trim(), ...(why.length ? ["", ...why] : [])].join("\n").split("\n");
-  return [`- ${ICON[f.severity]} \`${f.path}:${f.line}\` **${f.title}**`, "", ...inner.map((l) => (l ? `  ${l}` : l)), ""];
+  return [`- ${L.severity(f.severity).icon} \`${f.path}:${f.line}\` **${f.title}**`, "", ...inner.map((l) => (l ? `  ${l}` : l)), ""];
 }
 
 /** What a review didn't comment on and why, one line per reason; core decides and counts. */
-export function leftOutLine(l: LeftOut, t: Translator): string {
+export function leftOutLine(l: LeftOut, t: Translator, L: Labeler = labelerFor(t, DEFAULT_STYLE)): string {
   switch (l.reason) {
     case "already-raised": {
-      const severities = (l.severities ?? []).map((s) => `${s.count} ${t.t(`severity.${s.severity}`)}`).join(", ");
+      const severities = (l.severities ?? []).map((s) => `${s.count} ${L.severity(s.severity).label}`).join(", ");
       return t.tp("post.notRepeated", l.count, { severities });
     }
     case "over-nit-cap":
@@ -97,20 +110,34 @@ export function leftOutLine(l: LeftOut, t: Translator): string {
   }
 }
 
-function findingBody(f: Finding, t: Translator, version: string, headSha: string, ICON: Record<Severity, string>): string {
+function findingBody(f: Finding, t: Translator, version: string, headSha: string, L: Labeler): string {
   // The statement stays on top and short; the reasoning folds below it.
-  const lines = [`${ICON[f.severity]} **${t.t(`severity.${f.severity}`)}** · ${f.lenses.join(", ")} — **${f.title}**`, "", f.body.trim()];
-  const why = whyFlagged(f, t);
+  const lines = [findingHeading(L, f.severity, f.lenses, f.title), "", f.body.trim()];
+  const why = whyFlagged(f, t, L);
   if (why.length) lines.push("", ...why);
   if (f.suggestion?.trim()) lines.push("", `<details><summary>${t.t("post.suggestion")}</summary>`, "", "```", f.suggestion.trim(), "```", "", "</details>");
   const meta = [t.t(`confidence.${f.confidence}`)];
   if (f.verification?.action === "confirm") meta.push(t.t("post.verified"));
-  if (f.verification?.action === "downgrade" && f.verification.from) meta.push(t.t("post.downgraded", { from: t.t(`severity.${f.verification.from}`) }));
-  if (f.capped) meta.push(t.t("post.noScenario", { from: t.t(`severity.${f.capped.from}`) }));
-  if (f.verification?.action === "upgrade" && f.verification.from) meta.push(t.t("post.upgraded", { from: t.t(`severity.${f.verification.from}`), place: f.verification.evidence ?? "" }));
+  if (f.verification?.action === "downgrade" && f.verification.from) meta.push(t.t("post.downgraded", { from: L.severity(f.verification.from).label }));
+  if (f.capped) meta.push(t.t("post.noScenario", { from: L.severity(f.capped.from).label }));
+  if (f.verification?.action === "upgrade" && f.verification.from) meta.push(t.t("post.upgraded", { from: L.severity(f.verification.from).label, place: f.verification.evidence ?? "" }));
   const crewreview = crewreviewLink("github");
   lines.push("", `<sub>${crewreview} · ${meta.join(" · ")}</sub>`, makeMarker({ kind: "finding", ref: `${f.id}@${headSha.slice(0, 12)}`, version }));
   return lines.join("\n");
+}
+
+/** What the first line of a finding comment and the count line of the summary look like with these settings, for the dashboard. */
+export function previewLabels(t: Translator, style: PostStyle): { summary: string; findings: { severity: Severity; heading: string }[] } {
+  const L = labelerFor(t, style);
+  const sample: Record<Severity, string[]> = { blocker: ["security"], major: ["correctness", "tests"], minor: ["architecture"], nit: ["docs"] };
+  const findings = (["blocker", "major", "minor", "nit"] as const).map((severity) => ({ severity, heading: findingHeading(L, severity, sample[severity], t.t("post.sampleTitle")) }));
+  const summary = (["blocker", "major", "minor", "nit"] as const).map((s) => `${L.severity(s).icon} ${L.severity(s).label}: 1`).join(" · ");
+  return { summary, findings };
+}
+
+function findingHeading(L: Labeler, severity: Severity, lenses: readonly string[], title: string): string {
+  const sev = L.severity(severity);
+  return `${sev.icon} **${sev.label}** · ${L.categories(lenses)} — **${title}**`;
 }
 
 export interface RenderedReview extends PostReviewInput {
@@ -124,7 +151,7 @@ export interface RenderedReview extends PostReviewInput {
  */
 export async function renderHostReview(report: ReviewReport, t: Translator, fallbackVersion: string, style: PostStyle = DEFAULT_STYLE): Promise<RenderedReview> {
   const version = report.version || fallbackVersion;
-  const ICON = ICONS[style.severityStyle];
+  const L = labelerFor(t, style);
   const diff = parseUnifiedDiff(await readFile(join(report.jobDir, "ctx", "diff.patch"), "utf8"));
   const lines = new Map(diff.map((f) => [f.path, f.rightLines]));
   const files = new Map(diff.map((f) => [f.path, f]));
@@ -143,7 +170,7 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
 
   const counts = (Object.keys(report.verdict.counts) as Severity[])
     .filter((s) => report.verdict.counts[s] > 0)
-    .map((s) => `${ICON[s]} ${t.t(`severity.${s}`)}: ${report.verdict.counts[s]}`);
+    .map((s) => `${L.severity(s).icon} ${L.severity(s).label}: ${report.verdict.counts[s]}`);
   const body: string[] = [`### Crewreview · ${t.t(`verdict.${report.verdict.event}`)}`, ""];
   // The seal first: whether someone can rely on this review, and why, decided by code.
   if (report.trust) {
@@ -167,17 +194,17 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   if (minified.length) notes.push(t.t("post.leftOut", { files: minified.map((f) => `\`${f.path}\``).join(", ") }));
   if (cut.length) notes.push(t.t("post.cut", { files: cut.map((f) => `\`${f.path}\``).join(", ") }));
   // A re-review that finds less because it doesn't repeat itself says so: how many, and why.
-  for (const l of leftOut) notes.push(leftOutLine(l, t));
+  for (const l of leftOut) notes.push(leftOutLine(l, t, L));
   const failed = report.lenses.filter((l) => l.status !== "ok").map((l) => l.lens);
   if (failed.length) notes.push(t.t("post.lensesFailed", { lenses: failed.join(", ") }));
   if (notes.length) body.push("", ...notes.map((n) => `- ${n}`));
   if (stillOpen.length) {
     body.push("", `#### ${t.t("post.stillOpen")}`, "");
-    for (const f of stillOpen) body.push(`- ${ICON[f.severity]} \`${f.path}:${f.line}\` ${f.title}`);
+    for (const f of stillOpen) body.push(`- ${L.severity(f.severity).icon} \`${f.path}:${f.line}\` ${f.title}`);
   }
   if (unconfirmed.length) {
     body.push("", `#### ${t.t("post.unconfirmed")}`, "");
-    for (const f of unconfirmed) body.push(...summaryEntry(f, t, ICON));
+    for (const f of unconfirmed) body.push(...summaryEntry(f, t, L));
   }
   if (report.checks?.length) {
     // Counted by code, failures first: the model only says what it checked and where.
@@ -194,12 +221,12 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   }
   if (extraNits.length) {
     body.push("", `<details><summary>${t.tp("post.moreNits", extraNits.length)}</summary>`, "");
-    for (const f of extraNits) body.push(`- ${ICON.nit} \`${f.path}:${f.line}\` ${f.title}`);
+    for (const f of extraNits) body.push(`- ${L.severity("nit").icon} \`${f.path}:${f.line}\` ${f.title}`);
     body.push("", "</details>");
   }
   if (outside.length) {
     body.push("", `#### ${t.t("post.outsideDiff")}`, "");
-    for (const f of outside) body.push(...summaryEntry(f, t, ICON));
+    for (const f of outside) body.push(...summaryEntry(f, t, L));
   }
   const harness = report.lenses[0]?.harness ?? "?";
   const verifier = report.verifier.harness && report.verifier.harness !== harness ? ` · ${t.t("post.verifiedBy", { harness: report.verifier.harness })}` : "";
@@ -210,7 +237,7 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const comments: InlineComment[] = inline.map((f) => {
     const file = files.get(f.path);
     const oldLine = file?.contextOld.get(f.line);
-    return { path: f.path, line: f.line, body: redactSecrets(findingBody(f, t, version, head, ICON)), ...(file?.oldPath ? { oldPath: file.oldPath } : {}), ...(oldLine ? { oldLine } : {}) };
+    return { path: f.path, line: f.line, body: redactSecrets(findingBody(f, t, version, head, L)), ...(file?.oldPath ? { oldPath: file.oldPath } : {}), ...(oldLine ? { oldLine } : {}) };
   });
   // Findings quote code, and code can hold a secret: what goes to the host carries none that we recognize.
   return { headSha: head, event: report.verdict.event, body: redactSecrets(body.join("\n")), comments, fallbackHeading: t.t("post.outsideDiff"), outside };

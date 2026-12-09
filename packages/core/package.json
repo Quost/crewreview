@@ -11,7 +11,10 @@
     "./order": "./src/order.ts",
     "./eligibility": "./src/eligibility.ts",
     "./profiles": "./src/profiles.ts",
-    "./goals": "./src/goals.ts"
+    "./goals": "./src/goals.ts",
+    "./model": "./src/model.ts",
+    "./labels": "./src/labels.ts",
+    "./review-request": "./src/review-request.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

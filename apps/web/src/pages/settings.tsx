@@ -5,6 +5,8 @@ import { REVIEW_PROFILES } from "@crewreview/core/profiles";
 import { api, ApiError, unreachable, type HostAccess } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { Card, Empty, Toggle, SectionHead } from "../ui.tsx";
+import { REQUEST_SELF } from "@crewreview/core/review-request";
+import { LabelsSettings } from "./labels.tsx";
 
 type Values = Record<string, string | number | boolean | null>;
 interface Settings {
@@ -14,7 +16,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "ci" | "conflicts" | "trigger" | "label" | "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "profile";
+type Kind = "ci" | "conflicts" | "trigger" | "label" | "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "profile" | "requestSelf";
 interface Field {
   key: string;
   kind: Kind;
@@ -97,6 +99,7 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "harness.verifier", kind: "harness?", label: t.t("web.settings.verifier"), help: t.t("web.settings.help.verifier") },
         { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), help: t.t("web.settings.help.quiet") },
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
+        { key: "review.requestSelf", kind: "requestSelf", label: t.t("web.settings.requestSelf"), help: t.t("web.settings.help.requestSelf") },
       ],
     },
     {
@@ -184,6 +187,16 @@ export function SettingsCard({ version }: { version: number }) {
           ))}
         </select>
       );
+    if (f.kind === "requestSelf")
+      return (
+        <select value={(v as string) ?? "off"} onChange={(e) => set(f.key, e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
+          {REQUEST_SELF.map((x) => (
+            <option key={x} value={x}>
+              {t.t(`web.requestSelf.${x}` as never)}
+            </option>
+          ))}
+        </select>
+      );
     if (f.kind === "format?")
       return (
         <select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value === "" ? null : e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
@@ -267,6 +280,7 @@ export function SettingsCard({ version }: { version: number }) {
           {result.bad && <p className="notice bad">{result.bad}</p>}
         </form>
       </Card>
+      <LabelsSettings scope={{ kind: "global" }} version={version} />
       <Card title={t.t("web.settings.app")}>
         <div className="settings">
           <div className="setting">

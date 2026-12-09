@@ -38,3 +38,5 @@ export * from "./stats.ts";
 export * from "./order.ts";
 export * from "./pull-status.ts";
 export * from "./queue.ts";
+export * from "./labels.ts";
+export * from "./review-request.ts";

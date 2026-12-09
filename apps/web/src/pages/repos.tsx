@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, unreachable, type HostAccess, type Preview, type Repo } from "../api.ts";
 import { useT } from "../i18n.ts";
 import { RepoStyle } from "./goals.tsx";
+import { REQUEST_SELF } from "@crewreview/core/review-request";
+import { LabelsSettings } from "./labels.tsx";
 import { Card, Empty, ExternalLink, Segmented, Toggle, Pill, SectionHead } from "../ui.tsx";
 
 type Mode = Repo["review"]["mode"];
@@ -155,6 +157,21 @@ export function ReposPage({ version }: { version: number }) {
             <RepoStyle repo={r} save={async (body) => { await api.patch(`/api/repos/${r.id}`, body); await load(); }} />
             <div className="setting">
               <div>
+                <strong>{t.t("web.repos.requestSelf")}</strong>
+                <p className="muted small">{t.t("web.repos.requestSelfHint")}</p>
+              </div>
+              <Segmented
+                label={t.t("web.repos.requestSelf")}
+                value={(r.review.requestSelf ?? "follow") as "follow" | (typeof REQUEST_SELF)[number]}
+                options={[
+                  { value: "follow" as const, label: t.t("web.criteria.follow", { value: t.t(`web.requestSelf.${String(globals["review.requestSelf"] ?? "off")}` as never) }) },
+                  ...REQUEST_SELF.map((v) => ({ value: v, label: t.t(`web.requestSelf.${v}` as never) })),
+                ]}
+                onChange={(v) => patch(r.id, { review: { requestSelf: v === "follow" ? null : v } })}
+              />
+            </div>
+            <div className="setting">
+              <div>
                 <strong>{t.t("web.repos.account")}</strong>
                 <p className="muted small">
                   {t.t("web.repos.accountHint")} <a href="#/account">{t.t("web.account.setupLink")}</a>
@@ -168,6 +185,18 @@ export function ReposPage({ version }: { version: number }) {
                 <p className="muted small">{t.t("web.repos.attendHint")}</p>
               </div>
               <Segmented label={t.t("web.repos.attend")} value={r.attend.mode} options={modes((m) => t.t(`web.mode.${m}`))} onChange={(mode) => patch(r.id, { attend: { mode } })} />
+            </div>
+            <div className="setting">
+              <div>
+                <strong>{t.t("web.repos.reReview")}</strong>
+                <p className="muted small">{t.t("web.repos.reReviewHint")}</p>
+              </div>
+              <Segmented
+                label={t.t("web.repos.reReview")}
+                value={r.attend.reReview === false ? "off" : r.attend.reReviewWho === "all" ? "all" : "commented"}
+                options={(["commented", "all", "off"] as const).map((v) => ({ value: v, label: t.t(`web.repos.reReview.${v}`) }))}
+                onChange={(v) => patch(r.id, { attend: v === "off" ? { reReview: false } : { reReview: true, reReviewWho: v } })}
+              />
             </div>
             <div className="setting">
               <div>
@@ -238,6 +267,10 @@ export function ReposPage({ version }: { version: number }) {
               />
             </div>
           </div>
+          <details className="labels-details">
+            <summary>{t.t("web.labels.title")}</summary>
+            <LabelsSettings scope={{ kind: "repo", id: r.id, language: r.review.commentLanguage }} version={version} />
+          </details>
         </Card>
       ))}
     </>

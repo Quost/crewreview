@@ -91,7 +91,7 @@ describe("planVerifier", () => {
 });
 
 describe("profiles", () => {
-  const global = { profile: "standard" as const, lenses: ALL, verifierRaise: true, policy: { allowApprove: true } as never, severityStyle: "crewreview" as const, maxNits: 5, verifier: true, context: "full" as const, threads: {} };
+  const global = { profile: "standard" as const, lenses: ALL, verifierRaise: true, policy: { allowApprove: true } as never, severityStyle: "crewreview" as const, labels: {}, maxNits: 5, verifier: true, context: "full" as const, threads: {} };
   test("lean and solo are profiles and keep every lens and the verifier's settings", () => {
     for (const profile of ["lean", "solo"] as const) {
       const k = resolveReview(global, { profile });

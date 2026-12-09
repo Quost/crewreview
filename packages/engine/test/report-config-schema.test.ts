@@ -22,6 +22,8 @@ const SHOWN = new Set([
   "attend.quiet", "attend.validateTimeout", "limits.agentTimeout", "limits.fullTimeout", "limits.stallTimeout", "review.ciMaxWait", "review.settle",
   "schedule.interval", "schedule.offHoursInterval", "schedule.peakHours", "task.branchPrefix",
   "language", "review.commentLanguage", "attend.commentLanguage",
+  // icons and names shown on comments (review.labels), global and per repository
+  "review.labels.severity.*.icon", "review.labels.severity.*.label", "review.labels.category.*.icon", "review.labels.category.*.label",
   // a linked repository's own settings
   "id", "url", "include[]", "exclude[]", "attend.harness", "review.harness", "review.verifier", "review.account", "review.lenses[]", "review.baseBranches[]", "review.guidelines[]", "attend.skipLabels[]", "review.skipLabels[]", "review.askLabel", "attend.trustedBots[]", "attend.regenerate[].paths[]",
 ]);

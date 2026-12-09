@@ -294,6 +294,26 @@ export function gitlabHost(repo: RepoRef, t: Transport): HostAdapter {
       return false;
     },
 
+    async requestReviewers(pr, users) {
+      const wanted = [...new Set(users.map((u) => u.trim()).filter(Boolean))];
+      if (wanted.length === 0) return false;
+      const mr = `${project}/merge_requests/${pr.number}`;
+      // GitLab replaces the whole list of reviewers, so the ones already there go back in with the new ones.
+      const current = ((await t.request("GET", mr)).data?.reviewers ?? []) as { id: number; username: string }[];
+      const ids = current.map((u) => u.id);
+      const have = new Set(current.map((u) => String(u.username).toLowerCase()));
+      for (const name of wanted) {
+        if (have.has(name.toLowerCase())) continue;
+        const found = ((await t.request("GET", "/users", { query: { username: name } })).data ?? []) as { id: number; username: string }[];
+        const id = found.find((u) => String(u.username).toLowerCase() === name.toLowerCase())?.id;
+        if (id === undefined) continue;
+        ids.push(id);
+      }
+      if (ids.length === current.length) return false;
+      await t.request("PUT", mr, { body: { reviewer_ids: ids } });
+      return true;
+    },
+
     async setAutoMerge(pr, method) {
       const mr = `${project}/merge_requests/${pr.number}`;
       if (method === "off") {

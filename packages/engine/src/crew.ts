@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveHarness, runConformance, type Harness, type HarnessEvent } from "@crewreview/harness";
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
-import type { Translator } from "@crewreview/i18n";
+import { createTranslator, matchLocale, type Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { handsOff, profileDeltaFirst, profileVerifyScope, type ReviewProfile, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
+import { previewLabels } from "./publish.ts";
+import { cleanLabels, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -538,14 +539,14 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { tune?: RepoTune; review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
+    patch: { tune?: RepoTune; review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null; severityStyle?: SeverityStyle | null; labels?: LabelOverrides | null; requestSelf?: RequestSelf | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy" | "reReview" | "reReviewWho">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
     if (idx === -1) return undefined;
     const entries = repos.map(({ ref: _ref, ...e }) => e);
     const e = entries[idx]!;
-    const { account, allowApprove, profile, ci, conflicts, trigger, askLabel, ...rest } = patch.review ?? {};
+    const { account, allowApprove, profile, severityStyle, labels, requestSelf, ci, conflicts, trigger, askLabel, ...rest } = patch.review ?? {};
     const review = { ...e.review, ...rest };
     // The review criteria: a value for this repository, null to follow the setting for all of them (review.*).
     const criteria = { ci, conflicts, trigger, askLabel };
@@ -565,6 +566,17 @@ export class CrewDaemon {
     for (const [k, v] of Object.entries(patch.tune ?? {})) {
       if (v === null) delete (review as Record<string, unknown>)[k];
       else if (v !== undefined) (review as Record<string, unknown>)[k] = v;
+    }
+    // null: back to the settings for every repository (review.severityStyle, review.labels, review.requestSelf).
+    if (severityStyle === null) delete review.severityStyle;
+    else if (severityStyle !== undefined) review.severityStyle = severityStyle;
+    if (requestSelf === null) delete review.requestSelf;
+    else if (requestSelf !== undefined) review.requestSelf = requestSelf;
+    if (labels === null) delete review.labels;
+    else if (labels !== undefined) {
+      const clean = cleanLabels(labels);
+      if (Object.keys(clean).length) review.labels = clean;
+      else delete review.labels;
     }
     const paused = patch.paused === undefined ? e.paused : patch.paused || undefined;
     const { autoMerge, ...attendRest } = patch.attend ?? {};
@@ -645,6 +657,8 @@ export class CrewDaemon {
       "review.threads.total": c.review.threads.total ?? null,
       "review.threads.major": c.review.threads.major ?? null,
       "review.threads.minor": c.review.threads.minor ?? null,
+      "review.severityStyle": c.review.severityStyle,
+      "review.requestSelf": c.review.requestSelf,
       "review.policy.allowApprove": c.review.policy.allowApprove,
       "attend.quiet": durationText(c.attend.quiet),
       "attend.maxPerCycle": c.attend.maxPerCycle,
@@ -662,7 +676,14 @@ export class CrewDaemon {
       "git.sign": c.git.sign ?? null,
       "git.gpgProgram": c.git.gpgProgram ?? null,
     };
-    return { values, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
+    return { values, labels: c.review.labels, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
+  }
+
+  /** How a finding and the summary count read with the settings being edited (not saved yet), in the comment language. */
+  previewLabels(input: { style: SeverityStyle; labels: LabelOverrides; repo?: string; language?: string }) {
+    const code = input.language ?? this.o.config.review.commentLanguage ?? this.o.ui.locale;
+    const t = createTranslator(matchLocale(code) ?? "en");
+    return previewLabels(t, { severityStyle: input.style, labels: cleanLabels(input.labels), maxNits: Number.POSITIVE_INFINITY });
   }
 
   /**

@@ -421,6 +421,15 @@ export class Store {
     this.setMeta(`attend-cancelled:${repo}#${number}`, headSha);
   }
 
+  /** The head the crew last asked to be a requested reviewer on (review.requestSelf): once per head, whatever the host answered. */
+  selfRequestedAt(repo: string, number: number): string | undefined {
+    return this.meta(`self-request:${repo}#${number}`);
+  }
+
+  setSelfRequestedAt(repo: string, number: number, headSha: string): void {
+    this.setMeta(`self-request:${repo}#${number}`, headSha);
+  }
+
   private meta(key: string): string | undefined {
     const r = this.db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null;
     return r?.value;

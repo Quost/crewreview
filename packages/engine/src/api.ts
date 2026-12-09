@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_PROFILES, REVIEW_TRIGGERS, parseStatsDays } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, LabelOverridesSchema, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { RepoTuneSchema, REVIEW_MODES, type RepoTune } from "./repos.ts";
 
@@ -40,6 +40,17 @@ export function criteria(r: Record<string, unknown> | undefined): { values: Reco
   if (!choice("ci", CI_REQUIREMENTS)) return { error: "review.ci" };
   if (!choice("conflicts", CONFLICT_POLICIES)) return { error: "review.conflicts" };
   if (!choice("trigger", REVIEW_TRIGGERS)) return { error: "review.trigger" };
+  if (!choice("severityStyle", SEVERITY_STYLES)) return { error: "review.severityStyle" };
+  if (!choice("requestSelf", REQUEST_SELF)) return { error: "review.requestSelf" };
+  // How comments look: icons and names for this repository (checked like the config file), null to follow the global ones.
+  if (r.labels !== undefined) {
+    if (r.labels === null) values.labels = null;
+    else {
+      const parsed = LabelOverridesSchema.safeParse(r.labels);
+      if (!parsed.success) return { error: "review.labels" };
+      values.labels = parsed.data;
+    }
+  }
   const label = r.askLabel;
   if (label !== undefined) {
     if (label === null || (typeof label === "string" && label.trim() === "")) values.askLabel = null;
@@ -129,7 +140,7 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const pick = <T extends string>(v: unknown, list: readonly T[]) => (list.includes(v as T) ? (v as T) : undefined);
       const review = { mode: pick(b.review?.mode, REVIEW_MODES), authors: pick(b.review?.authors, ["others", "all", "mine"] as const), reviewDrafts: flagOf(b.review?.reviewDrafts), reviewBots: flagOf(b.review?.reviewBots), baseBranches: branches(b.review?.baseBranches) };
       const flag = flagOf;
-      const attend = { mode: pick(b.attend?.mode, REVIEW_MODES), fromCrew: flag(b.attend?.fromCrew), conflicts: flag(b.attend?.conflicts), ci: flag(b.attend?.ci), protectedFiles: pick(b.attend?.protectedFiles, ["approve", "auto"] as const), decide: pick(b.attend?.decide, ["ask", "own"] as const), autonomy: pick(b.attend?.autonomy, ["standard", "full"] as const) };
+      const attend = { mode: pick(b.attend?.mode, REVIEW_MODES), fromCrew: flag(b.attend?.fromCrew), conflicts: flag(b.attend?.conflicts), ci: flag(b.attend?.ci), protectedFiles: pick(b.attend?.protectedFiles, ["approve", "auto"] as const), decide: pick(b.attend?.decide, ["ask", "own"] as const), autonomy: pick(b.attend?.autonomy, ["standard", "full"] as const), reReview: flag(b.attend?.reReview), reReviewWho: pick(b.attend?.reReviewWho, RE_REVIEW_WHO) };
       const clean = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as Partial<T>;
       // A review account is checked before it's saved: its token is found and it isn't you. "" goes back to you.
       let account: string | null | undefined;
@@ -271,6 +282,13 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const b = await body();
       const r = await crew.updateSettings({ values: b.values && typeof b.values === "object" ? b.values : undefined, autostart: b.autostart });
       return "error" in r ? json(r, r.error === "not-desktop" ? 409 : 400) : json(r);
+    }
+    if (p === "/api/labels/preview" && m === "POST") {
+      const b = await body();
+      const style = SEVERITY_STYLES.includes(b.style) ? (b.style as (typeof SEVERITY_STYLES)[number]) : undefined;
+      const labels = LabelOverridesSchema.safeParse(b.labels ?? {});
+      if (!style || !labels.success) return json({ error: "invalid" }, 400);
+      return json(crew.previewLabels({ style, labels: labels.data, language: typeof b.language === "string" ? b.language : undefined }));
     }
     if (p === "/api/team" && m === "GET") return json(crew.team());
     if (p === "/api/team" && m === "PATCH") {
