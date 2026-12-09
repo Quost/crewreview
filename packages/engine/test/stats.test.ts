@@ -206,3 +206,52 @@ describe("the statistics endpoint", () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 });
+
+describe("durations in the store", () => {
+  test("a finish time is kept when the agents are done, and not moved by the post", () => {
+    const s = new Store(":memory:");
+    const id = s.start({ repo: "r", number: 1, title: "t", url: "u", headSha: "h" }, 1000);
+    s.update(id, { jobDir: "/x", status: "pending" }, 5000);
+    s.update(id, { status: "posted" }, 90_000);
+    const row = s.statsRows().reviews[0]!;
+    expect([row.createdAt, row.finishedAt, row.updatedAt]).toEqual([1000, 5000, 90_000]);
+    const a = s.startAttend({ repo: "r", number: 1, title: "t", url: "u", headSha: "h" }, 2000);
+    s.updateAttend(a, { status: "posting" }, 3000);
+    expect(s.statsRows().attends[0]!.finishedAt).toBeNull();
+    s.updateAttend(a, { jobDir: "/y" }, 4000);
+    s.updateAttend(a, { status: "done" }, 8000);
+    expect(s.statsRows().attends[0]!.finishedAt).toBe(4000);
+    s.close();
+  });
+
+  test("the first sight of the head comes with the review", () => {
+    const s = new Store(":memory:");
+    s.firstSeen("r", 1, "h", 500);
+    s.start({ repo: "r", number: 1, title: "t", url: "u", headSha: "h" }, 1000);
+    s.start({ repo: "r", number: 2, title: "t", url: "u", headSha: "h" }, 1000);
+    expect(s.statsRows().reviews.map((r) => r.headSeenAt)).toEqual([500, null]);
+    s.close();
+  });
+
+  test("a database from before finished_at gets the column and keeps its rows", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cr-old-"));
+    try {
+      const { Database } = await import("bun:sqlite");
+      const path = join(dir, "old.db");
+      const old = new Database(path, { create: true });
+      old.exec(`CREATE TABLE reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+        head_sha TEXT NOT NULL, status TEXT NOT NULL, event TEXT, findings INTEGER NOT NULL DEFAULT 0, job_dir TEXT, error TEXT, posted_url TEXT, signature TEXT, note TEXT,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        INSERT INTO reviews (repo, number, head_sha, status, created_at, updated_at) VALUES ('r', 1, 'h', 'posted', 10, 20);
+        CREATE TABLE attends (id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, number INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '',
+        head_sha TEXT NOT NULL, status TEXT NOT NULL, job_dir TEXT, worktree TEXT, commit_sha TEXT, payload TEXT, error TEXT, note TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);`);
+      old.close();
+      const s = new Store(path);
+      const row = s.statsRows().reviews[0]!;
+      expect([row.createdAt, row.finishedAt, row.updatedAt]).toEqual([10, null, 20]);
+      s.close();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

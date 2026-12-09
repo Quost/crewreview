@@ -1,4 +1,6 @@
-import { computeStats, KNOWN_VERDICTS, periodStart, splitMinutes, type Stats, type StatsMinutes } from "@crewreview/core";
+import { computeStats, KNOWN_VERDICTS, periodStart, reportAgentWork, splitMinutes, type Stats, type StatsAgentWork, type StatsMinutes } from "@crewreview/core";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Translator } from "@crewreview/i18n";
 import type { Config } from "./config.ts";
 import type { Style } from "./report.ts";
@@ -8,6 +10,24 @@ import type { Store } from "./state.ts";
 export function statsMinutes(config: Config): StatsMinutes {
   const s = config.stats;
   return { review: s.minutesPerReview, reply: s.minutesPerReply, fix: s.minutesPerFix, conflict: s.minutesPerConflict };
+}
+
+// A finished review's report never changes: what was read from it is kept for the life of the process.
+const reportCache = new Map<string, StatsAgentWork | null>();
+
+/** The agent work of the review saved in `jobDir`, or null when its report is missing or unreadable. */
+function agentWork(jobDir: string | null): StatsAgentWork | null {
+  if (!jobDir) return null;
+  if (reportCache.has(jobDir)) return reportCache.get(jobDir)!;
+  let work: StatsAgentWork | null = null;
+  try {
+    const file = join(jobDir, "report.json");
+    if (existsSync(file)) work = reportAgentWork(readFileSync(file, "utf8"));
+  } catch {
+    work = null;
+  }
+  reportCache.set(jobDir, work);
+  return work;
 }
 
 const CACHE_MS = 10_000;
@@ -27,7 +47,8 @@ export function readStats(store: Store, config: Config, o: { days: number | "all
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.stats;
   const now = o.now ?? Date.now();
   const rows = store.statsRows({ repo: o.repo, since: periodStart(o.days, now) });
-  const stats = computeStats({ ...rows, now, days: o.days, repo: o.repo, minutes });
+  const reviews = rows.reviews.map(({ jobDir, ...r }) => ({ ...r, agent: agentWork(jobDir) }));
+  const stats = computeStats({ ...rows, reviews, now, days: o.days, repo: o.repo, minutes });
   if (o.now === undefined) mine.set(key, { at: Date.now(), stats });
   return stats;
 }
