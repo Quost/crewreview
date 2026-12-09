@@ -29,6 +29,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   nothing in the app. Links to other sites open in your browser from the desktop app, and look like links with an
   "opens in your browser" icon. The Pull requests page now says it is about answering reviews on your own pull
   requests, with a tooltip on every button, and the review and answer labels say what they are about.
+- **Cheaper reviews: the `lean` and `solo` profiles.** `lean` runs two agents (code: correctness, contracts, security,
+  tests; design: architecture, ui, docs) instead of one per lens, and `solo` runs one agent for every lens. Both run the
+  verifier only when a finding is a blocker or major, and on a re-review they start from the changes since the last
+  one. Pick them in Settings or per repository; the default stays `standard`.
+
+### Changed
+
+- The project rules, the callers, the docs and the history that agents read are capped (rules at 24 KB, nearest the
+  changed files first); what is left out is named, with where to read it in `./head/`. This applies to every profile.
 
 ## 0.33.0 — 2026-12-08
 

@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_PROFILES, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -25,6 +25,7 @@ export const EDITABLE = {
   "review.conflicts": "conflicts",
   "review.trigger": "trigger",
   "review.askLabel": "label",
+  "review.profile": "profile",
   "review.policy.allowApprove": "flag",
   "attend.quiet": "duration",
   "attend.maxPerCycle": "count",
@@ -94,6 +95,9 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
       if (!text || text.length > 100 || /[\r\n,]/.test(text)) throw new Error(`${key}: a label, up to 100 characters, with no commas`);
       return JSON.stringify(text);
     }
+    case "profile":
+      if (!REVIEW_PROFILES.includes(value as never)) throw new Error(`${key}: one of ${REVIEW_PROFILES.join(", ")}`);
+      return JSON.stringify(value);
     case "format":
       if (!["openpgp", "ssh", "x509"].includes(String(value))) throw new Error(`${key}: openpgp, ssh or x509`);
       return JSON.stringify(String(value));

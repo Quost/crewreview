@@ -6,8 +6,10 @@ import type { VerdictPolicy } from "./verdict.ts";
  * - fast: the lenses without the contracts and docs ones, and a verifier that only confirms, lowers or drops. Cheapest.
  * - standard: every lens, a verifier that weighs severity both ways with proof. The default.
  * - gate: standard, and an approval only when the review is trusted (every file read, nothing left out, CI green).
+ * - lean: every lens, but two agents instead of one per lens (code, design), and the verifier only for blocker and major findings.
+ * - solo: every lens in one agent that reads the change once, and the same verifier rule. Cheapest.
  */
-export const REVIEW_PROFILES = ["fast", "standard", "gate"] as const;
+export const REVIEW_PROFILES = ["fast", "standard", "gate", "lean", "solo"] as const;
 export type ReviewProfile = (typeof REVIEW_PROFILES)[number];
 export type SeverityStyle = "crewreview" | "signs";
 

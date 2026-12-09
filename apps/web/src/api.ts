@@ -1,3 +1,4 @@
+import type { ReviewProfile } from "@crewreview/core/profiles";
 // Talks to the local daemon. The token arrives once in the URL fragment and stays in this tab only.
 
 const KEY = "crewreview.token";
@@ -140,6 +141,7 @@ export interface Repo {
     conflicts?: "review" | "skip" | null;
     trigger?: "all" | "asked" | null;
     askLabel?: string | null;
+    profile?: ReviewProfile;
   };
   attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }

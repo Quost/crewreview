@@ -223,6 +223,7 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
         jobDir: join(d.dirs.state, "runs", `${repo.id}-${number}-${stamp}`),
         lenses,
         partial: false,
+        profile: knobs.profile,
         lensSeats,
         verifySeats,
         harness,

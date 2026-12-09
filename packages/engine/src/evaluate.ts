@@ -80,6 +80,7 @@ export async function runEvalCase(d: PrDeps, x: PrTarget, c: EvalCase): Promise<
       jobDir: join(d.dirs.state, "runs", `eval-${c.id}-${stamp}`),
       lenses,
       partial: false,
+      profile: knobs.profile,
       harness,
       verifier,
       config: { ...d.config, review: { ...d.config.review, verifierRaise: knobs.verifierRaise } },

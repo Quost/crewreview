@@ -1,13 +1,16 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { changedSymbols, DECISION_RECORD, DEPLOY_DOC, ENV_EXAMPLE, envChanges, fileMentions, fitGuidelines, isDocOrSetting, normalizeRepoPath, parseUnifiedDiff, pickReviewGuide, redactSecrets, REVIEW_GUIDE_FILES, slimDiff, totalChangedLines, type DiffFile, type FileOracle, type GuidelineDoc, type OmittedFile, type ReviewGuide } from "@crewreview/core";
+import { changedSymbols, DECISION_RECORD, DEPLOY_DOC, ENV_EXAMPLE, envChanges, fileMentions, capSections, fitGuidelines, GUIDELINE_CTX_ROOM, guidelinesNote, isDocOrSetting, normalizeRepoPath, parseUnifiedDiff, pickReviewGuide, rankGuidelines, redactSecrets, REVIEW_GUIDE_FILES, slimDiff, totalChangedLines, type DiffFile, type FileOracle, type GuidelineDoc, type OmittedFile, type ReviewGuide } from "@crewreview/core";
 import { commitSubjects, diffText, exportTree, fileHistory, grepWord, listDir, listFiles, mergeBase, showFile } from "./git.ts";
 
 /** Project docs that hold rules a reviewer should apply, read from the rules ref. */
 const GUIDELINE_FILES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-instructions.md", ".cursorrules", "docs/CONTRIBUTING.md"];
 /** Folders of rules agents follow in that project (Kiro steering, Copilot instructions): their .md files. */
 const GUIDELINE_DIRS = [".kiro/steering", ".github/instructions"];
+
+/** Most characters of each generated ./ctx/ file, so every agent turn doesn't re-send a long list. */
+const CTX_ROOM = { history: 6_000, callers: 12_000, docs: 10_000 };
 
 export interface ChangeContext {
   jobDir: string;
@@ -110,10 +113,10 @@ export async function buildContext(o: BuildContextOptions): Promise<ChangeContex
     ].join("\n"),
   );
 
-  const fit = fitGuidelines(await readGuidelines(o.root, o.rulesRef, o.guidelines ?? []));
+  const fit = fitGuidelines(rankGuidelines(await readGuidelines(o.root, o.rulesRef, o.guidelines ?? []), files.map((f) => f.path)), GUIDELINE_CTX_ROOM);
   const guidelines = fit.included.map((d) => d.path);
   const parts = fit.included.map((d) => `<!-- ${d.path} -->\n${d.text}\n`);
-  if (fit.cut.length) parts.unshift(`(Read only in part, too long for the room: ${fit.cut.join(", ")}.)\n`);
+  if (fit.cut.length) parts.unshift(guidelinesNote(fit.cut));
   await writeFile(join(ctxDir, "guidelines.md"), parts.length ? parts.join("\n") : "(The project has no written guidelines.)\n");
   // Read from the rules ref like the rules above: for a pull request that is the base, so the change can't rewrite it.
   const reviewGuide = pickReviewGuide(await Promise.all(REVIEW_GUIDE_FILES.map(async (path) => ({ path, text: await showFile(o.root, o.rulesRef, path) }))));
@@ -124,9 +127,10 @@ export async function buildContext(o: BuildContextOptions): Promise<ChangeContex
     const log = await fileHistory(o.root, mb, f.oldPath ?? f.path);
     if (log.length) history.push(`## ${f.path}`, ...log.map((l) => `- ${redactSecrets(l)}`), "");
   }
-  await writeFile(join(ctxDir, "history.md"), history.join("\n"));
-  await writeFile(join(ctxDir, "callers.md"), await callersMarkdown(o.root, o.headSha, diff));
-  await writeFile(join(ctxDir, "docs.md"), await docsMarkdown(o.root, o.headSha, diff, files));
+  // Capped like the rules: what is left out is for the agent to look up in ./head/ when it matters.
+  await writeFile(join(ctxDir, "history.md"), capSections(history.join("\n"), CTX_ROOM.history, "Read the files themselves in ./head/ for more.").text);
+  await writeFile(join(ctxDir, "callers.md"), capSections(await callersMarkdown(o.root, o.headSha, diff), CTX_ROOM.callers, "Search ./head/ for the name of a function you need the callers of.").text);
+  await writeFile(join(ctxDir, "docs.md"), capSections(await docsMarkdown(o.root, o.headSha, diff, files), CTX_ROOM.docs, "Search ./head/ for the names the change touches to find the docs that mention them.").text);
   for (const [name, content] of Object.entries(o.extraContext ?? {})) {
     if (!/^[a-z0-9-]+\.(md|patch|txt|json)$/.test(name)) throw new Error(`bad context file name: ${name}`);
     await writeFile(join(ctxDir, name), content);
