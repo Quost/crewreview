@@ -379,9 +379,9 @@ export function PreviewBox({ value }: { value: Preview | "loading" | { failed: s
         <ul className="small">
           {p.wouldReview.slice(0, 10).map((w) => (
             <li key={w.url}>
-              <a href={w.url} target="_blank" rel="noreferrer noopener" className="mono">
+              <ExternalLink href={w.url} className="mono">
                 {w.repo}#{w.number}
-              </a>{" "}
+              </ExternalLink>{" "}
               <span className="muted">{w.title}</span>
             </li>
           ))}

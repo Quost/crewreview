@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type HarnessInfo, type Limits } from "../api.ts";
 import { duration, useT } from "../i18n.ts";
-import { Card, Empty, Pill, ProveButton, SectionHead, StatCard } from "../ui.tsx";
+import { Card, Empty, ExternalLink, Pill, ProveButton, SectionHead, StatCard } from "../ui.tsx";
 import { SettingsCard } from "./settings.tsx";
 
 function Check({ value }: { value?: string }) {
@@ -92,9 +92,7 @@ export function LimitsPage({ version, agentsVersion }: { version: number; agents
                         <span className="small">
                           {h.installCommand && <code className="small mono">{h.installCommand}</code>}{" "}
                           {h.signupUrl && (
-                            <a href={h.signupUrl} target="_blank" rel="noreferrer">
-                              {t.t("web.limits.getHarness")}
-                            </a>
+                            <ExternalLink href={h.signupUrl}>{t.t("web.limits.getHarness")}</ExternalLink>
                           )}
                         </span>
                       )}
