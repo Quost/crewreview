@@ -27,7 +27,7 @@ export const MAX_LABEL_CHARS = 40;
 const ICONS: Record<Exclude<SeverityStyle, "custom">, Record<Severity, string>> = {
   crewreview: { blocker: "🔴", major: "🟠", minor: "🟡", nit: "⚪" },
   // ⛔ blocks, ⚠ is worth fixing, 💅 is polish.
-  signs: { blocker: "⛔", major: "⚠", minor: "⚠", nit: "💅" },
+  signs: { blocker: "⛔", major: "⚠\uFE0F", minor: "⚠\uFE0F", nit: "💅" },
 };
 
 /** The icons a built-in style uses; `custom` starts from crewreview's. */
