@@ -4,6 +4,86 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **A simple way to set how the crew reviews.** The Limits page has a new Review style card. Pick a ready-made style
+  (Thorough, the default and today's behavior; Balanced; Lean, which keeps every area but costs about 40% of a
+  thorough review; Minimal, the cheapest) or move three sliders: cost, depth and quality, and speed. The crew sets
+  the knobs underneath (how many agents read the change, which areas, what the verifier checks, how much context each
+  agent gets, whether a re-review starts from what changed, comment limits, parallel reviews, agents at once and
+  time limits) and shows what to expect: agent runs, relative cost, minutes and pull requests per hour. Advanced mode
+  starts from those values and lets you change each one, marks what you changed by hand as Custom, and offers to go
+  back to the style. In `config.toml` it is `[review.goals]` (`preset`, or `cost`, `quality`, `speed` from 0 to 4); a
+  value you write yourself always wins over the style's. Each repository can follow the global style or have its own
+  (`[repo.review.goals]` and its own knobs). New knobs: `review.verifyScope`, `review.deltaFirst`, `review.context`.
+- **Limits on inline comments.** `review.threads` (`total`, `major`, `minor`, also per repository) caps how many
+  findings get their own comment on a line, most serious first; blockers are never capped. The rest are counted in one
+  line of the summary. The default is no limit, so everything that matters is still posted.
+- **Reviews run in parallel.** `schedule.parallelReviews` (1 to 8, default 2, also on the Settings page) sets how many
+  pull requests are reviewed at once; they still start in queue order. `limits.maxConcurrentAgents` now caps the review
+  agents (lenses and verifiers) of the whole crew together, so reviews side by side share it instead of each taking
+  that many.
+- **More ways to decide what gets reviewed.** `ci` (`any`, `not-failing`, `passing`), `conflicts` (`review`, `skip`)
+  and `trigger` (`all`, `asked`, with `askLabel`, default `crewreview`) under `[review]`, and per repository under
+  `[repo.review]`. A pull request left out says why: "CI is failing", "has merge conflicts" or "nobody asked the crew".
+- **A review queue in the dashboard.** The new Reviews page lists the open pull requests of every repository with review
+  on: which ones the crew is reviewing, which wait and in what order, which it already reviewed (with a link to the
+  result) and which it skips, each with the reason in plain words ("nobody asked: request a review from @crew or add the
+  label `crewreview`") and when it looks at it again. From there you can review one now (it skips only the waits:
+  settling, CI running, not asked, too many failures), keep the crew off a pull request, or cancel a running review. The
+  answer comes from `GET /api/reviews` and uses the same decision as the daemon.
+- **Review criteria in the dashboard.** The Harnesses & limits page has a Review criteria section (who is asked for,
+  CI, conflicts, ask label, settle time, CI wait, failed tries, order, parallel reviews), and each repository sets its
+  own CI, conflicts, trigger and ask label, or follows the global ones, plus drafts, bots and target branches.
+- **Show the crew as a reviewer.** `review.requestSelf` (`off` by default, `on-start`, `on-queue`), also per repository,
+  makes the crew add its own account to the pull request's requested reviewers, so people see it is on it: when it starts
+  the review, or as soon as it sees the new commit. Once per commit, done by Crewreview and never by an agent (GitHub
+  `requested_reviewers`, GitLab `reviewers`, keeping the ones already there).
+- **Who is asked to look again.** After the attendant answers, a repository can ask the reviewers who commented (as
+  before), everyone who reviewed (`attend.reReviewWho = "all"`), or nobody (`attend.reReview = false`). Both are in the
+  repository's settings now, with a plain-language hint.
+- **How comments look.** `review.severityStyle = "custom"` plus `[review.labels]` set the icon and name of each severity
+  (`[review.labels.severity.blocker] icon = "🛑", label = "Must fix"`) and of each category, the lens shown on a finding
+  (`[review.labels.category.security] icon = "🔒"`). An icon has at most 8 characters and a name at most 40, on one line,
+  with no links. Names are translated into the comment language unless set; categories were English ids before. A
+  repository overrides single entries under `[repo.review.labels]`. The Settings page and each repository have a "How
+  comments look" section with a live preview. Changing icons or names never affects how Crewreview recognizes its own
+  comments: the hidden markers don't depend on them.
+- **Stricter translation checks.** `check:l10n` now needs a text for every status, skip reason, verdict and trust reason,
+  step state, lens and label style, and flags a translation that is still the English text unless it is a listed term.
+
+### Fixed
+
+- **Two reviews of the same repository at once no longer collide in git.** Fetches and checkouts into
+  Crewreview's copy of a repository take turns, so a second review running beside the first doesn't fail on git's
+  ref locks.
+- **Texts that were still in English.** The description of a pull request the crew opens (plan, risks, self-review,
+  footer) follows the comment language; a cancelled run no longer shows `web.status.cancelled` in History; the steps of
+  a task and the roles on the Team page are read out in your language; the categories on findings (Correctness,
+  Security, Contracts, Docs…) are translated; "Polish loop", "Config", "Handoffs" and the balance label are translated
+  in pt-BR, es, de and zh-CN where they were not; and the "no report", "already being posted" and "nothing to publish"
+  messages go through the translations.
+- **The desktop app's report and links work.** The History page now has "Copy report" (to paste into an AI) and
+  "Save report" (writes into your Downloads folder, never overwriting, and shows the path); the old download did
+  nothing in the app. Links to other sites open in your browser from the desktop app, and look like links with an
+  "opens in your browser" icon. The Pull requests page now says it is about answering reviews on your own pull
+  requests, with a tooltip on every button, and the review and answer labels say what they are about.
+- **Cheaper reviews: the `lean` and `solo` profiles.** `lean` runs two agents (code: correctness, contracts, security,
+  tests; design: architecture, ui, docs) instead of one per lens, and `solo` runs one agent for every lens. Both run the
+  verifier only when a finding is a blocker or major, and on a re-review they start from the changes since the last
+  one. Pick them in Settings or per repository; the default stays `standard`.
+
+### Changed
+
+- The project rules, the callers, the docs and the history that agents read are capped (rules at 24 KB, nearest the
+  changed files first); what is left out is named, with where to read it in `./head/`. This applies to every profile.
+- **Review and answer durations on the Statistics page.** Time from the start of a review to the agents finishing,
+  the wait from first seeing a commit to the review starting, the lead time to the post, and the same for answers:
+  count, average, median, 90th percentile, shortest and longest (with the pull request of each), for the chosen period
+  and repository. Two charts (reviews and answers per day with the median review time, and a histogram of review
+  times), agent runs and agent minutes per review, and the same numbers in `crewreview stats` and the technical
+  report. The store now keeps when the agents finished; older runs are measured to their last update.
+
 ## 0.33.0 — 2026-12-08
 
 ### Added

@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveHarness, runConformance, type Harness, type HarnessEvent } from "@crewreview/harness";
 import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollaborator, repoRef, resolveAccountToken, resolveToken } from "@crewreview/hosts";
-import type { Translator } from "@crewreview/i18n";
+import { createTranslator, matchLocale, type Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
-import { handsOff, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type Skill, type StackPlace } from "@crewreview/core";
+import { previewLabels } from "./publish.ts";
+import { cleanLabels, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
 import type { Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
@@ -13,7 +14,9 @@ import { editConfig, editTeam, type EditableKey } from "./config-edit.ts";
 import { AccountSignIn, type SignInState } from "./account-setup.ts";
 import { keepAwake, type KeepAwake } from "./awake.ts";
 import { JobControl } from "./cancel.ts";
-import { connect, nextInterval, runCycle, sleep, type DaemonEvent } from "./daemon.ts";
+import { connect, nextInterval, openInOrg, rulesFor, runCycle, sleep, type DaemonEvent } from "./daemon.ts";
+import { decidePull, decisionInput } from "./decide.ts";
+import { ReviewQueue, type ReviewQueueView } from "./queue.ts";
 import { reviewable, signInOf } from "./harnesses.ts";
 import { prepareLink } from "./link.ts";
 import { configFile, type AppDirs } from "./paths.ts";
@@ -21,6 +24,7 @@ import { PullFactsCache } from "./pull-status.ts";
 import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
+import { saveToDownloads } from "./save-download.ts";
 import { createTechReport, type TechReportOptions, type TechReportResult } from "./tech-report.ts";
 import { builtinSkills } from "./skills.ts";
 import { readStats } from "./stats.ts";
@@ -57,7 +61,7 @@ export interface TeamView {
   /** The models and efforts to suggest for a seat of each harness. */
   choices: Record<string, SeatChoices>;
 }
-import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type ReviewMode } from "./repos.ts";
+import { findLinked, isOrg, loadRepos, newRepoEntry, reposFile, saveRepos, type LinkedRepo, type RepoEntry, type RepoTune, type ReviewMode } from "./repos.ts";
 import type { ReviewEvent, ReviewReport } from "./review.ts";
 import type { Store } from "./state.ts";
 
@@ -97,7 +101,7 @@ export type CrewEvent =
   | { type: "agents"; agents: LiveAgent[] }
   | { type: "log"; entry: LogEntry }
   | { type: "status"; status: CrewStatus }
-  | { type: "changed"; what: "inbox" | "repos" | "history" | "settings" | "harnesses" | "tasks" | "pulls" };
+  | { type: "changed"; what: "inbox" | "repos" | "history" | "settings" | "harnesses" | "tasks" | "pulls" | "reviews" };
 
 export interface CrewStatus {
   version: string;
@@ -193,6 +197,9 @@ export interface PullItemView {
   blocked: BlockedItemView[];
 }
 
+/** The review criteria a repository may set for itself, over the global review.* ones. */
+type RepoCriteria = "ci" | "conflicts" | "trigger" | "askLabel";
+
 export class CrewDaemon {
   readonly startedAt = Date.now();
   private agents = new Map<string, LiveAgent>();
@@ -220,6 +227,9 @@ export class CrewDaemon {
   private lastCycleAt?: number;
   private nextCycleAt?: number;
   private wakeUp = new AbortController();
+  /** `wake()` came while a cycle was running: the next one starts without sleeping. */
+  private wakePending = false;
+  private readonly queue = new ReviewQueue();
 
   constructor(readonly o: CrewOptions) {}
 
@@ -273,6 +283,8 @@ export class CrewDaemon {
       this.emit({ type: "changed", what: "history" });
     }
     if (event.type === "attend-outcome" || event.type === "attend-start") this.emit({ type: "changed", what: "pulls" });
+    // What the review queue shows moves with these.
+    if (event.type === "skip" || event.type === "start" || event.type === "outcome" || event.type === "cycle") this.emit({ type: "changed", what: "reviews" });
   }
 
   /** Turn pipeline events into the live board. */
@@ -286,8 +298,11 @@ export class CrewDaemon {
       const a = this.agents.get(key(role));
       if (a) Object.assign(a, { status: ok ? "ok" : "failed", endedAt: Date.now(), detail });
     };
-    if (e.type === "lens-start") start(e.lens, e.harness, e.seat);
-    else if (e.type === "lens-done") end(e.result.lens, e.result.status === "ok", e.result.status === "ok" ? `${e.result.findings.length}` : e.result.error);
+    if (e.type === "lens-start") {
+      start(e.lens, e.harness, e.seat);
+      this.emit({ type: "changed", what: "reviews" });
+    }
+    else if (e.type === "lens-done") end(e.agent ?? e.result.lens, e.result.status === "ok", e.result.status === "ok" ? `${e.result.findings.length}` : e.result.error);
     else if (e.type === "verifier-start") start("verifier", e.harness, e.seat);
     else if (e.type === "verifier-done") end("verifier", e.ok, e.ok ? `-${e.dropped}` : e.error);
     else if (e.type === "attendant-start") start("attendant", e.harness, e.seat);
@@ -313,7 +328,10 @@ export class CrewDaemon {
    */
   cancelJob(repo: string, number: number): number {
     const stopped = this.control.cancel(repo, number);
-    if (stopped) this.emit({ type: "agents", agents: this.liveAgents() });
+    if (stopped) {
+      this.emit({ type: "agents", agents: this.liveAgents() });
+      this.emit({ type: "changed", what: "reviews" });
+    }
     return stopped;
   }
 
@@ -324,7 +342,7 @@ export class CrewDaemon {
 
   /** Whether `repo` is a linked repository (one that has pull requests), as the dashboard names it. */
   async knowsRepo(repo: string): Promise<boolean> {
-    return (await this.repos()).some((r) => r.id === repo && !isOrg(r));
+    return (await this.repos()).some((r) => r.id === repo && !isOrg(r)) || this.queue.repo(repo) !== undefined;
   }
 
   /**
@@ -335,11 +353,13 @@ export class CrewDaemon {
     this.o.store.setHandsOff(repo, number, on);
     const stopped = on ? this.cancelJob(repo, number) : 0;
     this.emit({ type: "changed", what: "pulls" });
+    this.emit({ type: "changed", what: "reviews" });
     return stopped;
   }
 
-  /** Run one cycle now (or right after the current one). */
+  /** Run one cycle now (or right after the current one: a call during a cycle isn't lost). */
   wake(): void {
+    if (this.cycleRunning) this.wakePending = true;
     this.wakeUp.abort();
   }
 
@@ -497,6 +517,10 @@ export class CrewDaemon {
       this.runTasks();
       if (signal.aborted) break;
       if (await this.maybeUpdate()) return "restart";
+      if (this.wakePending) {
+        this.wakePending = false;
+        continue;
+      }
       const wait = nextInterval(this.o.config);
       this.nextCycleAt = Date.now() + wait;
       this.emit({ type: "status", status: this.status() });
@@ -515,20 +539,45 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
+    patch: { tune?: RepoTune; review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null; severityStyle?: SeverityStyle | null; labels?: LabelOverrides | null; requestSelf?: RequestSelf | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy" | "reReview" | "reReviewWho">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
     if (idx === -1) return undefined;
     const entries = repos.map(({ ref: _ref, ...e }) => e);
     const e = entries[idx]!;
-    const { account, allowApprove, ...rest } = patch.review ?? {};
+    const { account, allowApprove, profile, severityStyle, labels, requestSelf, ci, conflicts, trigger, askLabel, ...rest } = patch.review ?? {};
     const review = { ...e.review, ...rest };
+    // The review criteria: a value for this repository, null to follow the setting for all of them (review.*).
+    const criteria = { ci, conflicts, trigger, askLabel };
+    for (const k of ["ci", "conflicts", "trigger", "askLabel"] as const) {
+      if (criteria[k] === null) delete review[k];
+      else if (criteria[k] !== undefined) (review as Record<string, unknown>)[k] = criteria[k];
+    }
     if (account === null) delete review.account;
     else if (account !== undefined) review.account = account;
     // null: back to the setting for every repository (review.policy.allowApprove).
     if (allowApprove === null) delete review.allowApprove;
     else if (allowApprove !== undefined) review.allowApprove = allowApprove;
+    // null: back to the profile in the settings (review.profile).
+    if (profile === null) delete review.profile;
+    else if (profile !== undefined) review.profile = profile;
+    // Goals and knobs: a value for this repository, null back to the global ones.
+    for (const [k, v] of Object.entries(patch.tune ?? {})) {
+      if (v === null) delete (review as Record<string, unknown>)[k];
+      else if (v !== undefined) (review as Record<string, unknown>)[k] = v;
+    }
+    // null: back to the settings for every repository (review.severityStyle, review.labels, review.requestSelf).
+    if (severityStyle === null) delete review.severityStyle;
+    else if (severityStyle !== undefined) review.severityStyle = severityStyle;
+    if (requestSelf === null) delete review.requestSelf;
+    else if (requestSelf !== undefined) review.requestSelf = requestSelf;
+    if (labels === null) delete review.labels;
+    else if (labels !== undefined) {
+      const clean = cleanLabels(labels);
+      if (Object.keys(clean).length) review.labels = clean;
+      else delete review.labels;
+    }
     const paused = patch.paused === undefined ? e.paused : patch.paused || undefined;
     const { autoMerge, ...attendRest } = patch.attend ?? {};
     const attend = { ...e.attend, ...attendRest };
@@ -576,6 +625,7 @@ export class CrewDaemon {
       "schedule.offHoursInterval": durationText(c.schedule.offHoursInterval),
       "schedule.peakHours": c.schedule.peakHours,
       "schedule.maxReviewsPerCycle": c.schedule.maxReviewsPerCycle,
+      "schedule.parallelReviews": c.schedule.parallelReviews,
       "schedule.keepAwake": c.schedule.keepAwake,
       "schedule.order": c.schedule.order,
       "limits.maxConcurrentAgents": c.limits.maxConcurrentAgents ?? null,
@@ -586,6 +636,29 @@ export class CrewDaemon {
       "limits.dailyRuns": c.limits.dailyRuns ?? null,
       "review.settle": durationText(c.review.settle),
       "review.ciMaxWait": durationText(c.review.ciMaxWait),
+      "review.maxFailures": c.review.maxFailures,
+      "review.ci": c.review.ci,
+      "review.conflicts": c.review.conflicts,
+      "review.trigger": c.review.trigger,
+      "review.askLabel": c.review.askLabel,
+      "review.profile": c.review.profile,
+      "review.goals.preset": c.review.goals?.preset ?? null,
+      "review.goals.cost": c.review.goals?.cost ?? null,
+      "review.goals.quality": c.review.goals?.quality ?? null,
+      "review.goals.speed": c.review.goals?.speed ?? null,
+      "review.lenses": c.review.lenses,
+      "review.verifier": c.review.verifier,
+      "review.verifierRaise": c.review.verifierRaise,
+      // What the profile decides is shown as the value in effect, so it reads the same as the style's.
+      "review.verifyScope": c.review.verifyScope ?? profileVerifyScope(c.review.profile),
+      "review.deltaFirst": c.review.deltaFirst ?? profileDeltaFirst(c.review.profile),
+      "review.context": c.review.context,
+      "review.maxNits": c.review.maxNits,
+      "review.threads.total": c.review.threads.total ?? null,
+      "review.threads.major": c.review.threads.major ?? null,
+      "review.threads.minor": c.review.threads.minor ?? null,
+      "review.severityStyle": c.review.severityStyle,
+      "review.requestSelf": c.review.requestSelf,
       "review.policy.allowApprove": c.review.policy.allowApprove,
       "attend.quiet": durationText(c.attend.quiet),
       "attend.maxPerCycle": c.attend.maxPerCycle,
@@ -603,7 +676,14 @@ export class CrewDaemon {
       "git.sign": c.git.sign ?? null,
       "git.gpgProgram": c.git.gpgProgram ?? null,
     };
-    return { values, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
+    return { values, labels: c.review.labels, harnesses: ["auto", ...this.o.registry.keys()], configPath: this.o.configPath, desktop: this.desktop ? { autostart: this.desktop.autostart ?? null } : null };
+  }
+
+  /** How a finding and the summary count read with the settings being edited (not saved yet), in the comment language. */
+  previewLabels(input: { style: SeverityStyle; labels: LabelOverrides; repo?: string; language?: string }) {
+    const code = input.language ?? this.o.config.review.commentLanguage ?? this.o.ui.locale;
+    const t = createTranslator(matchLocale(code) ?? "en");
+    return previewLabels(t, { severityStyle: input.style, labels: cleanLabels(input.labels), maxNits: Number.POSITIVE_INFINITY });
   }
 
   /**
@@ -790,6 +870,52 @@ export class CrewDaemon {
   }
 
   /** What the crew would do with a link right now, without doing it. */
+  /** What the crew does with each open pull request of the repositories it reviews, in the order reviews start. */
+  async reviewQueue(): Promise<ReviewQueueView> {
+    const d = this.deps();
+    return this.queue.view(d, await this.repos(), {
+      connectTo: (r) => (this.o.connect ?? connect)(r, this.o.version),
+      listOrg: (org) => openInOrg(org, this.o.version),
+      reviewing: (repo, number) => this.control.running(repo, number) && !this.o.store.attending(repo, number),
+    });
+  }
+
+  /**
+   * Review a pull request now: it skips the waits that are only patience (a head still settling, CI running, nobody
+   * asked yet, too many failed tries) and goes first. A closed or draft one, a red CI, a conflict, or what you told
+   * the crew to leave alone, still stops it. The daemon starts it right away.
+   */
+  async reviewNow(repoId: string, number: number): Promise<{ ok: true } | { error: "not-found" | "off" | "paused" | "busy" | "no-token" | "host" } | { error: "refused"; reason: SkipReason }> {
+    let repo = (await this.repos()).find((r) => r.id === repoId && !isOrg(r)) ?? this.queue.repo(repoId);
+    if (!repo) {
+      // A repository of an organization: found by the queue.
+      await this.reviewQueue().catch(() => undefined);
+      repo = this.queue.repo(repoId);
+    }
+    if (!repo) return { error: "not-found" };
+    if (repo.review.mode === "off") return { error: "off" };
+    if (repo.paused) return { error: "paused" };
+    if (this.control.running(repoId, number)) return { error: "busy" };
+    const target = await (this.o.connect ?? connect)(repo, this.o.version);
+    if ("error" in target) return { error: "no-token" };
+    const now = Date.now();
+    try {
+      const pr = await target.host.getPullRequest(number);
+      const me = await target.host.whoami();
+      const firstSeen = this.o.store.seenAt(repo.id, number, pr.headSha) ?? Math.min(now, Date.parse(pr.updatedAt) || now);
+      const input = { ...decisionInput(this.o.store, repo, pr, { me, rules: rulesFor(repo, this.o.config), firstSeenAt: firstSeen, now }), reviewNow: true };
+      const { decision } = await decidePull(input, async () => (await target.host.getChecks(pr)).state);
+      if (!decision.eligible) return { error: "refused", reason: decision.reason };
+      this.o.store.firstSeen(repo.id, number, pr.headSha, firstSeen);
+      this.o.store.setReviewNow(repo.id, number, pr.headSha);
+    } catch {
+      return { error: "host" };
+    }
+    this.emit({ type: "changed", what: "reviews" });
+    this.wake();
+    return { ok: true };
+  }
+
   async previewRepo(id: string): Promise<Preview | undefined> {
     const link = (await this.repos()).find((r) => r.id === id);
     return link ? previewLink(this.deps(), link) : undefined;
@@ -1153,6 +1279,12 @@ export class CrewDaemon {
   async techReport(opts: TechReportOptions = {}): Promise<TechReportResult> {
     const o = this.o;
     return createTechReport({ dirs: o.dirs, config: o.config, version: o.version, store: o.store, conformance: o.conformance, registry: o.registry, repos: await this.repos() }, opts);
+  }
+
+  /** The same report, written into the Downloads folder under a name that isn't taken. Resolves to the path. */
+  async saveTechReport(opts: TechReportOptions = {}): Promise<string> {
+    const r = await this.techReport(opts);
+    return saveToDownloads(r.fileName, r.markdown);
   }
 
   limits() {

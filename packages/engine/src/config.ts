@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES, WORK_ORDERS } from "@crewreview/core";
+import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, GOAL_PRESETS, LabelOverridesSchema, planConfigValues, planFromGoals, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -122,6 +122,7 @@ export const ConfigSchema = z
       .prefault({}),
     limits: z
       .object({
+        /** Most review agent runs (lenses and verifiers) at once across the whole crew, all reviews together. */
         maxConcurrentAgents: z.number().int().min(1).max(32).optional(),
         agentTimeout: Duration.default(20 * 60_000),
         stallTimeout: Duration.default(8 * 60_000),
@@ -142,6 +143,8 @@ export const ConfigSchema = z
         /** Local hours, "8-19". Weekends count as off hours. */
         peakHours: z.string().regex(/^\d{1,2}-\d{1,2}$/).default("8-19"),
         maxReviewsPerCycle: z.number().int().min(1).max(50).default(2),
+        /** How many pull requests are reviewed at the same time. Their agents share limits.maxConcurrentAgents. */
+        parallelReviews: z.number().int().min(1).max(8).default(2),
         /** Keep the computer from sleeping (not the screen) while agents work, so a job isn't cut off halfway. */
         keepAwake: z.boolean().default(true),
         /**
@@ -211,14 +214,59 @@ export const ConfigSchema = z
         /** Wait for running CI up to this long. */
         ciMaxWait: Duration.default(DEFAULT_RULES.ciMaxWaitMs),
         maxFailures: z.number().int().min(1).default(DEFAULT_RULES.maxFailures),
+        /** What CI must say first: any (only wait for a running one), not-failing, or passing. */
+        ci: z.enum(CI_REQUIREMENTS).default(DEFAULT_RULES.ci),
+        /** review: pull requests with conflicts are reviewed too. skip: they wait until the conflicts are solved. */
+        conflicts: z.enum(CONFLICT_POLICIES).default(DEFAULT_RULES.conflicts),
+        /** all: every pull request. asked: only those you asked the crew for (review request or ask label). */
+        trigger: z.enum(REVIEW_TRIGGERS).default(DEFAULT_RULES.trigger),
+        /** The label that asks for a review when trigger = "asked". */
+        askLabel: z.string().trim().min(1).default(DEFAULT_RULES.askLabel),
         lenses: z.array(z.string()).default(["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"]),
         verifier: z.boolean().default(true),
         /** The verifier may raise a severity, with a real place that shows the impact, up to major. */
         verifierRaise: z.boolean().default(true),
+        /**
+         * Simple mode: a preset (thorough, balanced, lean, minimal) and/or steps 0 to 4 for cost, quality and speed.
+         * The crew derives the knobs from them; a value set explicitly in the config wins over the derived one.
+         * Unset: thorough, which is the built-in behavior.
+         */
+        goals: z
+          .object({
+            preset: z.enum(GOAL_PRESETS).optional(),
+            cost: z.number().int().min(0).max(4).optional(),
+            quality: z.number().int().min(0).max(4).optional(),
+            speed: z.number().int().min(0).max(4).optional(),
+          })
+          .strict()
+          .optional(),
+        /** Which findings the verifier checks: all, or only blockers and majors. Unset: the profile decides. */
+        verifyScope: z.enum(["all", "serious"]).optional(),
+        /** A re-review starts from what changed since the last one. Unset: the profile decides (lean and solo do). */
+        deltaFirst: z.boolean().optional(),
+        /** How much project context each agent gets. */
+        context: z.enum(["full", "compact"]).default("full"),
+        /** Limits on inline threads. Blockers are never limited; unset means no limit. Nits have maxNits. */
+        threads: z
+          .object({
+            total: z.number().int().min(0).optional(),
+            major: z.number().int().min(0).optional(),
+            minor: z.number().int().min(0).optional(),
+          })
+          .strict()
+          .prefault({}),
         /** fast, standard or gate (see REVIEW_PROFILES). */
         profile: z.enum(REVIEW_PROFILES).default("standard"),
-        /** How severities look in posts: crewreview (🔴 🟠 🟡 ⚪) or signs (⛔ ⚠ 💅). */
-        severityStyle: z.enum(["crewreview", "signs"]).default("crewreview"),
+        /** How severities look in posts: crewreview (🔴 🟠 🟡 ⚪), signs (⛔ ⚠ 💅) or custom (from review.labels). */
+        severityStyle: z.enum(SEVERITY_STYLES).default("crewreview"),
+        /**
+         * Icons and names in posts, per severity (with severityStyle = "custom") and per category (the lens names, with any
+         * style). Unset: the translated names in the comment language. A repository may override single entries.
+         * [review.labels.severity.blocker] icon = "🛑", label = "Must fix"; [review.labels.category.security] icon = "🔒"
+         */
+        labels: LabelOverridesSchema.default({}),
+        /** Add the crew's own account as a requested reviewer: off, on-start (when it starts a review) or on-queue (as soon as it sees the head). */
+        requestSelf: z.enum(REQUEST_SELF).default("off"),
         /** At most this many nits go inline; the rest are listed in one line of the summary. */
         maxNits: z.number().int().min(0).default(5),
         /** Language the agents write findings in. Unset: the interface language. */
@@ -252,8 +300,37 @@ export class ConfigError extends Error {
   }
 }
 
+const setPath = (o: Record<string, unknown>, path: string, v: unknown) => {
+  const keys = path.split(".");
+  const last = keys.pop()!;
+  let at = o;
+  for (const k of keys) {
+    const next = at[k];
+    at = (at[k] = next && typeof next === "object" && !Array.isArray(next) ? { ...(next as object) } : {}) as Record<string, unknown>;
+  }
+  if (at[last] === undefined) at[last] = v;
+};
+
+/**
+ * Resolution order: a value written in the config, then the one the goals derive, then the built-in default. With no
+ * `[review.goals]` nothing is derived, so an existing config means what it always did.
+ */
+export function applyGoals(value: unknown): unknown {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const goals = (raw.review as { goals?: unknown } | undefined)?.goals;
+  if (!goals || typeof goals !== "object") return value;
+  const spec = goals as { preset?: never; cost?: number; quality?: number; speed?: number };
+  const out: Record<string, unknown> = { ...raw };
+  try {
+    for (const [k, v] of Object.entries(planConfigValues(planFromGoals(spec)))) setPath(out, k, v);
+  } catch {
+    return value;
+  }
+  return out;
+}
+
 export function parseConfig(value: unknown, path = "<inline>"): Config {
-  const r = ConfigSchema.safeParse(value ?? {});
+  const r = ConfigSchema.safeParse(applyGoals(value) ?? {});
   if (!r.success) {
     const msg = r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     throw new ConfigError(path, msg);

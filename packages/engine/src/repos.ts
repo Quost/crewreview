@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, REVIEW_PROFILES, SEVERITIES } from "@crewreview/core";
+import { COPILOT_REVIEWER_LOGINS, DEFAULT_RULES, GOAL_PRESETS, LabelOverridesSchema, RE_REVIEW_WHO, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES } from "@crewreview/core";
 import { globMatch, parseOwnerUrl, parseRepoUrl, repoRef, type RepoRef } from "@crewreview/hosts";
 import { z } from "zod";
 import { ConfigError, parseDuration } from "./config.ts";
@@ -18,6 +18,14 @@ const ReviewSettings = z
     skipLabels: z.array(z.string()).default(DEFAULT_RULES.skipLabels),
     reviewDrafts: z.boolean().default(false),
     reviewBots: z.boolean().default(false),
+    /** Over review.ci: any, not-failing or passing. */
+    ci: z.enum(["any", "not-failing", "passing"]).optional(),
+    /** Over review.conflicts: review or skip. */
+    conflicts: z.enum(["review", "skip"]).optional(),
+    /** Over review.trigger: all, or asked (a review request for the crew's account, or the ask label). */
+    trigger: z.enum(["all", "asked"]).optional(),
+    /** Over review.askLabel. */
+    askLabel: z.string().trim().min(1).optional(),
     lenses: z.array(z.string()).optional(),
     commentLanguage: z.string().optional(),
     harness: z.string().optional(),
@@ -31,16 +39,50 @@ const ReviewSettings = z
     requireTrusted: z.boolean().optional(),
     /** Above this many changed lines, no automatic approval: over review.policy.approveMaxChangedLines. */
     approveMaxChangedLines: z.number().int().min(0).optional(),
-    /** crewreview (🔴 🟠 🟡 ⚪) or signs (⛔ ⚠ 💅). */
-    severityStyle: z.enum(["crewreview", "signs"]).optional(),
+    /** crewreview (🔴 🟠 🟡 ⚪), signs (⛔ ⚠ 💅) or custom: over review.severityStyle. */
+    severityStyle: z.enum(SEVERITY_STYLES).optional(),
+    /** Icons and names over review.labels, entry by entry. */
+    labels: LabelOverridesSchema.optional(),
+    /** Over review.requestSelf: off, on-start or on-queue. */
+    requestSelf: z.enum(REQUEST_SELF).optional(),
     /** At most this many nits inline; the rest listed in the summary. */
     maxNits: z.number().int().min(0).optional(),
+    /** Simple mode for this repository: a preset and/or steps 0 to 4. Its own values below win over what these derive. */
+    goals: z
+      .object({
+        preset: z.enum(GOAL_PRESETS).optional(),
+        cost: z.number().int().min(0).max(4).optional(),
+        quality: z.number().int().min(0).max(4).optional(),
+        speed: z.number().int().min(0).max(4).optional(),
+      })
+      .strict()
+      .optional(),
+    /** Whether the verifier runs, over review.verifier. */
+    verify: z.boolean().optional(),
+    verifierRaise: z.boolean().optional(),
+    verifyScope: z.enum(["all", "serious"]).optional(),
+    deltaFirst: z.boolean().optional(),
+    context: z.enum(["full", "compact"]).optional(),
+    /** Limits on inline threads, over review.threads. */
+    threads: z
+      .object({ total: z.number().int().min(0).optional(), major: z.number().int().min(0).optional(), minor: z.number().int().min(0).optional() })
+      .strict()
+      .optional(),
     /** More project rules for the reviewers, besides AGENTS.md and the like: paths in the repository; a folder gives its .md files. */
     guidelines: z.array(z.string()).optional(),
     /** Post reviews as this account instead of yours: a login signed in to gh, or env:VARIABLE with its token. */
     account: z.string().optional(),
   })
   .strict();
+
+/** The review knobs a repository may tune (simple and advanced mode): a value sets one, null goes back to the global. */
+export const TUNE_KEYS = ["goals", "profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "threads"] as const;
+export type TuneKey = (typeof TUNE_KEYS)[number];
+const tuneShape = ReviewSettings.shape;
+export const RepoTuneSchema = z
+  .object(Object.fromEntries(TUNE_KEYS.map((k) => [k, tuneShape[k].nullable().optional()])) as { [K in TuneKey]: z.ZodOptional<z.ZodNullable<(typeof tuneShape)[K]>> })
+  .strict();
+export type RepoTune = z.output<typeof RepoTuneSchema>;
 
 const AttendSettings = z
   .object({
@@ -117,7 +159,10 @@ const AttendSettings = z
       .default([]),
     harness: z.string().optional(),
     resolve: z.boolean().default(true),
+    /** After answering, ask the reviewers to look again. */
     reReview: z.boolean().default(true),
+    /** Who: commented (reviewers who asked for changes and whoever wrote what was answered) or all (everyone who reviewed). */
+    reReviewWho: z.enum(RE_REVIEW_WHO).default("commented"),
     /** auto: after a round that touched two or more items, one comment on the pull request says what each one got (kept up to date, not repeated). off: only the replies in each thread. */
     summary: z.enum(["auto", "off"]).default("auto"),
     maxAttempts: z.number().int().min(1).default(3),
@@ -205,6 +250,8 @@ function tomlValue(v: unknown): string {
   if (typeof v === "string") return JSON.stringify(v);
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return `[${v.map(tomlValue).join(", ")}]`;
+  // A table (review.labels): written inline, so the entry stays one line.
+  if (v && typeof v === "object") return `{ ${Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k)} = ${tomlValue(x)}`).join(", ")} }`;
   throw new Error(`can't write ${typeof v} to TOML`);
 }
 

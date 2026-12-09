@@ -298,7 +298,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
             </div>
             <p className="small">
               {s.working.length ? (
-                <Pill tone="live">{t.t("web.team.working", { what: s.working.map((w) => `${w.role} · ${w.repo}#${w.number}`).join(", ") })}</Pill>
+                <Pill tone="live">{t.t("web.team.working", { what: s.working.map((w) => `${t.t(`web.team.role.${w.role}` as never)} · ${w.repo}#${w.number}`).join(", ") })}</Pill>
               ) : s.pausedUntil ? (
                 <Pill tone="warn">{t.t("web.limits.pausedUntil", { when: when(s.pausedUntil) })}</Pill>
               ) : (

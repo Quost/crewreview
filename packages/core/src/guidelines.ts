@@ -72,3 +72,68 @@ export function pickReviewGuide(found: readonly { path: string; text?: string | 
   }
   return null;
 }
+
+/**
+ * Room for the rules in ./ctx/guidelines.md. The files are also in ./head/, so a rule left out is read there on demand
+ * instead of being re-sent with every turn of every agent.
+ */
+export const GUIDELINE_CTX_ROOM: GuidelineRoom = { perFile: 16_000, total: 24_000 };
+
+/** How close a rules file is to the change: the depth of its folder when that folder holds a changed file, else -1. Root files are 0. */
+function guidelineCloseness(path: string, changed: readonly string[]): number {
+  const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+  // Rules kept in a dot folder (.github, .kiro) apply to the whole repository, like the root ones.
+  if (dir === "" || dir.startsWith(".")) return 0;
+  return changed.some((c) => c.startsWith(`${dir}/`)) ? dir.split("/").length : -1;
+}
+
+/**
+ * The rules in the order they should claim room: those in folders that hold changed files first, deepest first, then the
+ * root ones, then the folders the change doesn't touch. Within the same closeness the given order stays.
+ */
+export function rankGuidelines(docs: readonly GuidelineDoc[], changedPaths: readonly string[]): GuidelineDoc[] {
+  return docs
+    .map((d, i) => ({ d, i, c: guidelineCloseness(d.path, changedPaths) }))
+    .sort((a, b) => {
+      const ra = a.c > 0 ? 0 : a.c === 0 ? 1 : 2;
+      const rb = b.c > 0 ? 0 : b.c === 0 ? 1 : 2;
+      return ra - rb || (ra === 0 ? b.c - a.c : 0) || a.i - b.i;
+    })
+    .map((x) => x.d);
+}
+
+/** The line that opens guidelines.md when something was cut or left out, empty when nothing was. */
+export function guidelinesNote(cut: readonly string[]): string {
+  if (cut.length === 0) return "";
+  return `(Not shown in full, to keep this file small: ${cut.join(", ")}. Read the rest in ./head/ at the same paths when a rule might matter for this change.)\n`;
+}
+
+/**
+ * Keep a markdown file of `## ` sections under `max` characters. What comes before the first section is kept; sections
+ * are kept whole, in order, until the next one doesn't fit; the rest is named in a closing note, so the reader knows
+ * where to look. A section bigger than the room is cut at a line break.
+ */
+export function capSections(text: string, max: number, whereToLook: string): { text: string; left: number } {
+  if (text.length <= max) return { text, left: 0 };
+  const parts = text.split(/^(?=## )/m);
+  let out = "";
+  let i = 0;
+  for (; i < parts.length; i++) {
+    const p = parts[i]!;
+    if (out.length + p.length <= max) {
+      out += p;
+      continue;
+    }
+    // The section that doesn't fit: cut it at a line break, if there is room for something useful.
+    const room = max - out.length;
+    if (room >= 500) {
+      const piece = p.slice(0, room);
+      out += piece.slice(0, Math.max(piece.lastIndexOf("\n"), 0) || room);
+      i++;
+    }
+    break;
+  }
+  const left = parts.length - i;
+  const note = `\n(Cut here to keep this file small${left > 0 ? `: ${left} more section${left === 1 ? "" : "s"} left out` : ""}. ${whereToLook})\n`;
+  return { text: out.trimEnd() + "\n" + note, left };
+}

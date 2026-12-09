@@ -1,4 +1,5 @@
 import { atLeast, type Finding } from "./model.ts";
+import { findingText } from "./markers.ts";
 
 const STOPWORDS = new Set([
   "the", "and", "for", "that", "this", "with", "from", "are", "was", "but", "not", "can", "will", "when", "which",
@@ -113,7 +114,8 @@ export function dedupeAgainstThreads(
     const ft = text(f);
     const title = tokens(f.title);
     const names = identifiers(f.title);
-    const hit = threads.find((t) => {
+    const hit = threads.find((thread) => {
+      const t = { ...thread, body: findingText(thread.body) };
       if (t.path !== undefined && t.path !== f.path) return false;
       // A thread is long and the finding short, so similarity of whole texts runs low. How much of the finding's
       // title shows up where the thread starts says more: a repeat of our own earlier finding scores near 1.

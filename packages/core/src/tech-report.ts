@@ -1,3 +1,4 @@
+import type { Stats } from "./stats.ts";
 import { fence, redactLog, redactSecrets } from "./untrusted.ts";
 
 /**
@@ -312,6 +313,8 @@ export interface TechReportInput {
   items: ItemInput[];
   ciCaps: { repo: string; number: number; rounds: number; max: number }[];
   autoMergeRefused: { repo: string; number: number }[];
+  /** End to end durations of the same period (see `Stats["durations"]`); left out when not given. */
+  endToEnd?: Stats["durations"];
   /** The daemon's log, whole or its end. */
   log?: string;
   markers?: FailureMarkers;
@@ -334,6 +337,8 @@ export interface TechReport {
   activity: { reviews: Record<string, number>; attends: Record<string, number> };
   failures: { total: number; byKind: { kind: ReportFailureKind; count: number; sources: Record<string, number> }[]; top: TopLine[] };
   durations: ({ role: string; harness: string } & DurationStats)[];
+  /** Review and answer times end to end, with the pull requests of the shortest and the longest. */
+  endToEnd?: Stats["durations"];
   human: { counts: Record<string, number>; items: { repo: string; number: number; kind: string; status: string; attempts: number; reason?: string }[] };
   skips: { reason: string; count: number }[];
   ciCaps: TechReportInput["ciCaps"];
@@ -345,6 +350,13 @@ function count<T>(rows: readonly T[], by: (r: T) => string): Record<string, numb
   const out: Record<string, number> = {};
   for (const r of rows) out[by(r)] = (out[by(r)] ?? 0) + 1;
   return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+}
+
+/** The end to end durations without links, and with repository names cleaned like the rest of the report. */
+function scrubEndToEnd(d: Stats["durations"], hide: Hide | undefined): Stats["durations"] {
+  const ext = (e: Stats["durations"]["review"]["min"]) => (e ? { ...e, repo: scrub(e.repo, 80, hide), url: null } : null);
+  const sum = (x: Stats["durations"]["review"]) => ({ ...x, min: ext(x.min), max: ext(x.max) });
+  return { ...d, review: sum(d.review), wait: sum(d.wait), lead: sum(d.lead), answer: sum(d.answer), answerPublished: sum(d.answerPublished) };
 }
 
 /** Which kind of item a key names. The rest of the key is an id on the host, and stays out. */
@@ -440,6 +452,7 @@ export function buildTechReport(i: TechReportInput): TechReport {
       top: topErrorLines(samples, { limit: LIMITS.top, max: LIMITS.line, hide }),
     },
     durations: durations.shown,
+    ...(i.endToEnd ? { endToEnd: scrubEndToEnd(i.endToEnd, hide) } : {}),
     human: {
       counts: count(i.items, (x) => label(x.status, hide, 30)),
       items: humanItems.shown.map((x) => ({ repo: scrub(x.repo, 80, hide), number: x.number, kind: itemKind(x.key), status: label(x.status, hide, 30), attempts: x.attempts, ...(x.reason ? { reason: scrub(x.reason, LIMITS.reason, hide) } : {}) })),
@@ -528,6 +541,26 @@ function compose(r: TechReport, nonce: string, withAppendix: boolean): string {
 
   out.push(sec(5, "Activity"));
   out.push(`- Reviews: ${pairs(r.activity.reviews)}`, `- Attends (answers and fixes): ${pairs(r.activity.attends)}`);
+
+  if (r.endToEnd) {
+    const e = r.endToEnd;
+    const mins = (ms: number | null) => (ms === null ? "—" : `${(ms / 60_000).toFixed(1)} min`);
+    const ext = (x: { ms: number; repo: string; number: number } | null) => (x ? `${mins(x.ms)} (${x.repo}#${x.number})` : "—");
+    out.push("", "End to end times (start of the job to the agents done; lead time to the post):");
+    out.push(
+      table(
+        ["measure", "n", "avg", "p50", "p90", "min", "max"],
+        [
+          ["review", e.review],
+          ["wait before review", e.wait],
+          ["lead time to post", e.lead],
+          ["answer, to agent done", e.answer],
+          ["answer, to published", e.answerPublished],
+        ].map(([name, x]) => [name, (x as typeof e.review).count, mins((x as typeof e.review).avgMs), mins((x as typeof e.review).medianMs), mins((x as typeof e.review).p90Ms), ext((x as typeof e.review).min), ext((x as typeof e.review).max)]),
+      ),
+    );
+    if (e.agent) out.push("", `Agent work per review (${e.agent.reviews} reviews): ${e.agent.runsPerReview.toFixed(1)} runs, ${e.agent.minutesPerReview.toFixed(1)} agent minutes${e.agent.costPerReview === null ? "" : `, ${e.agent.costPerReview.toFixed(2)} USD`}.`);
+  }
 
   out.push(sec(6, "Failures by kind"));
   out.push(

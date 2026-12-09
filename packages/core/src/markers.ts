@@ -37,3 +37,16 @@ export function parseMarker(body: string): Marker | undefined {
   }
   return { kind, version: fields.get("v") ?? "?", ref };
 }
+
+/**
+ * The text of a Crewreview finding comment without its visible heading line prefix (icon, severity name, categories).
+ * Those are settings people change, so a later review must not weigh them when it compares a comment to a finding: only
+ * the title and the statement count. Anything else is returned as it is.
+ */
+export function findingText(body: string): string {
+  if (parseMarker(body)?.kind !== "finding") return body;
+  const nl = body.indexOf("\n");
+  const first = nl === -1 ? body : body.slice(0, nl);
+  const dash = first.indexOf(" — ");
+  return dash === -1 ? body : body.slice(dash + 3) + (nl === -1 ? "" : body.slice(nl));
+}

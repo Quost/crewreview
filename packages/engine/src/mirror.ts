@@ -35,8 +35,30 @@ export interface FetchedPull {
   baseSha: string;
 }
 
+/**
+ * One git write at a time per mirror in this process. Reviews and answers run side by side, and two fetches into the
+ * same bare repository race for its ref locks (the base branch ref is shared), so the second one fails.
+ */
+const mirrorTurns = new Map<string, Promise<unknown>>();
+export function inMirrorTurn<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const prev = mirrorTurns.get(dir) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  const tail = next.catch(() => {});
+  mirrorTurns.set(dir, tail);
+  void tail.then(() => {
+    if (mirrorTurns.get(dir) === tail) mirrorTurns.delete(dir);
+  });
+  return next;
+}
+
 /** Fetch the pull request head and its base branch into the mirror, under refs/crewreview/. */
-export async function fetchPull(
+export function fetchPull(
+  o: MirrorOptions & { number: number; baseRef: string; headRefspec: (local: string) => string },
+): Promise<FetchedPull> {
+  return inMirrorTurn(mirrorPath(o.dataDir, o.repo), () => fetchPullNow(o));
+}
+
+async function fetchPullNow(
   o: MirrorOptions & { number: number; baseRef: string; headRefspec: (local: string) => string },
 ): Promise<FetchedPull> {
   const mirror = await ensureMirror(o);

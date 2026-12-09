@@ -30,6 +30,8 @@ const RawFinding = z.object({
   scenario: z.string().optional().catch(undefined),
   suggestion: z.string().optional().catch(undefined),
   confidence: z.unknown().optional().transform(coerceConfidence),
+  /** Set by an agent that covers several lenses: the id of the one the finding belongs to. */
+  lens: z.string().optional().catch(undefined),
 });
 
 const CHECK_STATUS: Record<string, Check["status"]> = {
@@ -49,7 +51,7 @@ const RawCheck = z.object({
 const MAX_CHECKS = 40;
 
 export interface LensOutput {
-  findings: Omit<Finding, "id" | "lens" | "lenses">[];
+  findings: (Omit<Finding, "id" | "lens" | "lenses"> & { lens?: string })[];
   coverage: "full" | "partial";
   uncovered: string[];
   checks: Check[];

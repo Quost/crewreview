@@ -6,7 +6,7 @@ import { git, resolveRef } from "./git.ts";
 import { isPickError, pickReviewer } from "./harnesses.ts";
 import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
 import { fetchPull } from "./mirror.ts";
-import { prMarkdown, reviewKnobs, type PrDeps, type PrTarget } from "./pr.ts";
+import { configWithKnobs, prMarkdown, reviewKnobs, type PrDeps, type PrTarget } from "./pr.ts";
 import { pickLimits } from "./quota.ts";
 import { runReview, type ReviewReport } from "./review.ts";
 import { languageName } from "@crewreview/i18n";
@@ -80,9 +80,10 @@ export async function runEvalCase(d: PrDeps, x: PrTarget, c: EvalCase): Promise<
       jobDir: join(d.dirs.state, "runs", `eval-${c.id}-${stamp}`),
       lenses,
       partial: false,
+      profile: knobs.profile,
       harness,
       verifier,
-      config: { ...d.config, review: { ...d.config.review, verifierRaise: knobs.verifierRaise } },
+      config: configWithKnobs(d.config, knobs),
       language: languageName(code),
       policy: knobs.policy,
       extraContext: { "pr.md": prMarkdown(pr) },

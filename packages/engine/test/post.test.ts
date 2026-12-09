@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_POLICY, parseMarker, type Finding } from "@crewreview/core";
 import { createTranslator } from "@crewreview/i18n";
-import { renderHostReview, type ReviewReport } from "../src/index.ts";
+import { previewLabels, renderHostReview, reviewedHeadsOnHost, type PostStyle, type ReviewReport } from "../src/index.ts";
 
 const f = (id: string, severity: Finding["severity"], line: number): Finding => ({ id, lens: "tests", lenses: ["tests"], path: "src/a.ts", line, severity, title: `title ${id}`, body: "body", confidence: "high" });
 
@@ -64,7 +64,7 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
   }
 });
 
-async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, maxNits = Number.POSITIVE_INFINITY) {
+async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, maxNits = Number.POSITIVE_INFINITY, style: Partial<PostStyle> = {}, locale: "en" | "pt-BR" = "en") {
   const jobDir = await mkdtemp(join(tmpdir(), "crewreview-post-"));
   try {
     await mkdir(join(jobDir, "ctx"));
@@ -84,7 +84,7 @@ async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, ma
       jobDir,
       ...extra,
     } as unknown as ReviewReport;
-    return await renderHostReview(report, createTranslator("en"), "test", { severityStyle: "crewreview", maxNits });
+    return await renderHostReview(report, createTranslator(locale), "test", { severityStyle: "crewreview", maxNits, ...style });
   } finally {
     await rm(jobDir, { recursive: true, force: true });
   }
@@ -114,7 +114,7 @@ test("an inline comment keeps the statement on top and folds why it was flagged 
   const r = await render([finding]);
   expect(r.comments[0]!.body).toBe(
     [
-      "🟠 **major** · tests — **Retry sends the charge twice**",
+      "🟠 **major** · Tests — **Retry sends the charge twice**",
       "",
       "The retry loop calls `charge()` again after a timeout.",
       "",
@@ -197,4 +197,52 @@ test("a re-review says, one line per reason, what it left out and why", async ()
   expect(r.body).toContain("Focused on what changed since abcdef1, the last commit reviewed.");
   expect(r.body).toContain("#### Still open from the discussion\n\n- 🟠 `src/a.ts:3` Still racy");
   expect(r.comments.map((c) => c.line)).toEqual([1]);
+});
+
+test("a limit on inline threads leaves the rest in one line of the summary, and blockers always get their thread", async () => {
+  const findings = [f("F1", "blocker", 1), f("F2", "minor", 2), f("F3", "minor", 3), f("F4", "minor", 4)];
+  const all = await render(findings);
+  expect(all.comments).toHaveLength(4);
+  expect(all.body).not.toContain("inline comments");
+  const r = await render(findings, {}, Number.POSITIVE_INFINITY, { threads: { minor: 1 } });
+  expect(r.comments.map((c) => c.line)).toEqual([1, 2]);
+  expect(r.body).toContain("2 findings past the limit of inline comments (2 minor) have no comment on their lines.");
+  const total = await render(findings, {}, Number.POSITIVE_INFINITY, { threads: { total: 0 } });
+  expect(total.comments.map((c) => c.line)).toEqual([1]);
+  expect(total.body).toContain("3 findings past the limit of inline comments (3 minor)");
+});
+
+const markers = (r: { body: string; comments: { body: string }[] }) => [r.body, ...r.comments.map((c) => c.body)].map((b) => parseMarker(b));
+
+test("custom icons and names show in the summary and the comments, in the comment language", async () => {
+  const labels = { severity: { major: { icon: "🛑", label: "Corrigir" } }, category: { tests: { icon: "🧪" }, security: { label: "Segurança!" } } };
+  const finding: Finding = { ...f("F1", "major", 2), lenses: ["tests", "security", "docs"] };
+  const r = await render([finding], { verdict: { event: "comment", reasons: ["approve-disabled"], counts: { blocker: 0, major: 1, minor: 0, nit: 0 } } } as never, undefined, { severityStyle: "custom", labels }, "pt-BR");
+  expect(r.comments[0]!.body.split("\n")[0]).toBe("🛑 **Corrigir** · 🧪 Testes, Segurança!, Documentação e afirmações — **title F1**");
+  expect(r.body).toContain("🛑 Corrigir: 1");
+  // Without the custom style, severities keep their style and translated names; categories still follow the labels.
+  const plain = await render([finding], {}, undefined, { severityStyle: "crewreview", labels }, "pt-BR");
+  expect(plain.comments[0]!.body.split("\n")[0]).toBe("🟠 **importante** · 🧪 Testes, Segurança!, Documentação e afirmações — **title F1**");
+});
+
+test("the hidden markers are the same whatever the icons and names are", async () => {
+  const findings = [f("F1", "major", 2), { ...f("F2", "blocker", 3), lenses: ["security"] }];
+  const base = await render(findings);
+  const signs = await render(findings, {}, undefined, { severityStyle: "signs" });
+  const custom = await render(findings, {}, undefined, { severityStyle: "custom", labels: { severity: { major: { icon: "X1", label: "Fix it" }, blocker: { icon: "💥" } }, category: { security: { icon: "🔒", label: "Sec" }, tests: { label: "QA" } } } }, "pt-BR");
+  expect(base.comments[0]!.body).not.toBe(custom.comments[0]!.body);
+  expect(markers(signs)).toEqual(markers(base));
+  expect(markers(custom)).toEqual(markers(base));
+  expect(markers(base).every((m) => m !== undefined)).toBe(true);
+  // Re-review and thread resolution read only the marker: the same head and the same finding refs.
+  expect(reviewedHeadsOnHost([], [custom.body])).toEqual(reviewedHeadsOnHost([], [base.body]));
+  expect(reviewedHeadsOnHost([], [custom.body]).size).toBe(1);
+});
+
+test("the dashboard preview uses the same text as the posted comment", () => {
+  const t = createTranslator("pt-BR");
+  const p = previewLabels(t, { severityStyle: "custom", labels: { severity: { nit: { icon: "·", label: "capricho" } } }, maxNits: 1 });
+  expect(p.findings.map((x) => x.severity)).toEqual(["blocker", "major", "minor", "nit"]);
+  expect(p.findings[3]!.heading).toBe("· **capricho** · Documentação e afirmações — **A consulta é montada com entrada do usuário sem escape**");
+  expect(p.summary).toBe("🔴 bloqueador: 1 · 🟠 importante: 1 · 🟡 menor: 1 · · capricho: 1");
 });

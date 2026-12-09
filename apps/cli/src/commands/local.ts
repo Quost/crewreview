@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BUILTIN_LENS_IDS, loadLenses, localTarget, LocalTargetError, renderMarkdown, reviewKnobs, renderTerminal, ReviewError, runReview, type ReviewReport } from "@crewreview/engine";
+import { BUILTIN_LENS_IDS, loadLenses, localTarget, LocalTargetError, configWithKnobs, renderMarkdown, reviewKnobs, renderTerminal, ReviewError, runReview, type ReviewReport } from "@crewreview/engine";
 import { languageName } from "@crewreview/i18n";
 import { pickHarness, progress, type Ctx } from "../ctx.ts";
 
@@ -60,9 +60,13 @@ export async function localReview(c: Ctx, a: LocalOptions): Promise<{ report: Re
         jobDir,
         lenses,
         partial: a.lens !== undefined,
+        profile: knobs.profile,
         harness,
         verifier,
-        config: { ...config, review: { ...config.review, verifier: a.verify && config.review.verifier, verifierRaise: knobs.verifierRaise } },
+        config: (() => {
+          const c = configWithKnobs(config, knobs);
+          return { ...c, review: { ...c.review, verifier: a.verify && c.review.verifier } };
+        })(),
         language: languageName(a.lang ?? config.review.commentLanguage ?? t.locale),
         policy: knobs.policy,
         onEvent: a.onEvent,

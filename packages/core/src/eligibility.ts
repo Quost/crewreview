@@ -35,6 +35,17 @@ export interface PullRequest {
 
 export type AuthorFilter = "others" | "all" | "mine";
 
+/** What CI must say before a review starts: anything (only waiting for a running one), not red, or green. */
+export const CI_REQUIREMENTS = ["any", "not-failing", "passing"] as const;
+export type CiRequirement = (typeof CI_REQUIREMENTS)[number];
+
+/** Review every pull request, or only the ones somebody asked the crew for. */
+export const REVIEW_TRIGGERS = ["all", "asked"] as const;
+export type ReviewTrigger = (typeof REVIEW_TRIGGERS)[number];
+
+export const CONFLICT_POLICIES = ["review", "skip"] as const;
+export type ConflictPolicy = (typeof CONFLICT_POLICIES)[number];
+
 export interface ReviewRules {
   /** Whose pull requests to review. Reviewing your own is a self-check before asking people. */
   authors: AuthorFilter;
@@ -50,6 +61,13 @@ export interface ReviewRules {
   maxFailures: number;
   reviewDrafts: boolean;
   reviewBots: boolean;
+  /** any: today's behavior. not-failing: skip while CI is red. passing: wait for green (or no CI), however long. */
+  ci: CiRequirement;
+  /** skip: leave pull requests the host says can't merge cleanly. Unknown counts as mergeable. */
+  conflicts: ConflictPolicy;
+  /** asked: only pull requests the crew's account was requested on, or that carry `askLabel`; follow-ups included. */
+  trigger: ReviewTrigger;
+  askLabel: string;
 }
 
 export const DEFAULT_RULES: ReviewRules = {
@@ -61,7 +79,14 @@ export const DEFAULT_RULES: ReviewRules = {
   maxFailures: 2,
   reviewDrafts: false,
   reviewBots: false,
+  ci: "any",
+  conflicts: "review",
+  trigger: "all",
+  askLabel: "crewreview",
 };
+
+/** Whether deciding needs the CI state, so the caller knows to ask the host for it. */
+export const needsCi = (rules: ReviewRules): boolean => rules.ciMaxWaitMs > 0 || rules.ci !== "any";
 
 export type SkipReason =
   | "closed"
@@ -76,7 +101,13 @@ export type SkipReason =
   | "already-reviewed"
   | "too-many-failures"
   | "settling"
-  | "ci-running";
+  | "ci-running"
+  /** CI is red and the rules ask for a pull request that isn't failing. */
+  | "ci-failing"
+  /** The host says it conflicts with its base and the rules leave those alone. */
+  | "conflicts"
+  /** Nobody asked the crew for this one (no review request, no ask label). */
+  | "not-asked";
 
 export interface EligibilityInput {
   pr: PullRequest;
@@ -95,6 +126,16 @@ export type Eligibility = { eligible: true } | { eligible: false; reason: SkipRe
 
 const no = (reason: SkipReason): Eligibility => ({ eligible: false, reason });
 
+/** Was the crew asked: its account is a requested reviewer, the pull request has the ask label, or it reviewed an earlier head. */
+function asked(i: EligibilityInput): boolean {
+  const me = i.me.toLowerCase();
+  const { pr, rules } = i;
+  if ((pr.requestedReviewers ?? []).some((r) => r.toLowerCase() === me)) return true;
+  const label = rules.askLabel.toLowerCase();
+  if (label && pr.labels.some((l) => l.toLowerCase() === label)) return true;
+  return i.reviewedSha !== undefined && i.reviewedSha !== pr.headSha;
+}
+
 /** Should the crew review this pull request now? Pure: same input, same answer. */
 export function reviewEligibility(i: EligibilityInput): Eligibility {
   const { pr, rules } = i;
@@ -109,9 +150,15 @@ export function reviewEligibility(i: EligibilityInput): Eligibility {
   if (rules.baseBranches.length > 0 && !rules.baseBranches.includes(pr.baseRef)) return no("base-branch");
   if (i.reviewedSha === pr.headSha) return no("already-reviewed");
   if (i.failuresOnHead >= rules.maxFailures) return no("too-many-failures");
+  if (rules.conflicts === "skip" && pr.conflicts === true) return no("conflicts");
+  if (rules.trigger === "asked" && !asked(i)) return no("not-asked");
   const age = i.now - i.firstSeenAt;
   if (age < rules.settleMs) return no("settling");
-  if (i.ci === "running" && rules.ciMaxWaitMs > 0 && age < rules.ciMaxWaitMs) return no("ci-running");
+  if (i.ci === "red" && rules.ci !== "any") return no("ci-failing");
+  if (rules.ci === "passing") {
+    // Green, green with warnings, or no CI at all. Running (or not yet known) waits, with no time limit.
+    if (i.ci === "running" || i.ci === "unknown") return no("ci-running");
+  } else if (i.ci === "running" && rules.ciMaxWaitMs > 0 && age < rules.ciMaxWaitMs) return no("ci-running");
   return { eligible: true };
 }
 

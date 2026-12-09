@@ -1,3 +1,6 @@
+import type { ReviewProfile } from "@crewreview/core/profiles";
+import type { LabelOverrides, SeverityStyle } from "@crewreview/core/labels";
+import type { ReReviewWho, RequestSelf } from "@crewreview/core/review-request";
 // Talks to the local daemon. The token arrives once in the URL fragment and stays in this tab only.
 
 const KEY = "crewreview.token";
@@ -31,24 +34,14 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-/** Fetch a file from the daemon with the token and hand it to the browser's download. Resolves to false on any error. */
-export async function download(path: string, fallbackName: string): Promise<boolean> {
-  try {
-    const res = await fetch(path, { headers: { authorization: `Bearer ${sessionStorage.getItem(KEY) ?? ""}`, "x-crewreview": "1" } });
-    if (!res.ok) return false;
-    const name = /filename="([^"\\/]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return true;
-  } catch {
-    return false;
-  }
+/** True inside the desktop app (Tauri), where `target="_blank"` and blob downloads don't work. */
+export const inDesktopApp = (): boolean => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** The technical report as text, from the daemon. Throws if the daemon refuses or can't be reached. */
+export async function fetchReport(): Promise<string> {
+  const res = await fetch("/api/report", { headers: { authorization: `Bearer ${sessionStorage.getItem(KEY) ?? ""}`, "x-crewreview": "1" } });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => ({})));
+  return res.text();
 }
 
 /** The request never reached the daemon: it stopped, or the page outlived it. */
@@ -137,8 +130,37 @@ export interface Repo {
   /** Linked but left alone: no reviews or answers until resumed. */
   paused?: boolean;
   /** `account`: reviews post as this account (a gh login, or env:VARIABLE) instead of you. `allowApprove` unset: the setting for all. */
-  review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; account?: string; allowApprove?: boolean };
-  attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
+  review: {
+    mode: "off" | "inbox" | "auto";
+    authors: "others" | "all" | "mine";
+    account?: string;
+    allowApprove?: boolean;
+    reviewDrafts: boolean;
+    reviewBots: boolean;
+    baseBranches: string[];
+    /** The review criteria: unset (or null just after saving) follows the global one. */
+    ci?: "any" | "not-failing" | "passing" | null;
+    conflicts?: "review" | "skip" | null;
+    trigger?: "all" | "asked" | null;
+    askLabel?: string | null;
+    profile?: ReviewProfile;
+    /** The repository's own style and knobs; unset follows the global ones. */
+    goals?: { preset?: "thorough" | "balanced" | "lean" | "minimal"; cost?: number; quality?: number; speed?: number };
+    lenses?: string[];
+    verify?: boolean;
+    verifierRaise?: boolean;
+    verifyScope?: "all" | "serious";
+    deltaFirst?: boolean;
+    context?: "full" | "compact";
+    maxNits?: number;
+    threads?: { total?: number; major?: number; minor?: number };
+    /** How comments look: unset follows the global settings. */
+    severityStyle?: SeverityStyle;
+    labels?: LabelOverrides;
+    requestSelf?: RequestSelf;
+    commentLanguage?: string;
+  };
+  attend: { reReview: boolean; reReviewWho: ReReviewWho; mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }
 
 /** A crew mode task, as the daemon keeps it (tasks/<id>/state.json). */
@@ -350,7 +372,7 @@ export interface HarnessInfo {
 
 export interface Limits {
   limits: { maxConcurrentAgents?: number; agentTimeout: number; stallTimeout: number; fullTimeout: number; maxDiffLines: number; dailyRuns?: number };
-  schedule: { interval: number; offHoursInterval: number; peakHours: string; maxReviewsPerCycle: number; order: string };
+  schedule: { interval: number; offHoursInterval: number; peakHours: string; maxReviewsPerCycle: number; parallelReviews: number; order: string };
   review: { settle: number; ciMaxWait: number; maxFailures: number; lenses: string[]; policy: { allowApprove: boolean; requestChangesAt: string } };
   attend: { quiet: number; validateTimeout: number; maxPerCycle: number };
   harness: { default: string; verifier?: string; fallback?: string[] };
@@ -372,6 +394,47 @@ export interface BlockedItem {
   reason?: string;
   /** A red CI left to you after this many rounds in a row of fixes. */
   ciCapped?: number;
+}
+
+/** What the crew does with one open pull request (GET /api/reviews). */
+export interface QueueItem {
+  number: number;
+  title: string;
+  url: string;
+  author: string;
+  draft: boolean;
+  conflicts?: boolean;
+  ci?: "green" | "green-with-warnings" | "running" | "red" | "none" | "unknown";
+  state: "reviewing" | "queued" | "reviewed" | "skipped";
+  position?: number;
+  reason?: string;
+  retryAt?: number;
+  reviewedAt?: number;
+  result?: string;
+  resultUrl?: string;
+  forced: boolean;
+  canNow: boolean;
+  handsOff?: "marked" | "label";
+  updatedAt?: number;
+}
+
+export interface QueueRepo {
+  repo: string;
+  repoUrl: string;
+  mode: "inbox" | "auto";
+  paused: boolean;
+  me?: string;
+  trigger: "all" | "asked";
+  askLabel: string;
+  error?: string;
+  pulls: QueueItem[];
+}
+
+export interface ReviewQueue {
+  at: number;
+  perCycle: number;
+  parallel: number;
+  repos: QueueRepo[];
 }
 
 export interface PullsRepo {

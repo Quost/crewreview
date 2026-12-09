@@ -146,7 +146,7 @@ function TaskDetail({ k, catalog }: { k: TaskInfo; catalog?: SkillsCatalog }) {
           <ul className="steps">
             {k.plan.steps.map((s) => (
               <li key={s.id} className={`step-${s.status}`}>
-                <span className="mark" aria-label={s.status}>{MARK[s.status]}</span>
+                <span className="mark" aria-label={t.t(`web.tasks.step.${s.status}` as never)}>{MARK[s.status]}</span>
                 <div>
                   <strong>{s.title}</strong>
                   {s.detail && <p className="small">{s.detail}</p>}

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { GitSigning } from "@crewreview/core";
 import { identityArgs } from "./commit-identity.ts";
 import { git, gitOk } from "./git.ts";
+import { inMirrorTurn } from "./mirror.ts";
 
 /** Folder inside the worktree for the attendant's context. Excluded from commits. */
 export const ATTEND_DIR = ".crewreview-attend";
@@ -17,17 +18,21 @@ async function excludeAttendDir(mirror: string): Promise<void> {
 }
 
 /** A checkout of `sha` that belongs to Crewreview's mirror, never to your clones. */
-export async function addWorktree(mirror: string, sha: string, dir: string): Promise<string> {
-  await excludeAttendDir(mirror);
-  await mkdir(dirname(dir), { recursive: true });
-  await gitOk(["worktree", "add", "--detach", "--force", dir, sha], mirror);
-  return dir;
+export function addWorktree(mirror: string, sha: string, dir: string): Promise<string> {
+  return inMirrorTurn(mirror, async () => {
+    await excludeAttendDir(mirror);
+    await mkdir(dirname(dir), { recursive: true });
+    await gitOk(["worktree", "add", "--detach", "--force", dir, sha], mirror);
+    return dir;
+  });
 }
 
-export async function removeWorktree(mirror: string, dir: string): Promise<void> {
-  await git(["worktree", "remove", "--force", dir], mirror);
-  await rm(dir, { recursive: true, force: true });
-  await git(["worktree", "prune"], mirror);
+export function removeWorktree(mirror: string, dir: string): Promise<void> {
+  return inMirrorTurn(mirror, async () => {
+    await git(["worktree", "remove", "--force", dir], mirror);
+    await rm(dir, { recursive: true, force: true });
+    await git(["worktree", "prune"], mirror);
+  });
 }
 
 /** Paths changed in the worktree (tracked and new), outside the attendant's own folder. */

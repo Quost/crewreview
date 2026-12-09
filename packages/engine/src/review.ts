@@ -3,6 +3,11 @@ import { cpus } from "node:os";
 import { join } from "node:path";
 import {
   applyVerifier,
+  groupLenses,
+  planVerifier,
+  splitByLens,
+  type LensGroup,
+  type ReviewProfile,
   unreadFindings,
   requireScenario,
   checkEvidence,
@@ -29,13 +34,14 @@ import {
   type Usage,
   type Verdict,
   type VerdictPolicy,
+  type Limiter,
 } from "@crewreview/core";
 import type { FailureKind, Harness, HarnessEvent } from "@crewreview/harness";
 import { defaultConcurrency, type Config } from "./config.ts";
 import { buildContext, treeOracle, type ChangeContext } from "./context.ts";
 import type { Lens } from "./lenses.ts";
 import { isPickError } from "./harnesses.ts";
-import { lensPrompt, PROMPT_VERSION, verifierPrompt } from "./prompts.ts";
+import { groupPrompt, lensPrompt, PROMPT_VERSION, verifierPrompt } from "./prompts.ts";
 import { fixedSeat, type SeatChoice, type SeatPicker } from "./seats.ts";
 
 /** How many seats one lens or the verifier tries when each hits its usage limit. */
@@ -47,7 +53,8 @@ export type ReviewEvent =
   | { type: "context"; context: ChangeContext }
   | { type: "lens-start"; lens: string; harness: string; seat?: string }
   | { type: "agent"; role: string; event: HarnessEvent }
-  | { type: "lens-done"; result: LensResult }
+  /** `agent`: the agent that ran it, when one agent covered several lenses (its lens-start names it). */
+  | { type: "lens-done"; result: LensResult; agent?: string }
   | { type: "verifier-start"; harness: string; seat?: string }
   | { type: "verifier-done"; ok: boolean; dropped: number; downgraded: number; error?: string }
   | { type: "attendant-start"; harness: string; seat?: string }
@@ -69,6 +76,8 @@ export interface ReviewOptions {
   target: ReviewTarget;
   jobDir: string;
   lenses: Lens[];
+  /** The review profile: lean and solo run several lenses in one agent and verify only serious findings. Default: standard. */
+  profile?: ReviewProfile;
   /** True when the user picked a subset of lenses. */
   partial: boolean;
   harness: Harness;
@@ -93,11 +102,18 @@ export interface ReviewOptions {
   /** Head of the previous review, when this one looks at what changed since. */
   deltaFrom?: string;
   signal?: AbortSignal;
+  /**
+   * The crew's agent slots: each lens run and the verifier run holds one while it works, so reviews running side by
+   * side share limits.maxConcurrentAgents. Unset: this review alone runs that many at once.
+   */
+  slots?: Limiter;
   onEvent?: (e: ReviewEvent) => void;
 }
 
 export interface VerifierSummary {
   ran: boolean;
+  /** Not run on purpose: the profile verifies only blocker and major findings, and there were none. */
+  skipped?: boolean;
   harness?: string;
   /** The seat that ran it, when [roles] routes the verifier. */
   seat?: string;
@@ -182,7 +198,7 @@ function failedLens(lens: string, harness: string, durationMs: number, failure: 
 export async function runReview(o: ReviewOptions, version: string): Promise<ReviewReport> {
   const startedAt = new Date().toISOString();
   await mkdir(o.jobDir, { recursive: true });
-  const ctx = await buildContext({ ...o.target, jobDir: o.jobDir, extraContext: o.extraContext, guidelines: o.guidelines });
+  const ctx = await buildContext({ ...o.target, jobDir: o.jobDir, extraContext: o.extraContext, guidelines: o.guidelines, compact: o.config.review.context === "compact" });
   o.onEvent?.({ type: "context", context: ctx });
   if (ctx.files.length === 0) throw new ReviewError("no-changes", { base: o.target.base, head: o.target.branch });
   // Lines of files left out of the diff (a bundle, a generated file) aren't read, so they don't count.
@@ -195,9 +211,24 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
 
   const lenses = o.partial ? o.lenses : o.lenses.filter((l) => l.applies(ctx.files));
   const nonce = newNonce();
-  const promptCtx = { language: o.language, nonce, ...(ctx.reviewGuide ? { reviewGuide: ctx.reviewGuide } : {}) };
+  const profile = o.profile ?? "standard";
+  const groups = groupLenses(lenses.map((l) => l.id), profile);
+  const lensById = new Map(lenses.map((l) => [l.id, l]));
+  const promptCtx = {
+    language: o.language,
+    nonce,
+    ...(ctx.reviewGuide ? { reviewGuide: ctx.reviewGuide } : {}),
+    // Only when delta-first is on (the lean profiles by default) is a re-review narrowed to the delta; the others read the whole change as before.
+    ...(o.deltaFrom && (o.config.review.deltaFirst ?? (profile === "lean" || profile === "solo")) && o.extraContext?.["delta.patch"] ? { focusDelta: true } : {}),
+  };
   const oracle = treeOracle(ctx.headDir);
-  const concurrency = o.config.limits.maxConcurrentAgents ?? defaultConcurrency(cpus().length);
+  // With shared slots the pool is the limit: every lens may queue for one at once.
+  const concurrency = o.slots ? Math.max(1, groups.length) : (o.config.limits.maxConcurrentAgents ?? defaultConcurrency(cpus().length));
+  /** A slot of the shared pool, or undefined when the signal aborted while waiting. Without a pool: a no-op. */
+  const takeSlot = async (): Promise<(() => void) | undefined> => {
+    if (!o.slots) return () => {};
+    return o.slots.acquire(o.signal).catch(() => undefined);
+  };
   const run = { cwd: o.jobDir, access: "read" as const, timeoutMs: o.config.limits.agentTimeout, stallMs: o.config.limits.stallTimeout, signal: o.signal };
   const lensSeats = o.lensSeats ?? fixedSeat(o.harness, o.config);
   const verifySeats = o.verifySeats ?? fixedSeat(o.verifier ?? o.harness, o.config);
@@ -207,72 +238,102 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   let droppedUnread = 0;
   // What each agent answered, kept beside the report so a bad review can be looked into afterwards.
   const transcripts = new Map<string, string>();
-  const settled = await mapLimit(lenses, concurrency, async (lens): Promise<LensResult> => {
+  const settled = await mapLimit(groups, concurrency, async (group): Promise<LensResult[]> => {
     const tried: string[] = [];
-    let limited: LensResult | undefined;
+    let limited: LensResult[] | undefined;
     let retried = false;
     for (let attempt = 0; attempt < MAX_SEAT_TRIES; attempt++) {
-      const c = await lensSeats(tried);
+      const release = await takeSlot();
+      if (!release) return failedGroup(group, o.harness.id, 0, "aborted");
+      let c: Awaited<ReturnType<typeof lensSeats>>;
+      try {
+        c = await lensSeats(tried);
+      } catch (e) {
+        release();
+        throw e;
+      }
       // No seat left: the run that hit its limit says why; a pick that found none at all says that.
-      if (isPickError(c)) return limited ?? failedLens(lens.id, o.harness.id, 0, "unsupported", `no seat: ${c.error}`);
+      if (isPickError(c)) {
+        release();
+        return limited ?? failedGroup(group, o.harness.id, 0, "unsupported", `no seat: ${c.error}`);
+      }
       tried.push(c.seat);
       const seat = routed(c, !!o.lensSeats);
-      o.onEvent?.({ type: "lens-start", lens: lens.id, harness: c.harness.id, ...seat });
+      o.onEvent?.({ type: "lens-start", lens: group.id, harness: c.harness.id, ...seat });
       const r = await c.harness
-        .run({ ...run, prompt: lensPrompt(lens, promptCtx), model: c.model, effort: c.effort, onEvent: (event) => o.onEvent?.({ type: "agent", role: lens.id, event }) })
-        .finally(() => c.done());
+        .run({ ...run, prompt: groupPrompt2(group), model: c.model, effort: c.effort, onEvent: (event) => o.onEvent?.({ type: "agent", role: group.id, event }) })
+        .finally(() => {
+          c.done();
+          release();
+        });
       if (!r.ok && r.failure === "quota" && o.lensSeats) {
         c.limit(r.error ?? "quota");
-        limited = { ...failedLens(lens.id, c.harness.id, r.durationMs, "quota", r.error, r.usage), ...seat };
+        limited = failedGroup(group, c.harness.id, r.durationMs, "quota", r.error, r.usage, seat);
         continue;
       }
-      const result = lensResult(lens.id, c, seat, r);
+      const result = lensResult(group, c, seat, r);
       // A lens that timed out, stalled, crashed or answered garbage gets one more run on the same seat: a review with
       // a lens missing can't be trusted, and these failures are often passing.
-      if (result.status === "failed" && !retried && RETRYABLE.test(result.error ?? "") && !o.signal?.aborted) {
+      if (result.every((x) => x.status === "failed") && !retried && RETRYABLE.test(result[0]?.error ?? "") && !o.signal?.aborted) {
         retried = true;
         tried.pop();
         continue;
       }
       return result;
     }
-    return limited ?? failedLens(lens.id, o.harness.id, 0, "quota");
+    return limited ?? failedGroup(group, o.harness.id, 0, "quota");
   });
 
-  function lensResult(lensId: string, c: SeatChoice, seat: { seat?: string; model?: string }, r: Awaited<ReturnType<Harness["run"]>>): LensResult {
-    const lens = { id: lensId };
-    if (r.text) transcripts.set(lensId, r.text);
-    if (!r.ok) return { ...failedLens(lens.id, c.harness.id, r.durationMs, r.failure ?? "crash", r.error, r.usage), ...seat };
-    const parsed = parseLensOutput(extractJson(r.text));
-    if (!parsed) return { ...failedLens(lens.id, c.harness.id, r.durationMs, "parse", r.text.slice(0, 300), r.usage), ...seat };
-    const raw: Finding[] = parsed.findings.map((f, i) => ({ ...f, id: `${lens.id}-${i}`, lens: lens.id, lenses: [lens.id] }));
-    const ev = checkEvidence(raw, oracle);
-    droppedByEvidence += ev.dropped.length;
-    // A file the lens never got the diff of isn't a gap in its review.
-    const uncovered = parsed.uncovered.filter((p) => !leftOut.has(normalizeRepoPath(p) ?? p));
-    // A lens can't speak for a file it says it didn't review: decided here, not left to the model.
-    const unread = unreadFindings(requireScenario(ev.kept), parsed.uncovered);
-    droppedUnread += unread.dropped;
-    const coverage = parsed.coverage === "partial" && parsed.uncovered.length > 0 && uncovered.length === 0 ? "full" : parsed.coverage;
-    return {
-      lens: lens.id,
-      harness: c.harness.id,
-      status: ev.hallucinated ? "hallucinated" : "ok",
-      findings: unread.kept,
-      coverage,
-      uncovered,
-      // Said to hold or fail only with a real place: decided here, like the findings' evidence.
-      ...(parsed.checks.length ? { checks: settleChecks(parsed.checks, oracle) } : {}),
-      durationMs: r.durationMs,
-      usage: r.usage,
-      ...seat,
-    };
+  /** The prompt of a group: an ordinary lens prompt for a group of one, so those reviews don't change. */
+  function groupPrompt2(group: LensGroup): string {
+    const members = group.lenses.map((id) => lensById.get(id)!);
+    return members.length === 1 ? lensPrompt(members[0]!, promptCtx) : groupPrompt(members, promptCtx);
   }
 
-  const results: LensResult[] = settled.map((s, i) =>
-    s.status === "fulfilled" ? s.value : failedLens(lenses[i]!.id, o.harness.id, 0, "crash", String(s.reason)),
+  function failedGroup(group: LensGroup, harness: string, durationMs: number, failure: FailureKind | "parse", error?: string, usage?: Usage, seat: { seat?: string; model?: string } = {}): LensResult[] {
+    // The run's usage is counted once, on the first lens.
+    return group.lenses.map((id, i) => ({ ...failedLens(id, harness, durationMs, failure, error, i === 0 ? usage : undefined), ...seat }));
+  }
+
+  function lensResult(group: LensGroup, c: SeatChoice, seat: { seat?: string; model?: string }, r: Awaited<ReturnType<Harness["run"]>>): LensResult[] {
+    if (r.text) transcripts.set(group.id, r.text);
+    if (!r.ok) return failedGroup(group, c.harness.id, r.durationMs, r.failure ?? "crash", r.error, r.usage, seat);
+    const parsed = parseLensOutput(extractJson(r.text));
+    if (!parsed) return failedGroup(group, c.harness.id, r.durationMs, "parse", r.text.slice(0, 300), r.usage, seat);
+    // A file the lens never got the diff of isn't a gap in its review.
+    const uncovered = parsed.uncovered.filter((p) => !leftOut.has(normalizeRepoPath(p) ?? p));
+    const coverage = parsed.coverage === "partial" && parsed.uncovered.length > 0 && uncovered.length === 0 ? "full" : parsed.coverage;
+    // An agent that covered several lenses tagged each finding; the code decides which lens it counts for.
+    const byLens = splitByLens(parsed.findings, group.lenses);
+    // The checks go to the lens that asks for them (docs), else the first one.
+    const checksLens = group.lenses.find((id) => lensById.get(id)?.checks) ?? group.lenses[0]!;
+    return group.lenses.map((id, n): LensResult => {
+      const raw: Finding[] = (byLens.get(id) ?? []).map((f, i) => ({ ...f, id: `${id}-${i}`, lens: id, lenses: [id] }));
+      const ev = checkEvidence(raw, oracle);
+      droppedByEvidence += ev.dropped.length;
+      // A lens can't speak for a file it says it didn't review: decided here, not left to the model.
+      const unread = unreadFindings(requireScenario(ev.kept), parsed.uncovered);
+      droppedUnread += unread.dropped;
+      return {
+        lens: id,
+        harness: c.harness.id,
+        status: ev.hallucinated ? "hallucinated" : "ok",
+        findings: unread.kept,
+        coverage,
+        uncovered,
+        // Said to hold or fail only with a real place: decided here, like the findings' evidence.
+        ...(id === checksLens && parsed.checks.length ? { checks: settleChecks(parsed.checks, oracle) } : {}),
+        durationMs: r.durationMs,
+        usage: n === 0 ? r.usage : undefined,
+        ...seat,
+      };
+    });
+  }
+
+  const results: LensResult[] = settled.flatMap((s, i) =>
+    s.status === "fulfilled" ? s.value : failedGroup(groups[i]!, o.harness.id, 0, "crash", String(s.reason)),
   );
-  for (const r of results) o.onEvent?.({ type: "lens-done", result: r });
+  for (const g of groups) for (const r of results.filter((x) => g.lenses.includes(x.lens))) o.onEvent?.({ type: "lens-done", result: r, agent: g.id });
   if (results.length > 0 && results.every((r) => r.status === "failed")) {
     const kinds = new Set(results.map((r) => r.error?.split(":")[0] ?? "crash"));
     throw new ReviewError("all-lenses-failed", { failure: kinds.size === 1 ? [...kinds][0]! : "crash" });
@@ -282,7 +343,8 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   let findings = sortFindings(dedupeFindings(results.flatMap((r) => r.findings))).map((f, i) => ({ ...f, id: `F${i + 1}` }));
 
   const verifier: VerifierSummary = { ran: false, dropped: [], downgraded: 0 };
-  if (o.config.review.verifier && findings.length > 0) {
+  const plan = planVerifier({ enabled: o.config.review.verifier, profile, scope: o.config.review.verifyScope, findings });
+  if (plan.run) {
     await writeFile(
       join(ctx.ctxDir, "findings.json"),
       JSON.stringify(findings.map(({ id, path, line, endLine, severity, title, body, evidence, scenario, lenses: l }) => ({ id, path, line, endLine, severity, title, body, evidence, scenario, lenses: l })), null, 2),
@@ -291,8 +353,20 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     let ran: Awaited<ReturnType<Harness["run"]>> | undefined;
     let noSeat: string | undefined;
     for (let attempt = 0; attempt < MAX_SEAT_TRIES; attempt++) {
-      const c = await verifySeats(tried);
+      const release = await takeSlot();
+      if (!release) {
+        noSeat = "aborted";
+        break;
+      }
+      let c: Awaited<ReturnType<typeof verifySeats>>;
+      try {
+        c = await verifySeats(tried);
+      } catch (e) {
+        release();
+        throw e;
+      }
       if (isPickError(c)) {
+        release();
         noSeat = c.error;
         break;
       }
@@ -302,7 +376,10 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
       o.onEvent?.({ type: "verifier-start", harness: c.harness.id, ...seat });
       ran = await c.harness
         .run({ ...run, prompt: verifierPrompt(promptCtx), onEvent: (event) => o.onEvent?.({ type: "agent", role: "verifier", event }), model: c.model, effort: c.effort })
-        .finally(() => c.done());
+        .finally(() => {
+          c.done();
+          release();
+        });
       if (!ran.ok && ran.failure === "quota" && o.verifySeats) {
         c.limit(ran.error ?? "quota");
         continue;
@@ -328,10 +405,14 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     }
     verifier.usage = r.usage;
     o.onEvent?.({ type: "verifier-done", ok: verifier.ok, dropped: verifier.dropped.length, downgraded: verifier.downgraded, error: verifier.error });
-  } else if (o.config.review.verifier && findings.length === 0) {
+  } else if (plan.verified) {
     // Nothing to verify counts as verified: there is no claim to check.
     verifier.ran = true;
     verifier.ok = true;
+  } else if (o.config.review.verifier) {
+    // Findings were left unverified on purpose (lean and solo check only blocker and major): the verdict treats it
+    // as a verifier that didn't run, so such a review never approves and never requests changes it can't back.
+    verifier.skipped = true;
   }
 
   // Findings the discussion already covers aren't posted again, but they still count: a blocker that's still in

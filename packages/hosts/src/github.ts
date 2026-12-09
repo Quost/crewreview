@@ -256,6 +256,14 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
       return true;
     },
 
+    async requestReviewers(pr, users) {
+      const reviewers = [...new Set(users.map((u) => u.trim()).filter(Boolean))];
+      if (reviewers.length === 0) return false;
+      // GitHub adds to the list: people already asked stay.
+      await t.request("POST", `${base}/pulls/${pr.number}/requested_reviewers`, { body: { reviewers } });
+      return true;
+    },
+
     async setAutoMerge(pr, method, opts = {}) {
       const id = pr.nodeId ?? (await self.getPullRequest(pr.number)).nodeId;
       if (!id) throw new HostError("invalid", 0, `pull request #${pr.number} has no node id`);

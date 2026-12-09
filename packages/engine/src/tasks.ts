@@ -18,13 +18,13 @@ import {
 } from "@crewreview/core";
 import type { Harness, RunResult } from "@crewreview/harness";
 import { accountIdentity, createHost, gitAuthEnv, hostTransport, resolveAccountToken } from "@crewreview/hosts";
-import { languageName, matchLocale } from "@crewreview/i18n";
+import { createTranslator, languageName, matchLocale, type MessageKey, type Translator } from "@crewreview/i18n";
 import { runChecks, shorten } from "./attend.ts";
 import { git, gitOk } from "./git.ts";
 import { isPickError, pickReviewer, pickWriter, type PickError } from "./harnesses.ts";
 import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
 import { ensureMirror } from "./mirror.ts";
-import type { PrDeps, PrTarget } from "./pr.ts";
+import { commentTranslator, type PrDeps, type PrTarget } from "./pr.ts";
 import { buildPrompt, planPrompt } from "./prompts.ts";
 import { pickLimits } from "./quota.ts";
 import { runReview } from "./review.ts";
@@ -471,6 +471,7 @@ async function review(d: TaskDeps, x: PrTarget, rec0: TaskRecord, round: number)
       jobDir: join(taskDir(d, rec.id), "reviews", String(round)),
       lenses,
       partial: false,
+      profile: d.config.review.profile,
       harness,
       lensSeats: routed ? d.seats?.picker("review") : undefined,
       verifySeats: routed ? d.seats?.picker("verify") : undefined,
@@ -507,7 +508,7 @@ async function open(d: TaskDeps, x: PrTarget, rec0: TaskRecord): Promise<TaskRec
   const pushed = await pushHead(dir, rec.branch, gitAuthEnv(x.repo.ref, actor.token));
   if (!pushed.ok) return { ...rec, stage: "failed", error: `push: ${pushed.error}` };
   const title = rec.plan?.title ?? shorten(rec.text.split("\n")[0]!, 72);
-  const pr = await actor.host.openPullRequest({ head: rec.branch, base: rec.base, title: redactSecrets(title), body: redactSecrets(pullRequestBody(rec, d.version)) });
+  const pr = await actor.host.openPullRequest({ head: rec.branch, base: rec.base, title: redactSecrets(title), body: redactSecrets(pullRequestBody(rec, d.version, commentTranslator(x.repo, d.config, d.ui).t)) });
   d.onTask?.({ type: "opened", task: rec.id, url: pr.url });
   await logTask(d, rec.id, { type: "opened", url: pr.url, number: pr.number });
   await removeWorktree(mirror, dir).catch(() => {});
@@ -515,16 +516,17 @@ async function open(d: TaskDeps, x: PrTarget, rec0: TaskRecord): Promise<TaskRec
 }
 
 /** The pull request's description: the task, the plan as built, and what the crew's own review left. */
-export function pullRequestBody(rec: TaskRecord, version: string): string {
-  const lines = [rec.text, "", "### Plan", "", rec.plan?.summary ?? "", ""];
+export function pullRequestBody(rec: TaskRecord, version: string, t: Translator = createTranslator("en")): string {
+  const lines = [rec.text, "", `### ${t.t("task.pr.plan")}`, "", rec.plan?.summary ?? "", ""];
   for (const s of rec.plan?.steps ?? []) lines.push(`- [${s.status === "done" ? "x" : " "}] ${s.title}`);
-  if (rec.plan?.risks.length) lines.push("", "### Risks", "", ...rec.plan.risks.map((r) => `- ${r}`));
+  if (rec.plan?.risks.length) lines.push("", `### ${t.t("task.pr.risks")}`, "", ...rec.plan.risks.map((r) => `- ${r}`));
   if (rec.lastReview) {
-    lines.push("", "### Self-review", "", `${rec.lastReview.findings} finding(s) in the last round, ${rec.lastReview.blocking} blocking, after ${rec.reviewRounds} round(s).`);
+    const line = t.t("task.pr.selfReviewLine", { findings: t.tp("task.pr.findings", rec.lastReview.findings), blocking: rec.lastReview.blocking, rounds: t.tp("task.pr.rounds", rec.reviewRounds) });
+    lines.push("", `### ${t.t("task.pr.selfReview")}`, "", line);
     // What it found and didn't fix (minor ones, or what the rounds left): for the people who review it next.
-    if (rec.lastReview.items?.length) lines.push("", ...rec.lastReview.items.map((f) => `- ${f.severity} · \`${f.path}:${f.line}\` ${f.title}`));
+    if (rec.lastReview.items?.length) lines.push("", ...rec.lastReview.items.map((f) => `- ${t.t(`severity.${f.severity}` as MessageKey)} · \`${f.path}:${f.line}\` ${f.title}`));
   }
   const seats = [...new Set(rec.handoffs.map((h) => h.seat))];
-  lines.push("", `<sub>Planned, built and self-reviewed by Crewreview ${version}'s crew (${seats.join(", ")}). Merging stays with a person.</sub>`, makeMarker({ kind: "summary", ref: `task:${rec.id}`, version }));
+  lines.push("", `<sub>${t.t("task.pr.footer", { version, seats: seats.join(", ") })}</sub>`, makeMarker({ kind: "summary", ref: `task:${rec.id}`, version }));
   return lines.join("\n");
 }

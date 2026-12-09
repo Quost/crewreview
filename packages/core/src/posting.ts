@@ -1,7 +1,8 @@
+import type { ThreadCaps } from "./goals.ts";
 import { SEVERITIES, type Finding, type Severity } from "./model.ts";
 
 /** Why a finding the review produced isn't posted as its own comment. */
-export type LeftOutReason = "already-raised" | "over-nit-cap" | "no-evidence" | "unread" | "verifier";
+export type LeftOutReason = "already-raised" | "over-nit-cap" | "no-evidence" | "unread" | "verifier" | "over-thread-cap";
 
 /** One line of the summary: how many findings were left out for one reason. */
 export interface LeftOut {
@@ -26,6 +27,8 @@ export interface PostPlanInput {
   droppedByEvidence: number;
   /** Findings on files their own lens said it couldn't read. */
   droppedUnread: number;
+  /** Limits on inline threads beyond the nit cap. Unset: everything that matters is posted. */
+  caps?: ThreadCaps;
 }
 
 export interface PostPlan {
@@ -35,10 +38,38 @@ export interface PostPlan {
   unconfirmed: Finding[];
   /** Nits past the cap: listed once in the summary. */
   extraNits: Finding[];
+  /** Past a thread limit: listed as one line in the summary, never dropped from the verdict. */
+  extraThreads: Finding[];
   /** Raised before and still serious enough to name again (blocker and major), as one line each. */
   stillOpen: Finding[];
   /** What the post doesn't comment on, one entry per reason, in a fixed order. Empty reasons are left out. */
   leftOut: LeftOut[];
+}
+
+/**
+ * Which findings go past the thread limits. Blockers always get their thread. Majors and minors are cut to their own
+ * limit, then the total (blockers included) takes the most severe first; within a severity, the order they came in.
+ */
+export function overThreadCaps(findings: readonly Finding[], caps: ThreadCaps = {}): Finding[] {
+  const limit = (n: number | undefined) => (n === undefined ? Number.POSITIVE_INFINITY : Math.max(0, n));
+  const per: Partial<Record<Severity, number>> = { major: limit(caps.major), minor: limit(caps.minor) };
+  const seen: Partial<Record<Severity, number>> = {};
+  const over = new Set<Finding>();
+  const kept: Finding[] = [];
+  for (const f of findings) {
+    const n = (seen[f.severity] = (seen[f.severity] ?? 0) + 1);
+    if (n > (per[f.severity] ?? Number.POSITIVE_INFINITY)) over.add(f);
+    else kept.push(f);
+  }
+  let room = limit(caps.total) - kept.filter((f) => f.severity === "blocker").length;
+  for (const severity of SEVERITIES) {
+    if (severity === "blocker") continue;
+    for (const f of kept.filter((k) => k.severity === severity)) {
+      if (room > 0) room--;
+      else over.add(f);
+    }
+  }
+  return findings.filter((f) => over.has(f));
 }
 
 function bySeverity(list: readonly Finding[]): { severity: Severity; count: number }[] {
@@ -57,14 +88,18 @@ export function planPost(i: PostPlanInput): PostPlan {
   // A finding its own lens couldn't confirm is a question for the author, not a comment on a line stated as fact.
   const unconfirmed = i.findings.filter((f) => f.confidence === "low" && !extra.has(f));
   const asked = new Set(unconfirmed);
-  const posted = i.findings.filter((f) => !extra.has(f) && !asked.has(f));
+  const fresh = i.findings.filter((f) => !extra.has(f) && !asked.has(f));
+  const extraThreads = overThreadCaps(fresh, i.caps);
+  const over = new Set(extraThreads);
+  const posted = fresh.filter((f) => !over.has(f));
   const stillOpen = i.repeated.filter((f) => f.severity === "blocker" || f.severity === "major");
 
   const leftOut: LeftOut[] = [];
   if (i.repeated.length) leftOut.push({ reason: "already-raised", count: i.repeated.length, severities: bySeverity(i.repeated) });
   if (extraNits.length) leftOut.push({ reason: "over-nit-cap", count: extraNits.length, cap });
+  if (extraThreads.length) leftOut.push({ reason: "over-thread-cap", count: extraThreads.length, severities: bySeverity(extraThreads) });
   if (i.droppedByEvidence > 0) leftOut.push({ reason: "no-evidence", count: i.droppedByEvidence });
   if (i.droppedUnread > 0) leftOut.push({ reason: "unread", count: i.droppedUnread });
   if (i.verifierDropped > 0) leftOut.push({ reason: "verifier", count: i.verifierDropped });
-  return { posted, unconfirmed, extraNits, stillOpen, leftOut };
+  return { posted, unconfirmed, extraNits, extraThreads, stillOpen, leftOut };
 }

@@ -98,6 +98,12 @@ export interface HostAdapter {
   permission(user: string): Promise<Permission>;
   /** Ask these people to look again. Returns false where the host has no such call. */
   requestReReview(pr: PullRequest, users: string[]): Promise<boolean>;
+  /**
+   * Add these accounts to the pull request's requested reviewers, keeping the ones already there (so the crew's own
+   * account shows as on it). Unlike requestReReview it names accounts as given: the caller decides who. Returns false
+   * when nothing was asked (no accounts, or the host has no such call).
+   */
+  requestReviewers?(pr: PullRequest, users: string[]): Promise<boolean>;
   /** Refspec that fetches the pull request's head into `local`. */
   headRefspec(number: number, local: string): string;
   /** A comment on the pull request's conversation, not in a thread. */

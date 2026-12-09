@@ -73,3 +73,51 @@ describe("what a review posts and what it leaves out", () => {
     ]);
   });
 });
+
+describe("limits on inline threads", () => {
+  const many = [f("B1", "blocker"), f("M1", "major"), f("M2", "major"), f("m1", "minor"), f("m2", "minor"), f("m3", "minor"), f("n1", "nit")];
+
+  test("no limits post everything, as before", () => {
+    const plan = planPost({ ...base, findings: many });
+    expect(ids(plan.posted)).toHaveLength(7);
+    expect(plan.extraThreads).toEqual([]);
+    expect(plan.leftOut).toEqual([]);
+  });
+
+  test("a minor limit keeps the first ones and counts the rest in one line", () => {
+    const plan = planPost({ ...base, findings: many, caps: { minor: 1 } });
+    expect(ids(plan.extraThreads)).toEqual(["m2", "m3"]);
+    expect(ids(plan.posted)).toEqual(["B1", "M1", "M2", "m1", "n1"]);
+    expect(plan.leftOut).toEqual([{ reason: "over-thread-cap", count: 2, severities: [{ severity: "minor", count: 2 }] }]);
+  });
+
+  test("a major limit never touches blockers", () => {
+    const plan = planPost({ ...base, findings: many, caps: { major: 0 } });
+    expect(ids(plan.extraThreads)).toEqual(["M1", "M2"]);
+    expect(ids(plan.posted)).toContain("B1");
+  });
+
+  test("a total limit keeps blockers, then the most severe first", () => {
+    const plan = planPost({ ...base, findings: many, caps: { total: 3 } });
+    expect(ids(plan.posted)).toEqual(["B1", "M1", "M2"]);
+    expect(ids(plan.extraThreads)).toEqual(["m1", "m2", "m3", "n1"]);
+    expect(plan.leftOut[0]!.severities).toEqual([
+      { severity: "minor", count: 3 },
+      { severity: "nit", count: 1 },
+    ]);
+  });
+
+  test("blockers stay even when they alone pass the total", () => {
+    const plan = planPost({ ...base, findings: [f("B1", "blocker"), f("B2", "blocker"), f("M1", "major")], caps: { total: 1 } });
+    expect(ids(plan.posted)).toEqual(["B1", "B2"]);
+    expect(ids(plan.extraThreads)).toEqual(["M1"]);
+  });
+
+  test("unconfirmed findings and nits past their cap don't use up the limit", () => {
+    const plan = planPost({ ...base, maxNits: 0, caps: { total: 2 }, findings: [f("n1", "nit"), f("q1", "major", { confidence: "low" }), f("M1", "major"), f("M2", "major"), f("M3", "major")] });
+    expect(ids(plan.posted)).toEqual(["M1", "M2"]);
+    expect(ids(plan.unconfirmed)).toEqual(["q1"]);
+    expect(ids(plan.extraThreads)).toEqual(["M3"]);
+    expect(ids(plan.extraNits)).toEqual(["n1"]);
+  });
+});
