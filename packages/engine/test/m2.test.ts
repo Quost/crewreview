@@ -524,7 +524,7 @@ describe("cancelling, hands-off and the order of the reviews", () => {
 
   describe("parallel reviews share the crew's agent slots", () => {
     /** Wraps the fake agents: each run takes a while, and the runs in flight (overall and per pull request) are counted. */
-    function watched(inner: Harness, delay = 25) {
+    function watched(inner: Harness, delay = 25, hold?: { pr: number; until: number }) {
       const w = { active: 0, peak: 0, byPr: new Map<number, { first: number; last: number }>(), order: [] as number[] };
       const h = {
         ...inner,
@@ -536,6 +536,8 @@ describe("cancelling, hands-off and the order of the reviews", () => {
           w.byPr.set(n, t);
           if (!w.order.includes(n)) w.order.push(n);
           await new Promise((r) => setTimeout(r, delay));
+          // A slow runner may finish one review before the next reaches an agent: hold it until the other one has.
+          for (let i = 0; hold && n === hold.pr && !w.byPr.has(hold.until) && i < 500; i++) await new Promise((r) => setTimeout(r, 10));
           const r = await inner.run(req);
           t.last = Date.now();
           w.active--;
@@ -544,7 +546,7 @@ describe("cancelling, hands-off and the order of the reviews", () => {
       };
       return { w, h: h as never };
     }
-    const run = async (schedule: Record<string, unknown>, limits: Record<string, unknown>, numbers: number[]) => {
+    const run = async (schedule: Record<string, unknown>, limits: Record<string, unknown>, numbers: number[], hold?: { pr: number; until: number }) => {
       const sha = await pushPull(numbers[0]!, "discount");
       for (const n of numbers.slice(1)) await pushPull(n, "discount");
       const { d, repo, ref, harness } = await setup("inbox");
@@ -557,14 +559,14 @@ describe("cancelling, hands-off and the order of the reviews", () => {
         }
       }
       const host = new Slow(ref, numbers.map((n, i) => pr(n, sha, { createdAt: new Date(2026, 0, 1 + i).toISOString() })));
-      const { w, h } = watched(harness);
+      const { w, h } = watched(harness, 25, hold);
       const events: DaemonEvent[] = [];
       const r = await runCycle({ ...d, config, registry: new Map([["claude", h]]), skipsSaid: new Map() }, [repo], (e) => events.push(e), () => Date.now() + 3_600_000, async () => ({ repo, host, token: "t" }));
       return { w, events, r };
     };
 
     test("two reviews overlap, and they start in queue order", async () => {
-      const { w, events, r } = await run({ parallelReviews: 2 }, { maxConcurrentAgents: 8 }, [60, 61, 62]);
+      const { w, events, r } = await run({ parallelReviews: 2 }, { maxConcurrentAgents: 8 }, [60, 61, 62], { pr: 60, until: 61 });
       expect(r).toEqual({ reviewed: 3, waiting: 0 });
       expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([60, 61, 62]);
       // The two that start together reach their first agent in whichever order their look-ups end; the third waits for a slot.
