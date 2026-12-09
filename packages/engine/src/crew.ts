@@ -193,6 +193,9 @@ export interface PullItemView {
   blocked: BlockedItemView[];
 }
 
+/** The review criteria a repository may set for itself, over the global review.* ones. */
+type RepoCriteria = "ci" | "conflicts" | "trigger" | "askLabel";
+
 export class CrewDaemon {
   readonly startedAt = Date.now();
   private agents = new Map<string, LiveAgent>();
@@ -515,15 +518,21 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
+    patch: { review?: Partial<Pick<RepoEntry["review"], "mode" | "authors">> & { account?: string | null; allowApprove?: boolean | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
     if (idx === -1) return undefined;
     const entries = repos.map(({ ref: _ref, ...e }) => e);
     const e = entries[idx]!;
-    const { account, allowApprove, ...rest } = patch.review ?? {};
+    const { account, allowApprove, ci, conflicts, trigger, askLabel, ...rest } = patch.review ?? {};
     const review = { ...e.review, ...rest };
+    // The review criteria: a value for this repository, null to follow the setting for all of them (review.*).
+    const criteria = { ci, conflicts, trigger, askLabel };
+    for (const k of ["ci", "conflicts", "trigger", "askLabel"] as const) {
+      if (criteria[k] === null) delete review[k];
+      else if (criteria[k] !== undefined) (review as Record<string, unknown>)[k] = criteria[k];
+    }
     if (account === null) delete review.account;
     else if (account !== undefined) review.account = account;
     // null: back to the setting for every repository (review.policy.allowApprove).
@@ -576,6 +585,7 @@ export class CrewDaemon {
       "schedule.offHoursInterval": durationText(c.schedule.offHoursInterval),
       "schedule.peakHours": c.schedule.peakHours,
       "schedule.maxReviewsPerCycle": c.schedule.maxReviewsPerCycle,
+      "schedule.parallelReviews": c.schedule.parallelReviews,
       "schedule.keepAwake": c.schedule.keepAwake,
       "schedule.order": c.schedule.order,
       "limits.maxConcurrentAgents": c.limits.maxConcurrentAgents ?? null,

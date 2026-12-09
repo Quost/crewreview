@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { parseStatsDays } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { REVIEW_MODES } from "./repos.ts";
 
@@ -21,6 +21,32 @@ export interface ApiOptions {
   port?: number;
   stateDir: string;
   token?: string;
+}
+
+/**
+ * The review criteria of a repository from a request: a value to set, null (or "" for the label) to follow the
+ * global setting, absent to leave alone. A value that isn't one of the choices is an error, named by field.
+ */
+export function criteria(r: Record<string, unknown> | undefined): { values: Record<string, unknown> } | { error: string } {
+  const values: Record<string, unknown> = {};
+  if (!r) return { values };
+  const choice = (field: string, list: readonly string[]) => {
+    const v = r[field];
+    if (v === undefined) return true;
+    if (v !== null && !(typeof v === "string" && list.includes(v))) return false;
+    values[field] = v;
+    return true;
+  };
+  if (!choice("ci", CI_REQUIREMENTS)) return { error: "review.ci" };
+  if (!choice("conflicts", CONFLICT_POLICIES)) return { error: "review.conflicts" };
+  if (!choice("trigger", REVIEW_TRIGGERS)) return { error: "review.trigger" };
+  const label = r.askLabel;
+  if (label !== undefined) {
+    if (label === null || (typeof label === "string" && label.trim() === "")) values.askLabel = null;
+    else if (typeof label === "string" && label.trim().length <= 100 && !/[\r\n,]/.test(label)) values.askLabel = label.trim();
+    else return { error: "review.askLabel" };
+  }
+  return { values };
 }
 
 export function newToken(): string {
@@ -114,12 +140,15 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
           user = check.user;
         } else account = null;
       }
+      // Review criteria: a value for this repository, null to follow the setting for all of them.
+      const crit = criteria(b.review);
+      if ("error" in crit) return json({ error: "invalid", field: crit.error }, 400);
       // Automatic approvals: true or false for this repository, null to follow the setting for all of them.
       const approve = b.review?.allowApprove === null ? null : flag(b.review?.allowApprove);
       // Auto-merge: a method for this repository, null to follow the setting for all of them.
       const autoMerge = b.attend?.autoMerge === null ? null : pick(b.attend?.autoMerge, ["off", "squash", "merge", "rebase"] as const);
       const updated = await crew.updateRepo(repoMatch[1]!, {
-        review: { ...clean(review), ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}) },
+        review: { ...clean(review), ...crit.values, ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}) },
         attend: { ...clean(attend), ...(autoMerge !== undefined ? { autoMerge } : {}) },
         paused: flag(b.paused),
       });

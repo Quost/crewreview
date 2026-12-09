@@ -1,4 +1,4 @@
-import { reviewEligibility, type SkipReason } from "@crewreview/core";
+import { needsCi, reviewEligibility, type SkipReason } from "@crewreview/core";
 import { countRepos, hostTransport, resolveToken } from "@crewreview/hosts";
 import { connect, openInOrg, rulesFor } from "./daemon.ts";
 import type { PrDeps, PrTarget } from "./pr.ts";
@@ -72,7 +72,7 @@ export async function previewLink(
           ci: undefined,
         };
         let e = reviewEligibility(input);
-        if (e.eligible && rules.ciMaxWaitMs > 0 && ciCalls < MAX_CI_CALLS) {
+        if (e.eligible && needsCi(rules) && ciCalls < MAX_CI_CALLS) {
           ciCalls++;
           e = reviewEligibility({ ...input, ci: (await target.host.getChecks(pr)).state });
         }

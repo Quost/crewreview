@@ -29,6 +29,7 @@ import {
   type Usage,
   type Verdict,
   type VerdictPolicy,
+  type Limiter,
 } from "@crewreview/core";
 import type { FailureKind, Harness, HarnessEvent } from "@crewreview/harness";
 import { defaultConcurrency, type Config } from "./config.ts";
@@ -93,6 +94,11 @@ export interface ReviewOptions {
   /** Head of the previous review, when this one looks at what changed since. */
   deltaFrom?: string;
   signal?: AbortSignal;
+  /**
+   * The crew's agent slots: each lens run and the verifier run holds one while it works, so reviews running side by
+   * side share limits.maxConcurrentAgents. Unset: this review alone runs that many at once.
+   */
+  slots?: Limiter;
   onEvent?: (e: ReviewEvent) => void;
 }
 
@@ -197,7 +203,13 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   const nonce = newNonce();
   const promptCtx = { language: o.language, nonce, ...(ctx.reviewGuide ? { reviewGuide: ctx.reviewGuide } : {}) };
   const oracle = treeOracle(ctx.headDir);
-  const concurrency = o.config.limits.maxConcurrentAgents ?? defaultConcurrency(cpus().length);
+  // With shared slots the pool is the limit: every lens may queue for one at once.
+  const concurrency = o.slots ? Math.max(1, lenses.length) : (o.config.limits.maxConcurrentAgents ?? defaultConcurrency(cpus().length));
+  /** A slot of the shared pool, or undefined when the signal aborted while waiting. Without a pool: a no-op. */
+  const takeSlot = async (): Promise<(() => void) | undefined> => {
+    if (!o.slots) return () => {};
+    return o.slots.acquire(o.signal).catch(() => undefined);
+  };
   const run = { cwd: o.jobDir, access: "read" as const, timeoutMs: o.config.limits.agentTimeout, stallMs: o.config.limits.stallTimeout, signal: o.signal };
   const lensSeats = o.lensSeats ?? fixedSeat(o.harness, o.config);
   const verifySeats = o.verifySeats ?? fixedSeat(o.verifier ?? o.harness, o.config);
@@ -212,15 +224,29 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     let limited: LensResult | undefined;
     let retried = false;
     for (let attempt = 0; attempt < MAX_SEAT_TRIES; attempt++) {
-      const c = await lensSeats(tried);
+      const release = await takeSlot();
+      if (!release) return failedLens(lens.id, o.harness.id, 0, "aborted");
+      let c: Awaited<ReturnType<typeof lensSeats>>;
+      try {
+        c = await lensSeats(tried);
+      } catch (e) {
+        release();
+        throw e;
+      }
       // No seat left: the run that hit its limit says why; a pick that found none at all says that.
-      if (isPickError(c)) return limited ?? failedLens(lens.id, o.harness.id, 0, "unsupported", `no seat: ${c.error}`);
+      if (isPickError(c)) {
+        release();
+        return limited ?? failedLens(lens.id, o.harness.id, 0, "unsupported", `no seat: ${c.error}`);
+      }
       tried.push(c.seat);
       const seat = routed(c, !!o.lensSeats);
       o.onEvent?.({ type: "lens-start", lens: lens.id, harness: c.harness.id, ...seat });
       const r = await c.harness
         .run({ ...run, prompt: lensPrompt(lens, promptCtx), model: c.model, effort: c.effort, onEvent: (event) => o.onEvent?.({ type: "agent", role: lens.id, event }) })
-        .finally(() => c.done());
+        .finally(() => {
+          c.done();
+          release();
+        });
       if (!r.ok && r.failure === "quota" && o.lensSeats) {
         c.limit(r.error ?? "quota");
         limited = { ...failedLens(lens.id, c.harness.id, r.durationMs, "quota", r.error, r.usage), ...seat };
@@ -291,8 +317,20 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     let ran: Awaited<ReturnType<Harness["run"]>> | undefined;
     let noSeat: string | undefined;
     for (let attempt = 0; attempt < MAX_SEAT_TRIES; attempt++) {
-      const c = await verifySeats(tried);
+      const release = await takeSlot();
+      if (!release) {
+        noSeat = "aborted";
+        break;
+      }
+      let c: Awaited<ReturnType<typeof verifySeats>>;
+      try {
+        c = await verifySeats(tried);
+      } catch (e) {
+        release();
+        throw e;
+      }
       if (isPickError(c)) {
+        release();
         noSeat = c.error;
         break;
       }
@@ -302,7 +340,10 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
       o.onEvent?.({ type: "verifier-start", harness: c.harness.id, ...seat });
       ran = await c.harness
         .run({ ...run, prompt: verifierPrompt(promptCtx), onEvent: (event) => o.onEvent?.({ type: "agent", role: "verifier", event }), model: c.model, effort: c.effort })
-        .finally(() => c.done());
+        .finally(() => {
+          c.done();
+          release();
+        });
       if (!ran.ok && ran.failure === "quota" && o.verifySeats) {
         c.limit(ran.error ?? "quota");
         continue;

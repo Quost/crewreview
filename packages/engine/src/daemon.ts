@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_RULES, handsOff, orderWork, reviewEligibility, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
+import { DEFAULT_RULES, Limiter, needsCi, handsOff, orderWork, reviewEligibility, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
 import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolveToken, type HostAdapter } from "@crewreview/hosts";
 import { posterFor } from "./account.ts";
-import type { Config } from "./config.ts";
+import { defaultConcurrency, type Config } from "./config.ts";
 import { attendPullRequest, type AttendDeps, type AttendOutcome } from "./attend.ts";
 import { autoMergeStep, type AutoMergeEvent } from "./automerge.ts";
 import { reviewPullRequest, type PrDeps, type PrOutcome, type PrTarget } from "./pr.ts";
@@ -41,6 +42,10 @@ export function rulesFor(repo: LinkedRepo, config: Config): ReviewRules {
     reviewBots: repo.review.reviewBots,
     settleMs: config.review.settle,
     ciMaxWaitMs: config.review.ciMaxWait,
+    ci: repo.review.ci ?? config.review.ci,
+    conflicts: repo.review.conflicts ?? config.review.conflicts,
+    trigger: repo.review.trigger ?? config.review.trigger,
+    askLabel: repo.review.askLabel ?? config.review.askLabel,
     maxFailures: config.review.maxFailures,
   };
 }
@@ -239,7 +244,7 @@ export async function runCycle(
         };
         let e = reviewEligibility(input);
         // Only ask for CI when everything else says yes: it costs a request per pull request.
-        if (e.eligible && rules.ciMaxWaitMs > 0) e = reviewEligibility({ ...input, ci: (await target.host.getChecks(pr)).state });
+        if (e.eligible && needsCi(rules)) e = reviewEligibility({ ...input, ci: (await target.host.getChecks(pr)).state });
         if (!e.eligible) {
           // Said once per commit and reason: a draft skipped every few minutes isn't news.
           const said = `${pr.headSha}:${e.reason}`;
@@ -258,30 +263,53 @@ export async function runCycle(
   const queue = orderWork(due, d.config.schedule.order, (x) => ({ pr: x.pr, repo: x.target.repo.id, opened: when(x.pr.createdAt ?? "", x.firstSeen), updated: when(x.pr.updatedAt, x.firstSeen) }));
   let reviewed = 0;
   let dropped = 0;
-  for (const item of queue.slice(0, d.config.schedule.maxReviewsPerCycle)) {
-    if (d.signal?.aborted) break;
-    // You may have marked it (or labelled it on the host) since it was listed, while the reviews before it ran.
-    const off = handsOff({ marked: d.store.handsOff(item.target.repo.id, item.pr.number), labels: await freshLabels(item), skipLabels: item.target.repo.attend.skipLabels });
-    if (off) {
-      saySkip(d, log, item.target.repo.id, item.pr, off === "marked" ? "hands-off" : "label");
-      dropped++;
-      continue;
+  const items = queue.slice(0, d.config.schedule.maxReviewsPerCycle);
+  // One pool of agent slots for every review of this cycle: the cap is the crew's, not each review's.
+  const slots = d.agentSlots ?? new Limiter(d.config.limits.maxConcurrentAgents ?? defaultConcurrency(cpus().length));
+  let next = 0;
+  let stopped = false;
+  // Starting is one at a time and in queue order, even though the reviews then run side by side.
+  let gate: Promise<unknown> = Promise.resolve();
+  const claim = (): Promise<Due | undefined> => {
+    const p = gate.then(async () => {
+      while (!stopped && !d.signal?.aborted && next < items.length) {
+        const item = items[next++]!;
+        // You may have marked it (or labelled it on the host) since it was listed, while the reviews before it ran.
+        const off = handsOff({ marked: d.store.handsOff(item.target.repo.id, item.pr.number), labels: await freshLabels(item), skipLabels: item.target.repo.attend.skipLabels });
+        if (off) {
+          saySkip(d, log, item.target.repo.id, item.pr, off === "marked" ? "hands-off" : "label");
+          dropped++;
+          continue;
+        }
+        log({ type: "start", repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, sha: item.pr.headSha });
+        return item;
+      }
+      return undefined;
+    });
+    gate = p.catch(() => {});
+    return p;
+  };
+  const worker = async () => {
+    for (let item = await claim(); item; item = await claim()) {
+      const mode = item.target.repo.review.mode === "auto" ? "auto" : "inbox";
+      const job = { repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, kind: "review" as const };
+      let outcome: PrOutcome;
+      try {
+        outcome = await reviewPullRequest({ ...d, agentSlots: slots, onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, item.target, item.pr.number, mode);
+      } catch (err) {
+        // One pull request that can't be reviewed (a host hiccup, a comment it can't read) mustn't stop the rest.
+        failed(item.target.repo.id, err);
+        continue;
+      }
+      log({ type: "outcome", repo: item.target.repo.id, number: item.pr.number, outcome });
+      if (outcome.kind === "harness") {
+        stopped = true; // no reviewer available: no point starting the rest
+        continue;
+      }
+      reviewed++;
     }
-    log({ type: "start", repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, sha: item.pr.headSha });
-    const mode = item.target.repo.review.mode === "auto" ? "auto" : "inbox";
-    const job = { repo: item.target.repo.id, number: item.pr.number, title: item.pr.title, kind: "review" as const };
-    let outcome: PrOutcome;
-    try {
-      outcome = await reviewPullRequest({ ...d, onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, item.target, item.pr.number, mode);
-    } catch (err) {
-      // One pull request that can't be reviewed (a host hiccup, a comment it can't read) mustn't stop the rest.
-      failed(item.target.repo.id, err);
-      continue;
-    }
-    log({ type: "outcome", repo: item.target.repo.id, number: item.pr.number, outcome });
-    if (outcome.kind === "harness") break; // no reviewer available: no point trying the rest
-    reviewed++;
-  }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(d.config.schedule.parallelReviews, items.length)) }, worker));
   const waiting = Math.max(0, queue.length - reviewed - dropped);
   const checked = new Set([...active, ...repos.filter((r) => r.attend.mode !== "off")].map((r) => r.id));
   for (const id of offline) checked.delete(id);

@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { patchFingerprint, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewKnobs } from "@crewreview/core";
+import { patchFingerprint, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewKnobs } from "@crewreview/core";
 import { gitAuthEnv, type Checks, type HostAdapter, type Thread } from "@crewreview/hosts";
 import type { Harness } from "@crewreview/harness";
 import { createTranslator, languageName, matchLocale, type Translator } from "@crewreview/i18n";
@@ -38,6 +38,8 @@ export interface PrDeps {
   /** Set for the length of a job: takes the point of no return before publishing. False: cancelled, don't publish. */
   lock?: () => boolean;
   onEvent?: (e: ReviewEvent) => void;
+  /** The crew's agent slots, shared by the reviews running side by side (the daemon makes one per cycle). */
+  agentSlots?: Limiter;
   /** Like onEvent, with the job it belongs to (the daemon uses it for the live board). */
   onJobEvent?: (job: JobRef, e: ReviewEvent) => void;
   /** Usage limits: paused harnesses and today's agent runs. */
@@ -233,6 +235,7 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
         guidelines: repo.review.guidelines,
         deltaFrom,
         signal: d.signal,
+        slots: d.agentSlots,
         onEvent: d.onEvent,
       },
       d.version,

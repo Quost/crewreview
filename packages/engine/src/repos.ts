@@ -18,6 +18,14 @@ const ReviewSettings = z
     skipLabels: z.array(z.string()).default(DEFAULT_RULES.skipLabels),
     reviewDrafts: z.boolean().default(false),
     reviewBots: z.boolean().default(false),
+    /** Over review.ci: any, not-failing or passing. */
+    ci: z.enum(["any", "not-failing", "passing"]).optional(),
+    /** Over review.conflicts: review or skip. */
+    conflicts: z.enum(["review", "skip"]).optional(),
+    /** Over review.trigger: all, or asked (a review request for the crew's account, or the ask label). */
+    trigger: z.enum(["all", "asked"]).optional(),
+    /** Over review.askLabel. */
+    askLabel: z.string().trim().min(1).optional(),
     lenses: z.array(z.string()).optional(),
     commentLanguage: z.string().optional(),
     harness: z.string().optional(),

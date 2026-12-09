@@ -9,6 +9,7 @@ export const EDITABLE = {
   "schedule.offHoursInterval": "duration",
   "schedule.peakHours": "hours",
   "schedule.maxReviewsPerCycle": "count",
+  "schedule.parallelReviews": "count",
   "schedule.keepAwake": "flag",
   "schedule.order": "order",
   "limits.maxConcurrentAgents": "count?",

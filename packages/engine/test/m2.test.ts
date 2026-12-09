@@ -15,6 +15,8 @@ import {
   nextInterval,
   parseConfig,
   postReview,
+  criteria,
+  rulesFor,
   reviewPullRequest,
   JobControl,
   runCycle,
@@ -417,7 +419,7 @@ describe("cancelling, hands-off and the order of the reviews", () => {
     const shaB = await pushPull(45, "discount");
     const shaC = await pushPull(46, "discount");
     const { d, repo, ref, store, harness } = await setup("inbox");
-    const config = parseConfig({ review: { settle: "0s", lenses: ["correctness"] }, schedule: { maxReviewsPerCycle: 5 } });
+    const config = parseConfig({ review: { settle: "0s", lenses: ["correctness"] }, schedule: { maxReviewsPerCycle: 5, parallelReviews: 1 } });
     const host = new FakeHost(ref, [pr(44, shaA), pr(45, shaB), pr(46, shaC)]);
     // While the first review runs, you mark #45 in the dashboard and put the skip label on #46 at the host.
     const during = {
@@ -434,6 +436,116 @@ describe("cancelling, hands-off and the order of the reviews", () => {
     expect(events.filter((e) => e.type === "skip")).toMatchObject([{ number: 45, reason: "hands-off" }, { number: 46, reason: "label" }]);
     expect(r).toMatchObject({ reviewed: 1, waiting: 0 });
   }, 120_000);
+
+  describe("review criteria", () => {
+    test("a repository's own criteria win over the global ones; unset ones follow them", async () => {
+      const { repo } = await setup("inbox");
+      const config = parseConfig({ review: { ci: "passing", conflicts: "skip", trigger: "asked", askLabel: "ai" } });
+      expect(rulesFor(repo, config)).toMatchObject({ ci: "passing", conflicts: "skip", trigger: "asked", askLabel: "ai" });
+      const own = { ...repo, review: { ...repo.review, ci: "any" as const, trigger: "all" as const, askLabel: "bot" } };
+      expect(rulesFor(own, config)).toMatchObject({ ci: "any", conflicts: "skip", trigger: "all", askLabel: "bot" });
+      expect(rulesFor(repo, parseConfig({}))).toMatchObject({ ci: "any", conflicts: "review", trigger: "all", askLabel: "crewreview" });
+    });
+
+    test("the daemon asks for CI when ci needs it, even with no wait for running CI", async () => {
+      const sha = await pushPull(70, "discount");
+      const { d, repo, ref } = await setup("inbox");
+      const config = parseConfig({ review: { settle: "0s", ciMaxWait: "0s", ci: "not-failing", lenses: ["correctness"] } });
+      const host = new FakeHost(ref, [pr(70, sha)]);
+      host.getChecks = (async () => ({ state: "red", failing: [] })) as never;
+      const events: DaemonEvent[] = [];
+      await runCycle({ ...d, config, skipsSaid: new Map() }, [repo], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+      expect(events.filter((e) => e.type === "skip")).toMatchObject([{ number: 70, reason: "ci-failing" }]);
+      expect(events.some((e) => e.type === "start")).toBe(false);
+    });
+
+    test("a pull request nobody asked for is skipped; a conflicting one too when conflicts = skip", async () => {
+      const sha = await pushPull(71, "discount");
+      const { d, repo, ref } = await setup("inbox");
+      const config = parseConfig({ review: { settle: "0s", trigger: "asked", conflicts: "skip", lenses: ["correctness"] } });
+      const host = new FakeHost(ref, [pr(71, sha), pr(72, sha, { conflicts: true, requestedReviewers: ["Quost"] }), pr(73, sha, { requestedReviewers: ["quost"] })]);
+      const events: DaemonEvent[] = [];
+      await runCycle({ ...d, config, skipsSaid: new Map() }, [repo], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
+      expect(events.filter((e) => e.type === "skip").map((e) => [(e as { number: number }).number, (e as { reason: string }).reason])).toEqual([[71, "not-asked"], [72, "conflicts"]]);
+      expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([73]);
+    }, 60_000);
+
+    test("the API validates the criteria it is sent", () => {
+      expect(criteria(undefined)).toEqual({ values: {} });
+      expect(criteria({ ci: "passing", conflicts: "skip", trigger: "asked", askLabel: " ai " })).toEqual({ values: { ci: "passing", conflicts: "skip", trigger: "asked", askLabel: "ai" } });
+      expect(criteria({ ci: null, askLabel: "" })).toEqual({ values: { ci: null, askLabel: null } });
+      expect(criteria({ ci: "green" })).toEqual({ error: "review.ci" });
+      expect(criteria({ conflicts: true })).toEqual({ error: "review.conflicts" });
+      expect(criteria({ trigger: "some" })).toEqual({ error: "review.trigger" });
+      expect(criteria({ askLabel: "a\nb" })).toEqual({ error: "review.askLabel" });
+      expect(criteria({ askLabel: 3 })).toEqual({ error: "review.askLabel" });
+    });
+  });
+
+  describe("parallel reviews share the crew's agent slots", () => {
+    /** Wraps the fake agents: each run takes a while, and the runs in flight (overall and per pull request) are counted. */
+    function watched(inner: Harness, delay = 25) {
+      const w = { active: 0, peak: 0, byPr: new Map<number, { first: number; last: number }>(), order: [] as number[] };
+      const h = {
+        ...inner,
+        async run(req: RunRequest): Promise<RunResult> {
+          const n = Number(/-(\d+)-\d{4}-/.exec(req.cwd ?? "")?.[1]);
+          w.active++;
+          w.peak = Math.max(w.peak, w.active);
+          const t = w.byPr.get(n) ?? { first: Date.now(), last: 0 };
+          w.byPr.set(n, t);
+          if (!w.order.includes(n)) w.order.push(n);
+          await new Promise((r) => setTimeout(r, delay));
+          const r = await inner.run(req);
+          t.last = Date.now();
+          w.active--;
+          return r;
+        },
+      };
+      return { w, h: h as never };
+    }
+    const run = async (schedule: Record<string, unknown>, limits: Record<string, unknown>, numbers: number[]) => {
+      const sha = await pushPull(numbers[0]!, "discount");
+      for (const n of numbers.slice(1)) await pushPull(n, "discount");
+      const { d, repo, ref, harness } = await setup("inbox");
+      const config = parseConfig({ review: { settle: "0s", lenses: ["correctness", "tests", "security"] }, schedule: { maxReviewsPerCycle: 10, ...schedule }, limits });
+      // The first in the queue is the slowest to look up: starts must still happen in queue order.
+      class Slow extends FakeHost {
+        override async getPullRequest(n: number) {
+          await new Promise((r) => setTimeout(r, (numbers.length - numbers.indexOf(n)) * 15));
+          return super.getPullRequest(n);
+        }
+      }
+      const host = new Slow(ref, numbers.map((n, i) => pr(n, sha, { createdAt: new Date(2026, 0, 1 + i).toISOString() })));
+      const { w, h } = watched(harness);
+      const events: DaemonEvent[] = [];
+      const r = await runCycle({ ...d, config, registry: new Map([["claude", h]]), skipsSaid: new Map() }, [repo], (e) => events.push(e), () => Date.now() + 3_600_000, async () => ({ repo, host, token: "t" }));
+      return { w, events, r };
+    };
+
+    test("two reviews overlap, and they start in queue order", async () => {
+      const { w, events, r } = await run({ parallelReviews: 2 }, { maxConcurrentAgents: 8 }, [60, 61, 62]);
+      expect(r).toEqual({ reviewed: 3, waiting: 0 });
+      expect(events.filter((e) => e.type === "start").map((e) => (e as { number: number }).number)).toEqual([60, 61, 62]);
+      expect(w.order).toEqual([60, 61, 62]);
+      const a = w.byPr.get(60)!;
+      const b = w.byPr.get(61)!;
+      expect(b.first).toBeLessThan(a.last); // 61 began before 60 ended
+      expect(events.filter((e) => e.type === "outcome")).toHaveLength(3);
+    }, 120_000);
+
+    test("the agent cap holds across all the reviews at once", async () => {
+      const { w, r } = await run({ parallelReviews: 3 }, { maxConcurrentAgents: 2 }, [63, 64, 65]);
+      expect(r.reviewed).toBe(3);
+      expect(w.peak).toBe(2);
+    }, 120_000);
+
+    test("with one review at a time nothing overlaps", async () => {
+      const { w, r } = await run({ parallelReviews: 1 }, { maxConcurrentAgents: 8 }, [66, 67]);
+      expect(r.reviewed).toBe(2);
+      expect(w.byPr.get(67)!.first).toBeGreaterThanOrEqual(w.byPr.get(66)!.last);
+    }, 120_000);
+  });
 
   test("the hands-off label of a repository is attend.skipLabels, whatever review.skipLabels was saved with", async () => {
     const sha = await pushPull(47, "discount");

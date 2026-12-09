@@ -4,6 +4,16 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Reviews run in parallel.** `schedule.parallelReviews` (1 to 8, default 2, also on the Settings page) sets how many
+  pull requests are reviewed at once; they still start in queue order. `limits.maxConcurrentAgents` now caps the review
+  agents (lenses and verifiers) of the whole crew together, so reviews side by side share it instead of each taking
+  that many.
+- **More ways to decide what gets reviewed.** `ci` (`any`, `not-failing`, `passing`), `conflicts` (`review`, `skip`)
+  and `trigger` (`all`, `asked`, with `askLabel`, default `crewreview`) under `[review]`, and per repository under
+  `[repo.review]`. A pull request left out says why: "CI is failing", "has merge conflicts" or "nobody asked the crew".
+
 ## 0.33.0 — 2026-12-08
 
 ### Added

@@ -350,7 +350,7 @@ export interface HarnessInfo {
 
 export interface Limits {
   limits: { maxConcurrentAgents?: number; agentTimeout: number; stallTimeout: number; fullTimeout: number; maxDiffLines: number; dailyRuns?: number };
-  schedule: { interval: number; offHoursInterval: number; peakHours: string; maxReviewsPerCycle: number; order: string };
+  schedule: { interval: number; offHoursInterval: number; peakHours: string; maxReviewsPerCycle: number; parallelReviews: number; order: string };
   review: { settle: number; ciMaxWait: number; maxFailures: number; lenses: string[]; policy: { allowApprove: boolean; requestChangesAt: string } };
   attend: { quiet: number; validateTimeout: number; maxPerCycle: number };
   harness: { default: string; verifier?: string; fallback?: string[] };

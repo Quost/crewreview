@@ -55,6 +55,7 @@ export function SettingsCard({ version }: { version: number }) {
         { key: "schedule.offHoursInterval", kind: "duration", label: t.t("web.settings.offHours"), help: t.t("web.settings.help.offHours") },
         { key: "schedule.peakHours", kind: "hours", label: t.t("web.limits.peak"), help: t.t("web.settings.help.peak") },
         { key: "schedule.maxReviewsPerCycle", kind: "count", label: t.t("web.settings.reviewsPerCycle"), help: t.t("web.settings.help.reviewsPerCycle") },
+        { key: "schedule.parallelReviews", kind: "count", label: t.t("web.settings.parallelReviews"), help: t.t("web.settings.help.parallelReviews") },
         { key: "attend.maxPerCycle", kind: "count", label: t.t("web.settings.answersPerCycle"), help: t.t("web.settings.help.answersPerCycle") },
         { key: "schedule.order", kind: "order", label: t.t("web.settings.order"), help: t.t("web.settings.help.order") },
         { key: "schedule.keepAwake", kind: "flag", label: t.t("web.settings.keepAwake"), help: t.t("web.settings.help.keepAwake") },
