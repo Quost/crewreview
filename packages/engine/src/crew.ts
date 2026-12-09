@@ -21,6 +21,7 @@ import { PullFactsCache } from "./pull-status.ts";
 import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
+import { saveToDownloads } from "./save-download.ts";
 import { createTechReport, type TechReportOptions, type TechReportResult } from "./tech-report.ts";
 import { builtinSkills } from "./skills.ts";
 import { readStats } from "./stats.ts";
@@ -1153,6 +1154,12 @@ export class CrewDaemon {
   async techReport(opts: TechReportOptions = {}): Promise<TechReportResult> {
     const o = this.o;
     return createTechReport({ dirs: o.dirs, config: o.config, version: o.version, store: o.store, conformance: o.conformance, registry: o.registry, repos: await this.repos() }, opts);
+  }
+
+  /** The same report, written into the Downloads folder under a name that isn't taken. Resolves to the path. */
+  async saveTechReport(opts: TechReportOptions = {}): Promise<string> {
+    const r = await this.techReport(opts);
+    return saveToDownloads(r.fileName, r.markdown);
   }
 
   limits() {
