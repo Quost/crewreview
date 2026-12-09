@@ -1,3 +1,4 @@
+import type { ReviewProfile } from "@crewreview/core/profiles";
 // Talks to the local daemon. The token arrives once in the URL fragment and stays in this tab only.
 
 const KEY = "crewreview.token";
@@ -137,7 +138,7 @@ export interface Repo {
   /** Linked but left alone: no reviews or answers until resumed. */
   paused?: boolean;
   /** `account`: reviews post as this account (a gh login, or env:VARIABLE) instead of you. `allowApprove` unset: the setting for all. */
-  review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; account?: string; allowApprove?: boolean };
+  review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; account?: string; allowApprove?: boolean; profile?: ReviewProfile };
   attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }
 

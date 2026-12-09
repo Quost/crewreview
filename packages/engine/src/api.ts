@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { parseStatsDays } from "@crewreview/core";
+import { parseStatsDays, REVIEW_PROFILES } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { REVIEW_MODES } from "./repos.ts";
 
@@ -115,11 +115,12 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
         } else account = null;
       }
       // Automatic approvals: true or false for this repository, null to follow the setting for all of them.
+      const profile = b.review?.profile === null ? null : pick(b.review?.profile, REVIEW_PROFILES);
       const approve = b.review?.allowApprove === null ? null : flag(b.review?.allowApprove);
       // Auto-merge: a method for this repository, null to follow the setting for all of them.
       const autoMerge = b.attend?.autoMerge === null ? null : pick(b.attend?.autoMerge, ["off", "squash", "merge", "rebase"] as const);
       const updated = await crew.updateRepo(repoMatch[1]!, {
-        review: { ...clean(review), ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}) },
+        review: { ...clean(review), ...(account !== undefined ? { account } : {}), ...(approve !== undefined ? { allowApprove: approve } : {}), ...(profile !== undefined ? { profile } : {}) },
         attend: { ...clean(attend), ...(autoMerge !== undefined ? { autoMerge } : {}) },
         paused: flag(b.paused),
       });

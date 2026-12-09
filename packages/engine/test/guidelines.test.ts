@@ -47,7 +47,7 @@ afterAll(async () => {
 });
 
 describe("project rules for the reviewers", () => {
-  test("a long AGENTS.md is read whole, rule folders and the paths a repository names come along", async () => {
+  test("a long AGENTS.md is cut with a note to read the rest in ./head/, rule folders and the paths a repository names come along", async () => {
     const base = await sh(["rev-parse", "HEAD~1"]);
     const head = await sh(["rev-parse", "HEAD"]);
     const ctx = await buildContext({
@@ -60,10 +60,12 @@ describe("project rules for the reviewers", () => {
       rulesRef: base,
       guidelines: ["docs/review.md", "docs/rules", "../outside.md", "/etc/passwd", "missing.md"],
     });
-    expect(ctx.guidelines).toEqual(["AGENTS.md", "docs/review.md", "docs/rules/adr.md", ".kiro/steering/workflow.md"]);
-    expect(ctx.guidelinesCut).toEqual([]);
+    expect(ctx.guidelines).toEqual(["AGENTS.md", ".kiro/steering/workflow.md", "docs/review.md", "docs/rules/adr.md"]);
+    expect(ctx.guidelinesCut).toEqual(["AGENTS.md"]);
     const text = await readFile(join(root, "job", "ctx", "guidelines.md"), "utf8");
-    expect(text).toContain("LAST RULE: money is integer cents.");
+    expect(text.length).toBeLessThan(26_000);
+    expect(text).toContain("Read the rest in ./head/");
+    expect(text).not.toContain("LAST RULE: money is integer cents.");
     expect(text).toContain("ticket number");
     expect(text).not.toContain("not a rule file");
   });

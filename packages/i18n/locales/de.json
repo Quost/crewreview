@@ -1146,5 +1146,15 @@
   "web.settings.help.gitSigningKey": "Eine Schlüssel-ID (GPG, X.509) oder der Pfad eines öffentlichen SSH-Schlüssels. Damit wird jeder Commit signiert. Verlangt der Branch eines Repositorys signierte Commits, macht Crewreview ohne ihn keinen Commit, und die Runde sagt es.",
   "web.settings.help.gitFormat": "gpg.format: openpgp, ssh oder x509. Leer: Standard von git, openpgp. Nimm ssh, wenn der Schlüssel ein SSH-Schlüssel ist.",
   "web.settings.help.gitSign": "Wenn ein Schlüssel gesetzt ist: signiert. An: signiert auch ohne Schlüssel (git nimmt seinen Standard). Aus: signiert nie, auch mit Schlüssel.",
-  "web.settings.help.gitProgram": "Das Programm, das signiert: gpg.program, bei Format ssh gpg.ssh.program (zum Beispiel ssh-keygen). Leer: Standard von git."
+  "web.settings.help.gitProgram": "Das Programm, das signiert: gpg.program, bei Format ssh gpg.ssh.program (zum Beispiel ssh-keygen). Leer: Standard von git.",
+  "web.settings.profile": "Review-Profil",
+  "web.settings.help.profile": "Wie viel jedes Review leistet. Standard: ein Agent pro Linse und ein Prüfer für jeden Befund. Schnell: lässt die Linsen für Verträge und Doku aus. Gate: Standard, und es gibt nur ein vertrauenswürdiges Review frei. Schlank: zwei Agenten (Code, Design) teilen sich das Lesen der Änderung, und der Prüfer läuft nur bei blockierenden und schweren Befunden, bei etwa einem Drittel der Kosten von Standard und mit geringem Verlust. Solo: ein einziger Agent deckt alle Linsen in einem Durchgang ab, am günstigsten, mit etwas weniger Tiefe pro Linse. Jedes Repository kann sein eigenes wählen.",
+  "web.profile.fast": "Schnell",
+  "web.profile.standard": "Standard",
+  "web.profile.gate": "Gate",
+  "web.profile.lean": "Schlank (günstiger)",
+  "web.profile.solo": "Solo (am günstigsten)",
+  "web.repos.profile": "Review-Profil",
+  "web.repos.profileHint": "Schlank nutzt zwei Agenten statt einem pro Linse und prüft nur blockierende und schwere Befunde. Solo nutzt einen Agenten für alle Linsen: am günstigsten, mit etwas weniger Tiefe pro Linse. Wie die Einstellungen: folgt dem Review-Profil in den Einstellungen für alle Repositories.",
+  "web.repos.profileDefault": "Wie die Einstellungen"
 }

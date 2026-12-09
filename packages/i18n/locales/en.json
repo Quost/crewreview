@@ -1146,5 +1146,15 @@
   "web.settings.help.gitSigningKey": "A key id (GPG, X.509) or the path of an SSH public key. Setting it signs every commit. A repository whose branch requires signed commits gets no commit from Crewreview without it, and the round says so.",
   "web.settings.help.gitFormat": "gpg.format: openpgp, ssh or x509. Empty: git's default, openpgp. Use ssh when the key is an SSH key.",
   "web.settings.help.gitSign": "When a key is set: sign. On: sign even without a key (git picks its default). Off: never sign, even with a key.",
-  "web.settings.help.gitProgram": "The program that signs: gpg.program, or gpg.ssh.program when the format is ssh (for example ssh-keygen). Empty: git's default."
+  "web.settings.help.gitProgram": "The program that signs: gpg.program, or gpg.ssh.program when the format is ssh (for example ssh-keygen). Empty: git's default.",
+  "web.settings.profile": "Review profile",
+  "web.settings.help.profile": "How much each review does. Standard: one agent per lens plus a verifier for every finding. Fast: skips the contracts and docs lenses. Gate: standard, and it approves only a trusted review. Lean: two agents (code, design) share the reading of the change and the verifier runs only for blocker and major findings, so it costs about a third of standard with little loss. Solo: one agent covers every lens in a single reading, the cheapest, with a bit less depth per lens. A repository can choose its own.",
+  "web.profile.fast": "Fast",
+  "web.profile.standard": "Standard",
+  "web.profile.gate": "Gate",
+  "web.profile.lean": "Lean (cheaper)",
+  "web.profile.solo": "Solo (cheapest)",
+  "web.repos.profile": "Review profile",
+  "web.repos.profileHint": "Lean runs two agents instead of one per lens and verifies only blocker and major findings. Solo runs one agent for all lenses: the cheapest, with a bit less depth per lens. Like the settings: follows the review profile in the settings for all repositories.",
+  "web.repos.profileDefault": "Like the settings"
 }

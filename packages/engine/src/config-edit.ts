@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
+import { REVIEW_PROFILES, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -19,6 +19,7 @@ export const EDITABLE = {
   "limits.dailyRuns": "count?",
   "review.settle": "duration",
   "review.ciMaxWait": "duration",
+  "review.profile": "profile",
   "review.policy.allowApprove": "flag",
   "attend.quiet": "duration",
   "attend.maxPerCycle": "count",
@@ -75,6 +76,9 @@ export function tomlFor(key: EditableKey, value: unknown): string | undefined {
       return String(value);
     case "order":
       if (!WORK_ORDERS.includes(value as never)) throw new Error(`${key}: one of ${WORK_ORDERS.join(", ")}`);
+      return JSON.stringify(value);
+    case "profile":
+      if (!REVIEW_PROFILES.includes(value as never)) throw new Error(`${key}: one of ${REVIEW_PROFILES.join(", ")}`);
       return JSON.stringify(value);
     case "format":
       if (!["openpgp", "ssh", "x509"].includes(String(value))) throw new Error(`${key}: openpgp, ssh or x509`);

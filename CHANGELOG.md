@@ -4,6 +4,18 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Cheaper reviews: the `lean` and `solo` profiles.** `lean` runs two agents (code: correctness, contracts, security,
+  tests; design: architecture, ui, docs) instead of one per lens, and `solo` runs one agent for every lens. Both run the
+  verifier only when a finding is a blocker or major, and on a re-review they start from the changes since the last
+  one. Pick them in Settings or per repository; the default stays `standard`.
+
+### Changed
+
+- The project rules, the callers, the docs and the history that agents read are capped (rules at 24 KB, nearest the
+  changed files first); what is left out is named, with where to read it in `./head/`. This applies to every profile.
+
 ## 0.33.0 — 2026-12-08
 
 ### Added
