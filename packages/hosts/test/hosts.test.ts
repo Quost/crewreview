@@ -193,11 +193,55 @@ for (const make of [github, gitlab]) {
       } else expect(asked).toBe(false);
     });
 
+    test("requestReviewers adds the account asked and nothing for an empty list", async () => {
+      const s = make();
+      const pr = await s.host.getPullRequest(7);
+      expect(await s.host.requestReviewers!(pr, [])).toBe(false);
+      expect(s.calls.filter((c) => c.method === "POST" || c.method === "PUT")).toHaveLength(0);
+    });
+
     test("head refspec", () => {
       expect(make().host.headRefspec(7, "refs/crewreview/head")).toContain("/7/head:refs/crewreview/head");
     });
   });
 }
+
+describe("requesting reviewers", () => {
+  test("GitHub: posts the accounts, unlike a re-review it does not filter the crew's own", async () => {
+    const s = github();
+    const pr = await s.host.getPullRequest(7);
+    expect(await s.host.requestReviewers!(pr, ["quost", " quost ", "bia"])).toBe(true);
+    const call = s.calls.find((c) => c.path.endsWith("/pulls/7/requested_reviewers"))!;
+    expect(call.method).toBe("POST");
+    expect(call.body).toEqual({ reviewers: ["quost", "bia"] });
+  });
+
+  test("GitLab: adds the account to the reviewers already there (the API replaces the list)", async () => {
+    const p = "/projects/acme%2Fshop";
+    const s = gitlab({
+      [`GET ${p}/merge_requests/7`]: { iid: 7, title: "t", author: { username: "ana" }, state: "opened", sha: "h7", source_branch: "s", target_branch: "main", labels: [], reviewers: [{ id: 11, username: "bia" }] },
+      "GET /users?username=quost": [{ id: 5, username: "quost" }, { id: 6, username: "quost2" }],
+      [`PUT ${p}/merge_requests/7`]: { iid: 7 },
+    });
+    const pr = await s.host.getPullRequest(7);
+    expect(await s.host.requestReviewers!(pr, ["quost"])).toBe(true);
+    const put = s.calls.find((c) => c.method === "PUT")!;
+    expect(put.path).toBe(`${p}/merge_requests/7`);
+    expect(put.body).toEqual({ reviewer_ids: [11, 5] });
+  });
+
+  test("GitLab: already a reviewer, or no such user: nothing is sent", async () => {
+    const p = "/projects/acme%2Fshop";
+    const s = gitlab({
+      [`GET ${p}/merge_requests/7`]: { iid: 7, title: "t", author: { username: "ana" }, state: "opened", sha: "h7", source_branch: "s", target_branch: "main", labels: [], reviewers: [{ id: 5, username: "Quost" }] },
+      "GET /users?username=ghost": [],
+    });
+    const pr = await s.host.getPullRequest(7);
+    expect(await s.host.requestReviewers!(pr, ["quost"])).toBe(false);
+    expect(await s.host.requestReviewers!(pr, ["ghost"])).toBe(false);
+    expect(s.calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+  });
+});
 
 describe("host-specific behavior", () => {
   test("GitHub: your own pull request gets a comment, never an approval", async () => {

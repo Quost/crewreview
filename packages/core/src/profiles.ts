@@ -1,3 +1,4 @@
+import { mergeLabels, type LabelOverrides, type SeverityStyle } from "./labels.ts";
 import type { Severity } from "./model.ts";
 import type { VerdictPolicy } from "./verdict.ts";
 
@@ -11,7 +12,6 @@ import type { VerdictPolicy } from "./verdict.ts";
  */
 export const REVIEW_PROFILES = ["fast", "standard", "gate", "lean", "solo"] as const;
 export type ReviewProfile = (typeof REVIEW_PROFILES)[number];
-export type SeverityStyle = "crewreview" | "signs";
 
 export interface ReviewKnobs {
   profile: ReviewProfile;
@@ -19,6 +19,8 @@ export interface ReviewKnobs {
   verifierRaise: boolean;
   policy: VerdictPolicy;
   severityStyle: SeverityStyle;
+  /** What was changed about the icons and names in posts (see review.labels). */
+  labels: LabelOverrides;
   maxNits: number;
 }
 
@@ -32,6 +34,7 @@ export interface RepoReviewKnobs {
   /** Above this many changed lines, no automatic approval. */
   approveMaxChangedLines?: number;
   severityStyle?: SeverityStyle;
+  labels?: LabelOverrides;
   maxNits?: number;
 }
 
@@ -52,6 +55,7 @@ export function resolveReview(global: ReviewKnobs, repo: RepoReviewKnobs = {}): 
     verifierRaise: global.verifierRaise,
     policy,
     severityStyle: repo.severityStyle ?? global.severityStyle,
+    labels: mergeLabels(global.labels, repo.labels),
     maxNits: repo.maxNits ?? global.maxNits,
   };
   if (profile === "fast") {
