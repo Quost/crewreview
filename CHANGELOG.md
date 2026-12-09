@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.34.0 — 2026-12-09
+
 ### Added
 
 - **A simple way to set how the crew reviews.** The Limits page has a new Review style card. Pick a ready-made style
