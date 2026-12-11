@@ -34,6 +34,7 @@ export type VerdictReason =
   | "ci-not-green"
   | "diff-too-large"
   | "verifier-missing"
+  | "verifier-skipped"
   | "not-trusted"
   | "clean";
 
@@ -43,6 +44,8 @@ export interface VerdictInput {
   ci: CiState;
   changedLines: number;
   verifierRan: boolean;
+  /** The verifier was left out on purpose (only minor findings), as opposed to one that failed to run. */
+  verifierSkipped?: boolean;
   /** Only some lenses were asked to run (e.g. `--lens security`). */
   partial: boolean;
   /** The review's trust, for policies that approve only a trusted one. */
@@ -91,7 +94,7 @@ export function decideVerdict(input: VerdictInput, policy: VerdictPolicy = DEFAU
   if (input.partial) reasons.push("partial-review");
   if (!(input.ci === "green" || input.ci === "none")) reasons.push("ci-not-green");
   if (input.changedLines > policy.approveMaxChangedLines) reasons.push("diff-too-large");
-  if (!input.verifierRan) reasons.push("verifier-missing");
+  if (!input.verifierRan) reasons.push(input.verifierSkipped ? "verifier-skipped" : "verifier-missing");
   if (policy.requireTrusted && input.trust?.level !== "trusted") reasons.push("not-trusted");
 
   if (reasons.length === 0) return { event: "approve", reasons: ["clean"], counts };

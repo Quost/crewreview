@@ -18,6 +18,7 @@ export type TrustReason =
   | "lens-failed"
   | "files-unread"
   | "verifier-missing"
+  | "verifier-skipped"
   | "some-lenses"
   | "ci-pending";
 
@@ -30,6 +31,8 @@ export interface TrustInput {
   /** Above this, no review stands for the change. */
   maxChangedLines: number;
   verifierRan: boolean;
+  /** The verifier was left out on purpose (only minor findings), as opposed to one that failed to run. */
+  verifierSkipped?: boolean;
   /** Only some lenses were asked for. */
   partial: boolean;
 }
@@ -50,7 +53,7 @@ export function trustLevel(i: TrustInput): Trust {
   if (i.findings.some((f) => f.severity === "major")) partial.push("major-open");
   if (i.lenses.some((l) => l.status === "failed" || l.status === "hallucinated" || (l.coverage === "partial" && l.uncovered.length === 0))) partial.push("lens-failed");
   if (unreviewedFiles(i.lenses).length) partial.push("files-unread");
-  if (!i.verifierRan) partial.push("verifier-missing");
+  if (!i.verifierRan) partial.push(i.verifierSkipped ? "verifier-skipped" : "verifier-missing");
   if (i.partial) partial.push("some-lenses");
   if (i.ci === "running" || i.ci === "unknown") partial.push("ci-pending");
   return partial.length ? { level: "partial", reasons: partial } : { level: "trusted", reasons: [] };

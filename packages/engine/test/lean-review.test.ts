@@ -102,7 +102,9 @@ describe("lean review", () => {
     expect(minors.r.findings).toHaveLength(2);
     // Unverified: never an approval, even when the policy would allow one for minors.
     expect(minors.r.verdict.event).toBe("comment");
-    expect(minors.r.verdict.reasons).toContain("verifier-missing");
+    expect(minors.r.verdict.reasons).toContain("verifier-skipped");
+    expect(minors.r.verdict.reasons).not.toContain("verifier-missing");
+    expect(minors.r.trust).toEqual({ level: "partial", reasons: ["verifier-skipped"] });
 
     const major = await review("lean", (req) => (isVerifier(req) ? verifyAll(req) : req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("blocker", "correctness")] }) : JSON.stringify({ findings: [] })));
     expect(major.h.prompts).toHaveLength(3);

@@ -265,6 +265,13 @@ describe("verdict", () => {
     expect(v.event).toBe("request_changes");
   });
 
+  test("a verifier skipped on purpose says so, and still never approves", () => {
+    const base = { findings: [finding({ severity: "minor" })], lenses: [okLens()], ci: "green" as const, changedLines: 10, verifierRan: false, partial: false };
+    const policy = { requestChangesAt: "blocker" as const, allowApprove: true, approveBlockedAt: "major" as const, approveMaxChangedLines: 1500, requireVerifier: true };
+    expect(decideVerdict({ ...base, verifierSkipped: true }, policy)).toMatchObject({ event: "comment", reasons: ["verifier-skipped"] });
+    expect(decideVerdict(base, policy)).toMatchObject({ event: "comment", reasons: ["verifier-missing"] });
+  });
+
   test("unverified blocker only comments", () => {
     const v = decideVerdict({ findings: [finding({ severity: "blocker" })], lenses: [okLens()], ci: "green", changedLines: 10, verifierRan: false, partial: false });
     expect(v).toMatchObject({ event: "comment", reasons: ["unverified-blockers"] });
