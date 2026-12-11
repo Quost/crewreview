@@ -4,6 +4,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **A review that skipped the verifier on purpose no longer says "the verifier didn't run".** In the lean and solo
+  styles the verifier only checks blocker and major findings, so a review with only minor findings is still partial
+  but now says "not verified: only minor findings (the verifier runs for blocker and major)". The verdict and trust
+  are unchanged; a verifier that failed (quota, bad answer) keeps the old wording.
+
 ## 0.35.0 — 2026-12-09
 
 ### Added

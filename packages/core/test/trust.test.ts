@@ -16,6 +16,7 @@ describe("trust in a review", () => {
     ["partial without saying what", { lenses: [lens({ coverage: "partial" })] }, "partial", ["lens-failed"]],
     ["a file no lens read", { lenses: [lens({ coverage: "partial", uncovered: ["docs/STATUS.md"] })] }, "partial", ["files-unread"]],
     ["no verifier", { verifierRan: false }, "partial", ["verifier-missing"]],
+    ["verifier skipped on purpose", { verifierRan: false, verifierSkipped: true }, "partial", ["verifier-skipped"]],
     ["only some lenses asked", { partial: true }, "partial", ["some-lenses"]],
     ["CI still running", { ci: "running" as const }, "partial", ["ci-pending"]],
   ])("%s", (_name, change, level, reasons) => {
