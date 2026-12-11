@@ -11,7 +11,7 @@
     },
     "apps/cli": {
       "name": "@crewreview/cli",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "bin": {
         "crewreview": "./src/main.ts",
       },
@@ -26,14 +26,14 @@
     },
     "apps/desktop": {
       "name": "@crewreview/desktop",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "devDependencies": {
         "@tauri-apps/cli": "2.13.0",
       },
     },
     "apps/web": {
       "name": "@crewreview/web",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "dependencies": {
         "@crewreview/core": "workspace:*",
         "@crewreview/i18n": "workspace:*",
@@ -47,14 +47,14 @@
     },
     "packages/core": {
       "name": "@crewreview/core",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "dependencies": {
         "zod": "4.6.7",
       },
     },
     "packages/engine": {
       "name": "@crewreview/engine",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "dependencies": {
         "@crewreview/core": "workspace:*",
         "@crewreview/harness": "workspace:*",
@@ -65,7 +65,7 @@
     },
     "packages/harness": {
       "name": "@crewreview/harness",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "dependencies": {
         "@agentclientprotocol/sdk": "2.12.1",
         "@crewreview/core": "workspace:*",
@@ -73,18 +73,18 @@
     },
     "packages/hosts": {
       "name": "@crewreview/hosts",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "dependencies": {
         "@crewreview/core": "workspace:*",
       },
     },
     "packages/i18n": {
       "name": "@crewreview/i18n",
-      "version": "0.35.0",
+      "version": "0.30.1",
     },
     "packages/kilo-gateway-cli": {
       "name": "@crewreview/kilo-gateway-cli",
-      "version": "0.35.0",
+      "version": "0.30.1",
       "bin": {
         "kilo-gateway": "./dist/main.js",
       },
