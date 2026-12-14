@@ -8,6 +8,7 @@ import {
   parseUnifiedDiff,
   planPost,
   redactSecrets,
+  sortEarlier,
   splitInline,
   unreviewedFiles,
   type Finding,
@@ -123,7 +124,7 @@ function findingBody(f: Finding, t: Translator, version: string, headSha: string
   if (f.capped) meta.push(t.t("post.noScenario", { from: L.severity(f.capped.from).label }));
   if (f.verification?.action === "upgrade" && f.verification.from) meta.push(t.t("post.upgraded", { from: L.severity(f.verification.from).label, place: f.verification.evidence ?? "" }));
   const crewreview = crewreviewLink("github");
-  lines.push("", `<sub>${crewreview} · ${meta.join(" · ")}</sub>`, makeMarker({ kind: "finding", ref: `${f.id}@${headSha.slice(0, 12)}`, version }));
+  lines.push("", `<sub>${crewreview} · ${meta.join(" · ")}</sub>`, makeMarker({ kind: "finding", ref: `${f.id}@${headSha.slice(0, 12)}`, version, severity: f.severity }));
   return lines.join("\n");
 }
 
@@ -206,7 +207,12 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const failed = report.lenses.filter((l) => l.status !== "ok").map((l) => l.lens);
   if (failed.length) notes.push(t.t("post.lensesFailed", { lenses: failed.join(", ") }));
   if (notes.length) body.push("", ...notes.map((n) => `- ${n}`));
-  if (stillOpen.length) {
+  // What became of earlier findings, decided by code from the threads and the delta; without it (older comments carry
+  // no severity), the findings this review raised again are listed as still open.
+  if (report.earlier?.length) {
+    body.push("", `#### ${t.t("post.earlier")}`, "");
+    for (const e of sortEarlier(report.earlier)) body.push(`- ${t.t(`post.earlier.${e.status}`)}: ${L.severity(e.severity).icon} \`${e.path}:${e.line}\` ${e.title.replace(/[<>]/g, "")}`);
+  } else if (stillOpen.length) {
     body.push("", `#### ${t.t("post.stillOpen")}`, "");
     for (const f of stillOpen) body.push(`- ${L.severity(f.severity).icon} \`${f.path}:${f.line}\` ${f.title}`);
   }

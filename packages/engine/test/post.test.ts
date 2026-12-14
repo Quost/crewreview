@@ -135,11 +135,11 @@ test("an inline comment keeps the statement on top and folds why it was flagged 
       "</details>",
       "",
       "<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · high confidence · raised from minor by the verifier, see src/a.ts:4</sub>",
-      "<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab -->",
+      "<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab;sev=major -->",
     ].join("\n"),
   );
   // The markers a later run reads still parse from the new bodies.
-  expect(parseMarker(r.comments[0]!.body)).toEqual({ kind: "finding", version: "test", ref: "F1@1234567890ab" });
+  expect(parseMarker(r.comments[0]!.body)).toEqual({ kind: "finding", version: "test", ref: "F1@1234567890ab", severity: "major" });
   expect(parseMarker(r.body)).toEqual({ kind: "review", version: "test", ref: "1234567890abcdef1234567890abcdef12345678" });
 });
 
@@ -197,7 +197,7 @@ test("a re-review says, one line per reason, what it left out and why", async ()
     "- The verifier discarded 1 finding after checking the code.",
   ]);
   expect(r.body).toContain("Focused on what changed since abcdef1, the last commit reviewed.");
-  expect(r.body).toContain("#### Still open from the discussion\n\n- 🟠 `src/a.ts:3` Still racy");
+  expect(r.body).toContain("#### Still open from the discussion\n\n- 🟡 `src/a.ts:1` title R1\n- 🟡 `src/a.ts:2` title R2\n- 🟠 `src/a.ts:3` Still racy");
   expect(r.comments.map((c) => c.line)).toEqual([1]);
 });
 
@@ -275,4 +275,18 @@ test("red CI is its own line, naming the failed checks, and a probably unrelated
   const ok = await renderHostReview(mk({ level: "ready", reasons: [], failing: [] }, "green"), t, "test", { severityStyle: "signs", maxNits: 1 });
   expect(ok.body).not.toContain("Merge readiness");
   await rm(jobDir, { recursive: true, force: true });
+});
+
+test("a re-review lists each earlier finding as fixed, still open or no longer applies", async () => {
+  const e = (status: "fixed" | "still-open" | "no-longer-applies", severity: "blocker" | "major" | "minor", line: number) => ({ status, severity, path: "src/a.ts", line, title: `earlier ${line}`, resolved: false, refound: false });
+  const r = await render([], { delta: "abcdef1234567", earlier: [e("fixed", "minor", 5), e("still-open", "major", 3), e("no-longer-applies", "blocker", 9)] } as Partial<ReviewReport>);
+  const section = r.body.slice(r.body.indexOf("#### Earlier findings"));
+  expect(section.split("\n").slice(0, 6)).toEqual([
+    "#### Earlier findings",
+    "",
+    "- still open: 🟠 `src/a.ts:3` earlier 3",
+    "- fixed: 🟡 `src/a.ts:5` earlier 5",
+    "- no longer applies: 🔴 `src/a.ts:9` earlier 9",
+    "",
+  ]);
 });

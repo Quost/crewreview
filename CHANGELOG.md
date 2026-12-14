@@ -24,6 +24,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   crew already saves, with no new data. Findings the author declined or left unanswered are not recorded yet, so they
   are not shown. `--json` has the same numbers under `quality`. The docs say how to read them and to re-run
   `crewreview evaluate` before a release that touches prompts, lenses or the verifier plan.
+- **Reviews cover every changed file and approve only from a full read.** A lens that finishes but lists changed files
+  as not read now gets one focused second pass on just those files (same seat); a file is posted as "not reviewed"
+  only if that pass leaves it out too. A re-review that started from what changed since the last one (delta-first)
+  no longer approves: it comments with the new reason "delta-only", and when that was all that kept it from
+  approving, the same commit gets one full review right after, so approval comes from a full read. The cost estimate
+  and the delta-first setting say so. A re-review post now lists each earlier blocker, major and minor as fixed,
+  still open or no longer applies, decided from the threads, the delta and the new findings, not by the model.
 
 ## 0.35.0 — 2026-12-09
 

@@ -241,3 +241,13 @@ describe("the verifier's scope", () => {
     expect(planVerifier({ enabled: true, profile: "standard", scope: "serious", findings: [{ severity: "major" }] }).run).toBe(true);
   });
 });
+
+describe("the cost of a delta-first re-review", () => {
+  const input = { profile: "lean" as const, lenses: ["correctness", "security"], verifier: true, verifyScope: "serious" as const, deltaFirst: false, context: "full" as const, parallelReviews: 1 };
+  test("is cheaper than a full one, but includes the full read an approval needs", () => {
+    const full = estimateReview(input).reReviewCost;
+    const delta = estimateReview({ ...input, deltaFirst: true }).reReviewCost;
+    expect(delta).toBeLessThan(full);
+    expect(delta).toBeGreaterThan(estimateReview(input).reReviewCost * 0.4);
+  });
+});

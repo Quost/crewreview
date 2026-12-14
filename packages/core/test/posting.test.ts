@@ -44,11 +44,11 @@ describe("what a review posts and what it leaves out", () => {
     expect(plan.posted).toEqual([]);
   });
 
-  test("a re-review counts what it didn't repeat, by severity, and names only the serious ones again", () => {
+  test("a re-review counts what it didn't repeat, by severity, and names the still-open ones again, nits excepted", () => {
     const repeated = [f("R1", "minor"), f("R2", "major"), f("R3", "minor"), f("R4", "nit")];
     const plan = planPost({ ...base, findings: [f("F1", "minor")], repeated });
     expect(ids(plan.posted)).toEqual(["F1"]);
-    expect(ids(plan.stillOpen)).toEqual(["R2"]);
+    expect(ids(plan.stillOpen)).toEqual(["R1", "R2", "R3"]);
     expect(plan.leftOut).toEqual([
       {
         reason: "already-raised",
@@ -119,5 +119,12 @@ describe("limits on inline threads", () => {
     expect(ids(plan.unconfirmed)).toEqual(["q1"]);
     expect(ids(plan.extraThreads)).toEqual(["M3"]);
     expect(ids(plan.extraNits)).toEqual(["n1"]);
+  });
+});
+
+describe("what is still open", () => {
+  test("lists raised-again minors with blockers and majors, not nits", () => {
+    const plan = planPost({ ...base, repeated: [f("F1", "minor"), f("F2", "nit"), f("F3", "blocker")] });
+    expect(ids(plan.stillOpen)).toEqual(["F1", "F3"]);
   });
 });

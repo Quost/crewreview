@@ -1,3 +1,5 @@
+import { SEVERITIES, type Severity } from "./model.ts";
+
 /** Hidden marker on everything Crewreview posts, so later runs can tell its own comments apart. */
 export interface Marker {
   kind: "review" | "finding" | "reply" | "summary" | "round";
@@ -5,6 +7,8 @@ export interface Marker {
   ref?: string;
   /** Crewreview version that wrote it. */
   version: string;
+  /** For a finding: its severity when posted, so a later review can list it without reading translated labels. */
+  severity?: Severity;
 }
 
 const PREFIX = "<!-- crewreview:";
@@ -12,6 +16,7 @@ const PREFIX = "<!-- crewreview:";
 export function makeMarker(m: Marker): string {
   const parts = [`kind=${m.kind}`, `v=${m.version}`];
   if (m.ref) parts.push(`ref=${encodeURIComponent(m.ref)}`);
+  if (m.severity) parts.push(`sev=${m.severity}`);
   return `${PREFIX}${parts.join(";")} -->`;
 }
 
@@ -35,7 +40,9 @@ export function parseMarker(body: string): Marker | undefined {
     // Anyone can write a comment that looks like a marker: a broken one is no marker at all.
     return undefined;
   }
-  return { kind, version: fields.get("v") ?? "?", ref };
+  const sev = fields.get("sev");
+  const severity = SEVERITIES.find((s) => s === sev);
+  return { kind, version: fields.get("v") ?? "?", ref, ...(severity ? { severity } : {}) };
 }
 
 /**

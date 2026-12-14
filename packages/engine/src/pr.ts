@@ -1,7 +1,7 @@
 import { requestSelfReview } from "./request-self.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { patchFingerprint, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewKnobs } from "@crewreview/core";
+import { patchFingerprint, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewKnobs, needsFullRead } from "@crewreview/core";
 import { gitAuthEnv, type Checks, type HostAdapter, type Thread } from "@crewreview/hosts";
 import type { Harness } from "@crewreview/harness";
 import { createTranslator, languageName, matchLocale, type MessageKey, type Translator } from "@crewreview/i18n";
@@ -78,7 +78,8 @@ export type PrOutcome =
   /** More changed lines than limits.maxDiffLines: left alone until a new commit, never counted as a failure. */
   | { kind: "skipped"; reason: "too-large"; reviewId?: number; lines: number; limit: number }
   | { kind: "pending"; reviewId: number; findings: number; event: string }
-  | { kind: "posted"; reviewId: number; url?: string; event: string; findings: number }
+  /** `fullRead`: the review only read the delta, so it can't approve; the same head is reviewed once more in full. */
+  | { kind: "posted"; reviewId: number; url?: string; event: string; findings: number; fullRead?: boolean }
   | { kind: "stale"; reviewId: number }
   | { kind: "failed"; reviewId?: number; error: string }
   /** You cancelled it: not a failed run, so it doesn't count against the commit. */
@@ -181,7 +182,17 @@ export function commentTranslator(repo: LinkedRepo, config: Config, ui: Translat
 }
 
 /** Review one pull request: fetch it into the mirror, run the crew, then post or park it in the inbox. */
-export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean } = {}): Promise<PrOutcome> {
+export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean; fullRead?: boolean } = {}): Promise<PrOutcome> {
+  const first = await reviewOnce(d, x, number, mode, opts);
+  // A delta-only review can't approve (decideVerdict). When that was all that stood in the way, the same head gets one
+  // full read, right after: forced past the "already reviewed" check, and with no delta (same head) so it asks for no
+  // third one. Only from a post that went out; an inbox review waits for you.
+  if (first.kind !== "posted" || !first.fullRead || opts.fullRead || d.signal?.aborted) return first;
+  const full = await reviewOnce(d, x, number, mode, { force: true, fullRead: true });
+  return full.kind === "posted" ? full : first;
+}
+
+async function reviewOnce(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean; fullRead?: boolean }): Promise<PrOutcome> {
   const job = d.control?.begin(x.repo.id, number);
   if (!job) return reviewOne(d, x, number, mode, opts);
   try {
@@ -191,7 +202,7 @@ export async function reviewPullRequest(d: PrDeps, x: PrTarget, number: number, 
   }
 }
 
-async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean }): Promise<PrOutcome> {
+async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, opts: { force?: boolean; fullRead?: boolean }): Promise<PrOutcome> {
   d = { ...d, onEvent: watchQuota(d.quota, d.onEvent) };
   const { repo, host } = x;
   const pr = await host.getPullRequest(number);
@@ -244,7 +255,8 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
 
     let deltaFrom: string | undefined;
     let deltaPatch: string | undefined;
-    if (last?.status === "posted" && last.headSha !== headSha && (await resolveRef(fetched.mirror, last.headSha)) && (await isAncestor(fetched.mirror, last.headSha, headSha))) {
+    // The full read of a head the delta review just covered has no delta: last.headSha is this head, so none is made.
+    if (!opts.fullRead && last?.status === "posted" && last.headSha !== headSha && (await resolveRef(fetched.mirror, last.headSha)) && (await isAncestor(fetched.mirror, last.headSha, headSha))) {
       deltaFrom = last.headSha;
       deltaPatch = await diffText(fetched.mirror, last.headSha, headSha);
     }
@@ -295,7 +307,8 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
     }
     const posted = await postReview(d, x, reviewId!);
     // Cancelled just before it was posted (the lock refused): nothing went out.
-    return posted.kind === "cancelled" ? stopped(d, reviewId) : posted;
+    if (posted.kind === "cancelled") return stopped(d, reviewId);
+    return posted.kind === "posted" && mode === "auto" && !opts.fullRead && needsFullRead(report.verdict) ? { ...posted, fullRead: true } : posted;
   } catch (e) {
     // Only the run phase can end here as cancelled: once posting starts the job is locked and can't be cancelled, and
     // a failure of the post is reported as it is.

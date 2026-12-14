@@ -35,6 +35,7 @@ export type VerdictReason =
   | "diff-too-large"
   | "verifier-missing"
   | "not-trusted"
+  | "delta-only"
   | "clean";
 
 export interface VerdictInput {
@@ -47,6 +48,8 @@ export interface VerdictInput {
   partial: boolean;
   /** The review's trust, for policies that approve only a trusted one. */
   trust?: Trust;
+  /** The lenses started from what changed since the last review (delta-first): they didn't read the whole change. */
+  deltaOnly?: boolean;
 }
 
 export interface Verdict {
@@ -92,8 +95,19 @@ export function decideVerdict(input: VerdictInput, policy: VerdictPolicy = DEFAU
   if (!(input.ci === "green" || input.ci === "none")) reasons.push("ci-not-green");
   if (input.changedLines > policy.approveMaxChangedLines) reasons.push("diff-too-large");
   if (!input.verifierRan) reasons.push("verifier-missing");
+  // A read that started from the delta can find problems and say so, but approving takes a read of the whole change.
+  if (input.deltaOnly) reasons.push("delta-only");
   if (policy.requireTrusted && !(input.trust?.level === "trusted" && input.trust.merge.level === "ready")) reasons.push("not-trusted");
 
   if (reasons.length === 0) return { event: "approve", reasons: ["clean"], counts };
   return { event: "comment", reasons, counts };
+}
+
+/**
+ * A review that only the delta-only reason kept from approving: the same head gets one full read, from which an approval
+ * can come. Any other reason (approving off, a finding, red CI) would keep the full read from approving too, so it isn't
+ * worth the cost. The full read has no delta of its own, so it never asks for another.
+ */
+export function needsFullRead(verdict: Pick<Verdict, "event" | "reasons">): boolean {
+  return verdict.event === "comment" && verdict.reasons.length === 1 && verdict.reasons[0] === "delta-only";
 }

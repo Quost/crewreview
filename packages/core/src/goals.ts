@@ -220,6 +220,11 @@ const SERIOUS_VERIFIER_MINUTES = 2.5;
 const COMPACT_FACTOR = 0.85;
 /** A re-review that starts from the delta reads about this share of a full one. */
 const DELTA_FACTOR = 0.4;
+/**
+ * A delta-only review can't approve: when it comes out clean, the same head gets one full read. About a quarter of
+ * the re-reviews end that way (the rest find something, or are only commented on), so it adds this share of a full review.
+ */
+const FULL_READ_SHARE = 0.25;
 
 export interface EstimateInput {
   profile: ReviewProfile;
@@ -242,7 +247,7 @@ export interface Estimate {
   /** One review on its own, start to finish. */
   minutesPerPr: number;
   prsPerHour: number;
-  /** Cost of re-reviewing a pushed update, against a standard first review. */
+  /** Cost of re-reviewing a pushed update, against a standard first review. Delta-first includes the full read of the same head that an approval needs. */
   reReviewCost: number;
 }
 
@@ -274,7 +279,7 @@ export function estimateReview(i: EstimateInput): Estimate {
     relativeCost: round(agentMinutes / BASELINE.agentMinutes, 2),
     minutesPerPr: round(wall),
     prsPerHour: round(perHour),
-    reReviewCost: round((i.deltaFirst ? DELTA_FACTOR * agentMinutes : agentMinutes) / BASELINE.agentMinutes, 2),
+    reReviewCost: round((i.deltaFirst ? (DELTA_FACTOR + FULL_READ_SHARE) * agentMinutes : agentMinutes) / BASELINE.agentMinutes, 2),
   };
 }
 

@@ -40,7 +40,7 @@ export interface PostPlan {
   extraNits: Finding[];
   /** Past a thread limit: listed as one line in the summary, never dropped from the verdict. */
   extraThreads: Finding[];
-  /** Raised before and still serious enough to name again (blocker and major), as one line each. */
+  /** Raised before and still in the code (blocker, major and minor), as one line each. */
   stillOpen: Finding[];
   /** What the post doesn't comment on, one entry per reason, in a fixed order. Empty reasons are left out. */
   leftOut: LeftOut[];
@@ -92,7 +92,7 @@ export function planPost(i: PostPlanInput): PostPlan {
   const extraThreads = overThreadCaps(fresh, i.caps);
   const over = new Set(extraThreads);
   const posted = fresh.filter((f) => !over.has(f));
-  const stillOpen = i.repeated.filter((f) => f.severity === "blocker" || f.severity === "major");
+  const stillOpen = i.repeated.filter((f) => f.severity !== "nit");
 
   const leftOut: LeftOut[] = [];
   if (i.repeated.length) leftOut.push({ reason: "already-raised", count: i.repeated.length, severities: bySeverity(i.repeated) });
