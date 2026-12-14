@@ -1,7 +1,7 @@
 import { requestSelfReview } from "./request-self.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { patchFingerprint, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewKnobs } from "@crewreview/core";
+import { hasEdits, patchFingerprint, reviseReview, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewEdits, type ReviewKnobs } from "@crewreview/core";
 import { gitAuthEnv, type Checks, type HostAdapter, type Thread } from "@crewreview/hosts";
 import type { Harness } from "@crewreview/harness";
 import { createTranslator, languageName, matchLocale, type MessageKey, type Translator } from "@crewreview/i18n";
@@ -15,7 +15,7 @@ import { pickLimits, watchQuota, type QuotaBook } from "./quota.ts";
 import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
 import { fetchPull, isAncestor } from "./mirror.ts";
 import type { AppDirs } from "./paths.ts";
-import { renderHostReview, reviewedHeadsOnHost } from "./publish.ts";
+import { renderHostReview, reviewedHeadsOnHost, type PostStyle, type RenderedReview } from "./publish.ts";
 import { renderMarkdown } from "./report.ts";
 import type { LinkedRepo } from "./repos.ts";
 import { ReviewError, runReview, type ReviewEvent, type ReviewReport } from "./review.ts";
@@ -317,8 +317,50 @@ function stopped(d: PrDeps, reviewId: number | undefined): PrOutcome {
   return { kind: "cancelled", reviewId };
 }
 
-/** Post a finished review. Refuses when the pull request moved on since: the review would describe old code. */
-export async function postReview(d: PrDeps, x: PrTarget, reviewId: number): Promise<PrOutcome> {
+/** How a repository's posts look, from its resolved knobs. */
+export function postStyle(knobs: ReviewKnobs): PostStyle {
+  return { severityStyle: knobs.severityStyle, labels: knobs.labels, maxNits: knobs.maxNits, threads: knobs.threads };
+}
+
+/**
+ * A report after a person's edits: the findings changed, and the trust and verdict decided again by core with this
+ * repository's policy. No edits: the report as the review wrote it, untouched.
+ */
+export function editedReport(report: ReviewReport, edits: ReviewEdits | undefined, knobs: ReviewKnobs): ReviewReport | { error: "unknown-finding"; ids: string[] } {
+  if (!hasEdits(edits)) return report;
+  // Reviews from the daemon always run every lens; a report says it ran only some through its trust or verdict.
+  const partial = Boolean(report.trust?.reasons.includes("some-lenses") || report.verdict.reasons.includes("partial-review"));
+  const r = reviseReview(
+    { findings: report.findings, repeated: report.repeated ?? [], lenses: report.lenses, ci: report.target.ci, changedLines: report.changedLines, verifierRan: report.verifier.ran, partial },
+    edits,
+    knobs.policy,
+  );
+  if ("error" in r) return r;
+  return { ...report, findings: r.findings, repeated: r.repeated, coveredByThreads: r.repeated.length, trust: r.trust, verdict: r.verdict };
+}
+
+export interface PreparedPost {
+  report: ReviewReport;
+  rendered: RenderedReview;
+}
+
+/**
+ * Exactly what posting this review sends, with the edits applied: the preview and the real post both come from here,
+ * so what you saw is what goes out.
+ */
+export async function preparePost(d: Pick<PrDeps, "config" | "ui" | "version">, repo: LinkedRepo, report: ReviewReport, edits?: ReviewEdits): Promise<PreparedPost | { error: "unknown-finding"; ids: string[] }> {
+  const knobs = reviewKnobs(d.config, repo);
+  const edited = editedReport(report, edits, knobs);
+  if ("error" in edited) return edited;
+  const { t } = commentTranslator(repo, d.config, d.ui);
+  return { report: edited, rendered: await renderHostReview(edited, t, d.version, postStyle(knobs)) };
+}
+
+/**
+ * Post a finished review. Refuses when the pull request moved on since: the review would describe old code. `edits`:
+ * what a person changed before approving it (findings dropped, reworded or re-rated); the verdict follows from them.
+ */
+export async function postReview(d: PrDeps, x: PrTarget, reviewId: number, edits?: ReviewEdits): Promise<PrOutcome> {
   const row = d.store.get(reviewId);
   if (!row?.jobDir) return { kind: "failed", reviewId, error: d.ui.t("error.reviewNoReport") };
   // Past this point cancelling does nothing: the post may already be on its way.
@@ -330,14 +372,14 @@ export async function postReview(d: PrDeps, x: PrTarget, reviewId: number): Prom
   if (row.status !== "pending" && row.status !== "running") return { kind: "failed", reviewId, error: d.ui.t("error.reviewStatus", { status: d.ui.t(`web.status.${row.status}` as MessageKey) }) };
   if (!d.store.claimReview(reviewId, row.status)) return taken;
   try {
-    return await postClaimed(d, x, row as ReviewRow & { jobDir: string });
+    return await postClaimed(d, x, row as ReviewRow & { jobDir: string }, edits);
   } finally {
     // Whatever happened, the row doesn't stay taken: posting set where it went, or it goes back.
     if (d.store.get(reviewId)?.status === "posting") d.store.update(reviewId, { status: row.status === "pending" ? "pending" : "failed" });
   }
 }
 
-async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: string }): Promise<PrOutcome> {
+async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: string }, edits?: ReviewEdits): Promise<PrOutcome> {
   const reviewId = row.id;
   const report = JSON.parse(await readFile(join(row.jobDir, "report.json"), "utf8")) as ReviewReport;
   const pr = await x.host.getPullRequest(row.number);
@@ -345,15 +387,18 @@ async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: st
     d.store.update(reviewId, { status: "stale" });
     return { kind: "stale", reviewId };
   }
-  const { t } = commentTranslator(x.repo, d.config, d.ui);
-  const knobs = reviewKnobs(d.config, x.repo);
-  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, labels: knobs.labels, maxNits: knobs.maxNits, threads: knobs.threads });
+  const prepared = await preparePost(d, x.repo, report, edits);
+  if ("error" in prepared) return { kind: "failed", reviewId, error: `${prepared.error}: ${prepared.ids.join(", ")}` };
+  const { rendered } = prepared;
+  const findings = prepared.report.findings.length;
   const poster = x.poster ?? x.host;
   try {
     if ("error" in poster) throw new Error(poster.error);
     const r = await poster.postReview(pr, rendered);
-    d.store.update(reviewId, { status: "posted", postedUrl: r.url ?? pr.url, event: r.event, error: null });
-    return { kind: "posted", reviewId, url: r.url ?? pr.url, event: r.event, findings: report.findings.length };
+    // What a person changed is kept next to the report, so the history can tell what went out from what was found.
+    if (hasEdits(edits)) await writeFile(join(row.jobDir, "edits.json"), JSON.stringify(edits, null, 2)).catch(() => {});
+    d.store.update(reviewId, { status: "posted", postedUrl: r.url ?? pr.url, event: r.event, error: null, ...(hasEdits(edits) ? { findings } : {}) });
+    return { kind: "posted", reviewId, url: r.url ?? pr.url, event: r.event, findings };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     // From the inbox it stays there to retry; an automatic post that failed counts as a failed run.
