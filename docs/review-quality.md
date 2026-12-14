@@ -1,0 +1,35 @@
+# Reading the review quality numbers
+
+`crewreview stats` and the Statistics page of the dashboard have a "Review quality" section. It is counted from the
+`report.json` the crew already saves for each review, so it adds nothing to your database and works on old reviews too.
+Use `crewreview stats --days 30 --repo <id>` to narrow it, and `--json` (under `quality`) to read it from a script.
+
+Shares are of the reviews whose report could be read, whether or not the review was posted. A review that stopped
+before it wrote a report counts under "failed reviews" in the Reviews section, not here. With no reviews in the period
+the shares show "–", not 0%.
+
+| Number | What it counts | What a high value means |
+|---|---|---|
+| With a failed lens | Reviews where at least one lens ended `failed` or `hallucinated` | A review that was not whole. Look at timeouts, quota and the harness (`crewreview report`). |
+| With files no lens read | Reviews where a changed file was listed as not reviewed and no lens that finished read it | Holes in the coverage, and a "not reviewed" note in the post. |
+| Verifier skipped or not run | Reviews where the verifier did not run, on purpose (the profile only verifies serious findings and there were none) or not | Findings that reached the post unchecked. A review with no findings counts here too, so read it next to the findings you posted. |
+| Dropped by the verifier | Findings the verifier checked against the code and removed | The lenses guess. Rising numbers after a prompt change are a regression, falling ones an improvement. |
+| Dropped, no evidence | Findings removed because they did not point at a real place in the diff | Same, caught earlier. |
+| Dropped, file unread | Findings on a file their own lens said it could not read | Lenses reporting on code they did not open. |
+
+Not shown: findings the author answered "won't fix" or left unanswered. The crew does not record how an author
+answered its own threads (the attendant's "declined" counts its own decisions on other people's comments), so there is
+nothing honest to count yet.
+
+Use the per-day table to see whether a change moved a number, and the per-repository table to see where it is worse.
+Days follow the daemon's time zone.
+
+## Before each release
+
+The statistics watch real reviews over time; `crewreview eval` measures a fixed set of cases you wrote. Re-run it
+before every release that touches prompts, lenses or `planVerifier`, and compare with the last baseline: recall,
+false positives and underrated findings must not get worse, and the shares above should move the way you intended.
+
+```bash
+crewreview eval            # cases from the eval/ folder in your config directory
+```

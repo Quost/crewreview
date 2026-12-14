@@ -16,6 +16,14 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   files read, verifier, size) and merge readiness (CI, open blockers and majors). When CI is red it names the failed
   checks, and if all of them look like an audit or scan (not a test, lint or build job) it says CI is probably
   unrelated, with no blocking headline when there are no findings. A red CI still never gets an approval.
+### Added
+
+- **Review quality on the statistics page and in `crewreview stats`.** A new section shows, overall, per repository and per
+  day, how many reviews had a failed lens, had changed files no lens read, or ran without the verifier, plus the findings
+  the verifier dropped and those dropped for lack of evidence or an unread file. It is counted from the reports the
+  crew already saves, with no new data. Findings the author declined or left unanswered are not recorded yet, so they
+  are not shown. `--json` has the same numbers under `quality`. The docs say how to read them and to re-run
+  `crewreview evaluate` before a release that touches prompts, lenses or the verifier plan.
 
 ## 0.35.0 — 2026-12-09
 

@@ -1511,5 +1511,17 @@
   "web.reset.byDefault": "padrão",
   "web.reset.stylePending": "O estilo de revisão voltará para {name}, sem nada ajustado à mão. Ainda não salvo.",
   "web.reset.repoPending.one": "{count} alteração para restaurar este repositório está aguardando. Ainda não salva.",
-  "web.reset.repoPending.other": "{count} alterações para restaurar este repositório estão aguardando. Ainda não salvas."
+  "web.reset.repoPending.other": "{count} alterações para restaurar este repositório estão aguardando. Ainda não salvas.",
+  "stats.section.quality": "Qualidade das revisões",
+  "stats.quality.col.repo": "Repositório",
+  "stats.quality.col.reviews": "Revisões",
+  "stats.quality.failedLens": "Com uma lente que falhou",
+  "stats.quality.unreadFiles": "Com arquivos que nenhuma lente leu",
+  "stats.quality.verifierNotRun": "Verificador pulado ou não executado",
+  "stats.quality.verifierDropped": "Descartados pelo verificador",
+  "stats.quality.droppedNoEvidence": "Descartados, sem evidência",
+  "stats.quality.droppedUnread": "Descartados, arquivo não lido",
+  "stats.quality.empty": "Nenhuma revisão com relatório neste período.",
+  "stats.quality.note": "As porcentagens são das revisões cujo relatório pôde ser lido, postadas ou não. Uma revisão que parou antes de escrever o relatório conta em revisões com falha, não aqui. Achados que o autor recusou ou deixou sem resposta ainda não são registrados, então não aparecem.",
+  "stats.quality.perRepo": "Por repositório"
 }

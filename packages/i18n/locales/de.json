@@ -1511,5 +1511,17 @@
   "web.reset.byDefault": "Standard",
   "web.reset.stylePending": "Der Review-Stil geht zurück auf {name}, ohne von Hand gesetzte Werte. Noch nicht gespeichert.",
   "web.reset.repoPending.one": "{count} Änderung zum Zurücksetzen dieses Repositorys wartet. Noch nicht gespeichert.",
-  "web.reset.repoPending.other": "{count} Änderungen zum Zurücksetzen dieses Repositorys warten. Noch nicht gespeichert."
+  "web.reset.repoPending.other": "{count} Änderungen zum Zurücksetzen dieses Repositorys warten. Noch nicht gespeichert.",
+  "stats.section.quality": "Review-Qualität",
+  "stats.quality.col.repo": "Repository",
+  "stats.quality.col.reviews": "Reviews",
+  "stats.quality.failedLens": "Mit fehlgeschlagener Linse",
+  "stats.quality.unreadFiles": "Mit Dateien, die keine Linse las",
+  "stats.quality.verifierNotRun": "Verifier übersprungen oder nicht gelaufen",
+  "stats.quality.verifierDropped": "Vom Verifier verworfen",
+  "stats.quality.droppedNoEvidence": "Verworfen, ohne Beleg",
+  "stats.quality.droppedUnread": "Verworfen, Datei ungelesen",
+  "stats.quality.empty": "Kein Review mit Bericht in diesem Zeitraum.",
+  "stats.quality.note": "Die Anteile beziehen sich auf Reviews mit lesbarem Bericht, gepostet oder nicht. Ein Review, das vor dem Bericht abbrach, zählt unter fehlgeschlagenen Reviews, nicht hier. Befunde, die der Autor ablehnte oder unbeantwortet ließ, werden noch nicht erfasst und deshalb nicht gezeigt.",
+  "stats.quality.perRepo": "Pro Repository"
 }
