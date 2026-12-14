@@ -261,7 +261,7 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
 
     const report = await runReview(
       {
-        target: { root: fetched.mirror, branch: pr.headRef, base: pr.baseRef, baseSha: fetched.baseSha, headSha, rulesRef: fetched.baseSha, ci: checks.state },
+        target: { root: fetched.mirror, branch: pr.headRef, base: pr.baseRef, baseSha: fetched.baseSha, headSha, rulesRef: fetched.baseSha, ci: checks.state, ciFailing: checks.failing.filter((f) => !f.allowedToFail).map((f) => f.name).slice(0, 10) },
         jobDir: join(d.dirs.state, "runs", `${repo.id}-${number}-${stamp}`),
         lenses,
         partial: false,

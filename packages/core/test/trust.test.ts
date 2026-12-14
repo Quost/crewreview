@@ -1,29 +1,76 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_POLICY, decideVerdict, resolveReview, trustLevel, type LensResult, type TrustInput } from "../src/index.ts";
+import { DEFAULT_POLICY, classifyFailingChecks, decideVerdict, resolveReview, trustLevel, type LensResult, type TrustInput } from "../src/index.ts";
 
 const lens = (p: Partial<LensResult> = {}): LensResult => ({ lens: "correctness", harness: "kiro", status: "ok", findings: [], coverage: "full", uncovered: [], durationMs: 1, ...p });
 const base: TrustInput = { findings: [], lenses: [lens()], ci: "green", changedLines: 100, maxChangedLines: 1500, verifierRan: true, partial: false };
 
-describe("trust in a review", () => {
+const ready = { level: "ready" as const, reasons: [], failing: [] };
+
+describe("review confidence", () => {
   test.each([
-    ["everything read, verified, CI green, nothing big open", {}, "trusted", []],
-    ["no CI at all counts as green", { ci: "none" as const }, "trusted", []],
-    ["a blocker open", { findings: [{ severity: "blocker" as const }] }, "untrusted", ["blocker-open"]],
-    ["CI red", { ci: "red" as const }, "untrusted", ["ci-red"]],
+    ["everything read, verified", {}, "trusted", []],
+    ["no CI at all", { ci: "none" as const }, "trusted", []],
     ["too large", { changedLines: 2000 }, "untrusted", ["too-large"]],
-    ["a major open", { findings: [{ severity: "major" as const }, { severity: "nit" as const }] }, "partial", ["major-open"]],
     ["a lens failed", { lenses: [lens(), lens({ lens: "security", status: "failed" })] }, "partial", ["lens-failed"]],
     ["partial without saying what", { lenses: [lens({ coverage: "partial" })] }, "partial", ["lens-failed"]],
     ["a file no lens read", { lenses: [lens({ coverage: "partial", uncovered: ["docs/STATUS.md"] })] }, "partial", ["files-unread"]],
     ["no verifier", { verifierRan: false }, "partial", ["verifier-missing"]],
     ["only some lenses asked", { partial: true }, "partial", ["some-lenses"]],
-    ["CI still running", { ci: "running" as const }, "partial", ["ci-pending"]],
+    ["red CI says nothing about the review", { ci: "red" as const, ciFailing: ["test"] }, "trusted", []],
+    ["a blocker open says nothing about the review", { findings: [{ severity: "blocker" as const }] }, "trusted", []],
+    ["a major open says nothing about the review", { findings: [{ severity: "major" as const }] }, "trusted", []],
+    ["CI running says nothing about the review", { ci: "running" as const }, "trusted", []],
   ])("%s", (_name, change, level, reasons) => {
-    expect(trustLevel({ ...base, ...change })).toEqual({ level, reasons } as never);
+    expect(trustLevel({ ...base, ...change })).toMatchObject({ level, reasons } as never);
   });
 
-  test("the worst level wins, with only its reasons", () => {
-    expect(trustLevel({ ...base, ci: "red", verifierRan: false, findings: [{ severity: "major" }] })).toEqual({ level: "untrusted", reasons: ["ci-red"] });
+  test("too large wins over the reasons for partial", () => {
+    expect(trustLevel({ ...base, changedLines: 2000, verifierRan: false })).toMatchObject({ level: "untrusted", reasons: ["too-large"] });
+  });
+});
+
+describe("merge readiness", () => {
+  test.each([
+    ["green, nothing open", {}, "ready", []],
+    ["no CI", { ci: "none" as const }, "ready", []],
+    ["a blocker open", { findings: [{ severity: "blocker" as const }] }, "blocked", ["blocker-open"]],
+    ["a major open", { findings: [{ severity: "major" as const }, { severity: "nit" as const }] }, "attention", ["major-open"]],
+    ["CI running", { ci: "running" as const }, "attention", ["ci-pending"]],
+    ["CI unknown", { ci: "unknown" as const }, "attention", ["ci-pending"]],
+    ["red on a test job", { ci: "red" as const, ciFailing: ["test", "audit"] }, "blocked", ["ci-red"]],
+    ["red without names: assume related", { ci: "red" as const }, "blocked", ["ci-red"]],
+    ["red on an unknown job: assume related", { ci: "red" as const, ciFailing: ["frobnicate"] }, "blocked", ["ci-red"]],
+    ["red on an audit only", { ci: "red" as const, ciFailing: ["audit"] }, "attention", ["ci-red-unrelated"]],
+    ["unrelated red and a blocker", { ci: "red" as const, ciFailing: ["audit"], findings: [{ severity: "blocker" as const }] }, "blocked", ["blocker-open", "ci-red-unrelated"]],
+    ["unrelated red and a major", { ci: "red" as const, ciFailing: ["audit"], findings: [{ severity: "major" as const }] }, "attention", ["ci-red-unrelated", "major-open"]],
+  ])("%s", (_name, change, level, reasons) => {
+    expect(trustLevel({ ...base, ...change }).merge).toMatchObject({ level, reasons } as never);
+  });
+
+  test("the failing checks are named only while CI is red", () => {
+    expect(trustLevel({ ...base, ci: "red", ciFailing: ["audit", "test"] }).merge.failing).toEqual(["audit", "test"]);
+    expect(trustLevel({ ...base, ci: "green", ciFailing: ["old"] }).merge).toEqual(ready);
+  });
+});
+
+describe("which failing checks say something about the change", () => {
+  test.each([
+    [["test"], false],
+    [["Lint", "build"], false],
+    [["unit tests (ubuntu)"], false],
+    [["audit"], true],
+    [["dependency-review", "license-check-audit"], false],
+    [["dependency-review", "CodeQL"], true],
+    [["security-audit-test"], false],
+    [["frobnicate"], false],
+    [["audit", "frobnicate"], false],
+    [[], false],
+  ])("%j: probably unrelated is %p", (names, unrelated) => {
+    expect(classifyFailingChecks(names).probablyUnrelated).toBe(unrelated);
+  });
+
+  test("splits the names", () => {
+    expect(classifyFailingChecks(["audit", "test", "x"])).toEqual({ related: ["test", "x"], unrelated: ["audit"], probablyUnrelated: false });
   });
 });
 
@@ -38,8 +85,21 @@ describe("what a review may do", () => {
 
   test("requireTrusted: no approval unless the review is trusted", () => {
     const policy = { ...DEFAULT_POLICY, allowApprove: true, requireTrusted: true };
-    expect(decideVerdict({ ...input, trust: { level: "trusted", reasons: [] } }, policy).event).toBe("approve");
-    expect(decideVerdict({ ...input, trust: { level: "partial", reasons: ["files-unread"] } }, policy)).toMatchObject({ event: "comment", reasons: ["not-trusted"] });
+    expect(decideVerdict({ ...input, trust: { level: "trusted", reasons: [], merge: ready } }, policy).event).toBe("approve");
+    expect(decideVerdict({ ...input, trust: { level: "partial", reasons: ["files-unread"], merge: ready } }, policy)).toMatchObject({ event: "comment", reasons: ["not-trusted"] });
+  });
+
+  test("requireTrusted: a change that is not ready to merge is not approved, even if the review is whole", () => {
+    const policy = { ...DEFAULT_POLICY, allowApprove: true, requireTrusted: true };
+    const merge = { level: "attention" as const, reasons: ["major-open" as const], failing: [] };
+    expect(decideVerdict({ ...input, trust: { level: "trusted", reasons: [], merge } }, policy)).toMatchObject({ event: "comment", reasons: expect.arrayContaining(["not-trusted"]) });
+  });
+
+  test("red CI is never approved, whatever its failing checks look like", () => {
+    const policy = { ...DEFAULT_POLICY, allowApprove: true };
+    const t = trustLevel({ ...base, ci: "red", ciFailing: ["audit"] });
+    expect(decideVerdict({ ...input, ci: "red", trust: t }, policy)).toMatchObject({ event: "comment", reasons: ["ci-not-green"] });
+    expect(decideVerdict({ ...input, ci: "red", trust: t }, { ...policy, requireTrusted: true }).reasons).toContain("not-trusted");
   });
 });
 

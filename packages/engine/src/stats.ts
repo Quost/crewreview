@@ -1,4 +1,4 @@
-import { computeStats, KNOWN_VERDICTS, periodStart, reportAgentWork, splitMinutes, type Stats, type StatsAgentWork, type StatsMinutes } from "@crewreview/core";
+import { computeStats, KNOWN_VERDICTS, periodStart, reportAgentWork, reportQuality, shareText, type QualityCounts, splitMinutes, type ReviewQuality, type Stats, type StatsAgentWork, type StatsMinutes } from "@crewreview/core";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Translator } from "@crewreview/i18n";
@@ -13,21 +13,25 @@ export function statsMinutes(config: Config): StatsMinutes {
 }
 
 // A finished review's report never changes: what was read from it is kept for the life of the process.
-const reportCache = new Map<string, StatsAgentWork | null>();
+const reportCache = new Map<string, { agent: StatsAgentWork | null; quality: ReviewQuality | null }>();
 
-/** The agent work of the review saved in `jobDir`, or null when its report is missing or unreadable. */
-function agentWork(jobDir: string | null): StatsAgentWork | null {
-  if (!jobDir) return null;
+/** The agent work and quality signals of the review saved in `jobDir`; nulls when its report is missing or unreadable. */
+function fromReport(jobDir: string | null): { agent: StatsAgentWork | null; quality: ReviewQuality | null } {
+  const none = { agent: null, quality: null };
+  if (!jobDir) return none;
   if (reportCache.has(jobDir)) return reportCache.get(jobDir)!;
-  let work: StatsAgentWork | null = null;
+  let read: { agent: StatsAgentWork | null; quality: ReviewQuality | null } = none;
   try {
     const file = join(jobDir, "report.json");
-    if (existsSync(file)) work = reportAgentWork(readFileSync(file, "utf8"));
+    if (existsSync(file)) {
+      const json = readFileSync(file, "utf8");
+      read = { agent: reportAgentWork(json), quality: reportQuality(json) };
+    }
   } catch {
-    work = null;
+    read = none;
   }
-  reportCache.set(jobDir, work);
-  return work;
+  reportCache.set(jobDir, read);
+  return read;
 }
 
 const CACHE_MS = 10_000;
@@ -47,7 +51,7 @@ export function readStats(store: Store, config: Config, o: { days: number | "all
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.stats;
   const now = o.now ?? Date.now();
   const rows = store.statsRows({ repo: o.repo, since: periodStart(o.days, now) });
-  const reviews = rows.reviews.map(({ jobDir, ...r }) => ({ ...r, agent: agentWork(jobDir) }));
+  const reviews = rows.reviews.map(({ jobDir, ...r }) => ({ ...r, ...fromReport(jobDir) }));
   const stats = computeStats({ ...rows, reviews, now, days: o.days, repo: o.repo, minutes });
   if (o.now === undefined) mine.set(key, { at: Date.now(), stats });
   return stats;
@@ -160,6 +164,30 @@ export function renderStats(s: Stats, t: Translator, style: Style): string {
   out.push(`  ${style.bold(t.t("stats.savedEstimate", { time: minutesText(t, s.timeSaved.minutes), minutes: n(s.timeSaved.minutes) }))}`);
   out.push(`  ${style.dim(t.t("stats.estimateNote"))}`);
   out.push(`  ${style.dim(t.t("stats.autoMergeNote"))}`);
+
+  head(t.t("stats.section.quality"));
+  const q = s.quality;
+  if (q.reviews === 0) out.push(`  ${t.t("stats.quality.empty")}`);
+  else {
+    const cols = [t.t("stats.quality.col.reviews"), t.t("stats.quality.failedLens"), t.t("stats.quality.unreadFiles"), t.t("stats.quality.verifierNotRun"), t.t("stats.quality.verifierDropped"), t.t("stats.quality.droppedNoEvidence"), t.t("stats.quality.droppedUnread")];
+    const line = (x: QualityCounts) => [n(x.reviews), `${n(x.failedLens)} (${shareText(t.locale, x.share.failedLens)})`, `${n(x.unreadFiles)} (${shareText(t.locale, x.share.unreadFiles)})`, `${n(x.verifierNotRun)} (${shareText(t.locale, x.share.verifierNotRun)})`, n(x.verifierDropped), n(x.droppedNoEvidence), n(x.droppedUnread)];
+    // A compact table: one row for the period, then one per repository, then one per day.
+    const table = (first: string, rows: [string, string[]][]) => {
+      const heads = [first, ...cols];
+      const body = rows.map(([k, v]) => [k, ...v]);
+      const w = heads.map((h, i) => Math.max(h.length, ...body.map((r) => r[i]!.length)));
+      const fmt = (r: string[]) => `  ${r.map((x, i) => (i ? x.padStart(w[i]!) : x.padEnd(w[i]!))).join("  ")}`;
+      out.push(style.dim(fmt(heads)), ...body.map(fmt));
+    };
+    table(t.t("stats.section.quality"), [[periodText(t, s.days), line(q)]]);
+    if (!s.repo && q.byRepo.length) {
+      out.push("");
+      table(t.t("stats.quality.col.repo"), q.byRepo.map((r) => [r.repo, line(r)]));
+    }
+    out.push("");
+    table(t.t("stats.col.day"), q.daily.map((d) => [d.day, line(d)]));
+  }
+  out.push(`  ${style.dim(t.t("stats.quality.note"))}`);
 
   const active = s.daily.filter((d) => d.reviews + d.replies + d.fixes + d.resolved > 0);
   if (active.length) {

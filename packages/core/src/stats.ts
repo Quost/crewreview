@@ -1,4 +1,6 @@
 // Statistics: what the crew did, counted from rows the store already keeps. Pure: rows in, numbers out.
+import type { LensResult } from "./model.ts";
+import { unreviewedFiles } from "./verdict.ts";
 
 /** A review as the store keeps it, reduced to what counting needs. `updatedAt` is when it reached its status. */
 export interface StatsReview {
@@ -17,6 +19,38 @@ export interface StatsReview {
   headSeenAt?: number | null;
   /** What the agents did, read from the review's report. */
   agent?: StatsAgentWork | null;
+  /** How whole the review was, read from its report. Absent when the report is missing or unreadable. */
+  quality?: ReviewQuality | null;
+}
+
+/** The quality signals of one review, from its report: what went wrong inside it, whether or not it was posted. */
+export interface ReviewQuality {
+  /** A lens ended failed or hallucinated. */
+  failedLens: boolean;
+  /** Changed files no lens read (`unreviewedFiles`). */
+  unreadFiles: boolean;
+  /** The verifier did not run: skipped on purpose or not run at all. */
+  verifierNotRun: boolean;
+  /** Findings the verifier dropped after checking the code. */
+  verifierDropped: number;
+  /** Findings dropped for lack of evidence (no real place in the diff). */
+  droppedNoEvidence: number;
+  /** Findings dropped because they sit on files their own lens said it couldn't read. */
+  droppedUnread: number;
+}
+
+/** Quality counts over a set of reviews that have a report. */
+export interface QualityCounts {
+  /** Reviews with a readable report: the base of every share. */
+  reviews: number;
+  failedLens: number;
+  unreadFiles: number;
+  verifierNotRun: number;
+  verifierDropped: number;
+  droppedNoEvidence: number;
+  droppedUnread: number;
+  /** Shares of `reviews`, 0 to 1; null when there are no reviews to divide by. */
+  share: { failedLens: number | null; unreadFiles: number | null; verifierNotRun: number | null };
 }
 
 /** The agent work of one review, from its report: lenses plus the verifier when it ran. */
@@ -206,6 +240,8 @@ export interface Stats {
   /** Median time from a comment to the crew's answer; null when no answer has a known comment time. */
   response: { medianMs: number | null; samples: number };
   timeSaved: { minutes: number; lines: TimeSavedLine[] };
+  /** Review quality signals, from the reports: overall, per repository and per day (days with reviews only). */
+  quality: QualityCounts & { byRepo: (QualityCounts & { repo: string })[]; daily: (QualityCounts & { day: string })[] };
   /** One entry per day, oldest first: the period (at most the last 90 days), or 30 days for all time. */
   daily: StatsDay[];
 }
@@ -391,6 +427,57 @@ const RAN_ATTEND = new Set(["done", "posting", "pending", "discarded", "failed"]
 /** The verdicts a review can carry, which have a translated name. */
 export const KNOWN_VERDICTS: readonly string[] = ["approve", "comment", "request_changes"];
 
+/** The quality signals in a review's report.json, read defensively; null when it has no lenses to look at. */
+export function reportQuality(json: string): ReviewQuality | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof v !== "object" || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (!Array.isArray(o.lenses)) return null;
+  const obj = (x: unknown): Record<string, unknown> => (typeof x === "object" && x !== null ? (x as Record<string, unknown>) : {});
+  const count = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
+  const lenses = o.lenses.map((l) => {
+    const r = obj(l);
+    const uncovered = Array.isArray(r.uncovered) ? r.uncovered.filter((f): f is string => typeof f === "string") : [];
+    return { status: r.status, uncovered } as unknown as LensResult;
+  });
+  const ver = obj(o.verifier);
+  return {
+    failedLens: lenses.some((l) => l.status === "failed" || l.status === "hallucinated"),
+    unreadFiles: unreviewedFiles(lenses).length > 0,
+    verifierNotRun: ver.ran !== true || ver.skipped === true,
+    verifierDropped: Array.isArray(ver.dropped) ? ver.dropped.length : 0,
+    droppedNoEvidence: count(o.droppedByEvidence),
+    droppedUnread: count(o.droppedUnread),
+  };
+}
+
+/** A share as a percentage in the locale ("12%"), or "–" when there was nothing to divide by. */
+export function shareText(locale: string, v: number | null): string {
+  return v === null ? "–" : v.toLocaleString(locale, { style: "percent", maximumFractionDigits: 0 });
+}
+
+const share = (n: number, of: number): number | null => (of > 0 ? n / of : null);
+
+/** Sums the quality signals of some reviews; shares are of the reviews counted, null (never NaN) when there are none. */
+export function qualityCounts(list: readonly ReviewQuality[]): QualityCounts {
+  const sum = (f: (q: ReviewQuality) => number) => list.reduce((n, q) => n + f(q), 0);
+  const c = {
+    reviews: list.length,
+    failedLens: sum((q) => +q.failedLens),
+    unreadFiles: sum((q) => +q.unreadFiles),
+    verifierNotRun: sum((q) => +q.verifierNotRun),
+    verifierDropped: sum((q) => q.verifierDropped),
+    droppedNoEvidence: sum((q) => q.droppedNoEvidence),
+    droppedUnread: sum((q) => q.droppedUnread),
+  };
+  return { ...c, share: { failedLens: share(c.failedLens, c.reviews), unreadFiles: share(c.unreadFiles, c.reviews), verifierNotRun: share(c.verifierNotRun, c.reviews) } };
+}
+
 export function computeStats(input: StatsInput): Stats {
   const minutes = input.minutes ?? DEFAULT_STATS_MINUTES;
   const since = periodStart(input.days, input.now);
@@ -518,6 +605,17 @@ export function computeStats(input: StatsInput): Stats {
     row.minutes += c.replies * minutes.reply + c.fix * minutes.fix + (c.conflict + c.ci) * minutes.conflict;
   }
 
+  // Quality: every review in scope whose report could be read, however it ended. Failed jobs that threw before a
+  // report was written have none, so they are in `reviews.failed`, not here.
+  const graded = reviews.filter((r) => r.quality);
+  const qualityOf = (rows: readonly StatsReview[]) => qualityCounts(rows.map((r) => r.quality!));
+  const repoNames = [...new Set(graded.map((r) => r.repo))].sort();
+  const qualityDays = new Map<string, StatsReview[]>();
+  for (const r of graded) {
+    const k = dayKey(r.updatedAt);
+    if (index.has(k)) qualityDays.set(k, [...(qualityDays.get(k) ?? []), r]);
+  }
+
   const failedReviews = reviews.filter((r) => r.status === "failed").length;
   const failedAttends = attends.filter((a) => a.status === "failed").length;
   return {
@@ -563,6 +661,11 @@ export function computeStats(input: StatsInput): Stats {
     },
     response: { medianMs: median(waits), samples: waits.length },
     timeSaved: timeSaved(total, minutes),
+    quality: {
+      ...qualityOf(graded),
+      byRepo: repoNames.map((repo) => ({ repo, ...qualityOf(graded.filter((r) => r.repo === repo)) })),
+      daily: daily.filter((d) => qualityDays.has(d.day)).map((d) => ({ day: d.day, ...qualityOf(qualityDays.get(d.day)!) })),
+    },
     daily,
   };
 }
