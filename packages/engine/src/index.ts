@@ -44,3 +44,4 @@ export * from "./stats.ts";
 export * from "./cancel.ts";
 export * from "./decide.ts";
 export * from "./queue.ts";
+export * from "./agent-events.ts";
