@@ -1,6 +1,7 @@
 import type { ReviewProfile } from "@crewreview/core/profiles";
 import type { LabelOverrides, SeverityStyle } from "@crewreview/core/labels";
 import type { ReReviewWho, RequestSelf } from "@crewreview/core/review-request";
+import type { FeedbackSummary, FeedbackValue } from "@crewreview/core/feedback";
 // Talks to the local daemon. The token arrives once in the URL fragment and stays in this tab only.
 
 const KEY = "crewreview.token";
@@ -284,6 +285,8 @@ export interface InboxItem {
   fixed?: number;
   replies?: number;
   forced?: string;
+  /** Reviews: what you said of each finding, by finding id. */
+  feedback?: Record<string, FeedbackValue>;
 }
 
 export interface Finding {
@@ -328,7 +331,7 @@ export interface AttendPayload {
   titleRefused?: string;
 }
 
-export type InboxDetail = { kind: "review"; row: any; report: ReviewReport } | { kind: "fix"; row: any; payload: AttendPayload; diff: string };
+export type InboxDetail = { kind: "review"; row: any; report: ReviewReport; feedback: Record<string, FeedbackValue> } | { kind: "fix"; row: any; payload: AttendPayload; diff: string };
 
 export interface HistoryRow {
   id: string;
@@ -344,6 +347,8 @@ export interface HistoryRow {
   note?: string | null;
   error?: string | null;
   at: number;
+  /** Reviews: what you said of each finding, by finding id. */
+  feedback?: Record<string, FeedbackValue>;
 }
 
 export interface HarnessInfo {
@@ -513,3 +518,90 @@ export interface Defaults {
 }
 
 export const getDefaults = () => api.get<Defaults>("/api/settings/defaults");
+
+// ---- the review workflow: edits before posting, preview, code context, feedback, agent run events ----
+
+export type { FeedbackSummary, FeedbackValue };
+
+/** What a person changes before approving a review. The verdict is never sent: the daemon decides it again. */
+export interface ReviewEdits {
+  /** Finding ids to leave out. */
+  drop?: string[];
+  /** Findings to reword or re-rate; absent fields stay as the review wrote them. */
+  edit?: { id: string; title?: string; body?: string; severity?: Severity }[];
+}
+
+export type VerdictEvent = "approve" | "comment" | "request_changes";
+
+/** Exactly what approving would post (POST /api/inbox/:id/preview). */
+export interface PostPreview {
+  /** The verdict sent to the host. GitHub still turns it into a comment on your own pull request. */
+  event: VerdictEvent;
+  verdict: { event: VerdictEvent; reasons: string[]; counts: Record<Severity, number> };
+  trust?: { level: "trusted" | "partial" | "untrusted"; reasons: string[] };
+  headSha: string;
+  /** The summary, as Markdown. */
+  body: string;
+  comments: { path: string; line: number; body: string; oldPath?: string; oldLine?: number }[];
+  /** Findings on lines the diff doesn't show: in the summary, not inline. */
+  outside: { id: string; path: string; line: number }[];
+  /** The findings after the edits. */
+  findings: Finding[];
+  repeated: Finding[];
+}
+
+/** The answer of an approval: posted, failed, stale, missing, and so on (see PrOutcome in the engine). */
+export type ApproveResult = { kind: string; reviewId?: number; url?: string; event?: string; findings?: number; error?: string };
+
+export interface FindingContext {
+  path: string;
+  line: number;
+  /** The commit the review read. */
+  sha: string;
+  /** That line on the host, at that commit; null when it can't be built safely. */
+  url: string | null;
+  /** Null when the mirror, the commit or the file isn't there, or the file is binary or too large. */
+  context: { start: number; line: number; lines: string[]; total: number } | null;
+}
+
+export interface AgentEvent {
+  at: number;
+  kind: "start" | "tool" | "message" | "status" | "end";
+  text: string;
+}
+
+export interface AgentRun {
+  id: string;
+  role: string;
+  harness: string;
+  startedAt: number;
+  endedAt?: number;
+  status: "running" | "ok" | "failed";
+  events: AgentEvent[];
+  /** Older events that fell out of the buffer. */
+  dropped: number;
+}
+
+/** Pushed over the WebSocket for each tool call, status line, start and end of a live agent (messages aren't). */
+export interface AgentEventMessage {
+  type: "agent-event";
+  id: string;
+  event: AgentEvent;
+}
+
+const enc = encodeURIComponent;
+
+export const previewPost = (id: string, edits?: ReviewEdits) => api.post<PostPreview>(`/api/inbox/${enc(id)}/preview`, edits ? { edits } : {});
+export const approveItem = (id: string, edits?: ReviewEdits) => api.post<ApproveResult>(`/api/inbox/${enc(id)}/approve`, edits ? { edits } : {});
+export const findingContext = (item: string, finding: string, radius?: number) =>
+  api.get<FindingContext>(`/api/findings/${enc(item)}/${enc(finding)}/context${radius === undefined ? "" : `?radius=${radius}`}`);
+/** null takes the feedback back. */
+export const setFindingFeedback = (item: string, finding: string, value: FeedbackValue | null) =>
+  api.post<{ ok: true; value: FeedbackValue | null }>(`/api/findings/${enc(item)}/${enc(finding)}/feedback`, { value });
+export const getFeedbackSummary = (o: { days?: number | "all"; repo?: string } = {}) => {
+  const q = new URLSearchParams();
+  if (o.days !== undefined) q.set("days", String(o.days));
+  if (o.repo) q.set("repo", o.repo);
+  return api.get<FeedbackSummary & { days: number | "all" }>(`/api/feedback${q.size ? `?${q}` : ""}`);
+};
+export const getAgentEvents = (agentId: string) => api.get<AgentRun>(`/api/agents/${enc(agentId)}/events`);
