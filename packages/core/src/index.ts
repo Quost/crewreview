@@ -41,3 +41,6 @@ export * from "./pull-status.ts";
 export * from "./queue.ts";
 export * from "./labels.ts";
 export * from "./review-request.ts";
+export * from "./review-edits.ts";
+export * from "./code-context.ts";
+export * from "./feedback.ts";
