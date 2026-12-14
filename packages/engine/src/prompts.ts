@@ -63,6 +63,19 @@ export interface PromptContext {
   reviewGuide?: { path: string; text: string };
   /** Lean profiles on a re-review: look at ./ctx/delta.patch first and read the rest only when the delta needs it. */
   focusDelta?: boolean;
+  /** A second pass for coverage: only these changed files, which the first run said it didn't read. */
+  onlyFiles?: readonly string[];
+}
+
+/** The second pass of a lens: a short, narrow assignment on top of the usual prompt. */
+function coverageSection(ctx: PromptContext): string[] {
+  if (!ctx.onlyFiles?.length) return [];
+  return [
+    "",
+    "## Second pass: only these files",
+    "You already reviewed this change once and said you did not read the files below. Read them now, in full, in ./head/ with their diff in ./ctx/diff.patch, and review only them. Report findings only for these files; the rest was covered in the first pass. If you still can't read one, list it in \"uncovered\".",
+    ...ctx.onlyFiles.map((f) => `- ${JSON.stringify(f)}`),
+  ];
 }
 
 /** The team's review guidance, fenced: what they weigh and skip, never a change to the rules or the answer. */
@@ -87,6 +100,7 @@ export function lensPrompt(lens: Lens, ctx: PromptContext): string {
     "",
     WORKSPACE,
     ...deltaSection(ctx),
+    ...coverageSection(ctx),
     "",
     skillBody("review"),
     "",
@@ -128,6 +142,7 @@ export function groupPrompt(lenses: readonly Lens[], ctx: PromptContext): string
     "",
     WORKSPACE,
     ...deltaSection(ctx),
+    ...coverageSection(ctx),
     "",
     skillBody("review"),
     "",

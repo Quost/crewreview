@@ -145,4 +145,45 @@ describe("lean review", () => {
     const { r } = await review("lean", () => JSON.stringify({ findings: [] }));
     for (const f of ["callers.md", "docs.md", "history.md", "guidelines.md"]) expect((await readFile(join(r.jobDir, "ctx", f), "utf8")).length).toBeLessThan(30_000);
   }, 60_000);
+  test("a lens that leaves a changed file unread gets one focused second pass on it", async () => {
+    let calls = 0;
+    const { r, h } = await review("standard", (req) => {
+      if (!req.prompt.includes("You are the Correctness reviewer")) return JSON.stringify({ findings: [] });
+      calls++;
+      return calls === 1
+        ? JSON.stringify({ findings: [], coverage: "partial", uncovered: ["src/math.ts"] })
+        : JSON.stringify({ findings: [finding("minor", "correctness")], coverage: "full", uncovered: [] });
+    });
+    expect(calls).toBe(2);
+    expect(h.prompts.filter((p) => p.includes("Second pass: only these files"))).toHaveLength(1);
+    const lens = r.lenses.find((l) => l.lens === "correctness")!;
+    expect(lens).toMatchObject({ status: "ok", coverage: "full", uncovered: [] });
+    expect(lens.findings).toHaveLength(1);
+  }, 60_000);
+
+  test("a file the second pass also leaves out stays not reviewed, and there is no third pass", async () => {
+    let calls = 0;
+    const { r } = await review("standard", (req) => {
+      if (!req.prompt.includes("You are the Correctness reviewer")) return JSON.stringify({ findings: [] });
+      calls++;
+      return JSON.stringify({ findings: [], coverage: "partial", uncovered: ["src/math.ts"] });
+    });
+    expect(calls).toBe(2);
+    expect(r.lenses.find((l) => l.lens === "correctness")).toMatchObject({ coverage: "partial", uncovered: ["src/math.ts"] });
+  }, 60_000);
+
+  test("a delta-first review never approves, and says what became of an earlier finding", async () => {
+    const extra = {
+      deltaFrom: "abc123",
+      extraContext: { "delta.patch": "diff --git a/src/math.ts b/src/math.ts\n--- a/src/math.ts\n+++ b/src/math.ts\n@@ -1 +1 @@\n-a\n+b\n" },
+      policy: { allowApprove: true },
+    };
+    const lean = await review("lean", () => JSON.stringify({ findings: [] }), extra);
+    expect(lean.r.deltaFirst).toBe(true);
+    expect(lean.r.verdict).toMatchObject({ event: "comment", reasons: ["delta-only"] });
+    // The same review read in full (standard profile, delta-first off) may approve.
+    const full = await review("standard", () => JSON.stringify({ findings: [] }), extra);
+    expect(full.r.deltaFirst).toBeUndefined();
+    expect(full.r.verdict.event).toBe("approve");
+  }, 60_000);
 });

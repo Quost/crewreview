@@ -12,6 +12,12 @@ import {
   requireScenario,
   checkEvidence,
   decideVerdict,
+  needsCoveragePass,
+  mergeCoveragePass,
+  earlierFindings,
+  classifyEarlier,
+  parseUnifiedDiff,
+  type EarlierOutcome,
   settleChecks,
   trustLevel,
   type Check,
@@ -162,6 +168,10 @@ export interface ReviewReport {
   repeated: Finding[];
   /** Head of the previous review, when ./ctx/delta.patch shows what changed since. */
   delta?: string;
+  /** The lenses started from the delta instead of reading the whole change: such a review never approves. */
+  deltaFirst?: boolean;
+  /** What became of the blockers, majors and minors earlier reviews raised, decided by code. */
+  earlier?: EarlierOutcome[];
   verifier: VerifierSummary;
   verdict: Verdict;
   /** How far the review can be trusted (trustLevel): shown at the top of what's posted. */
@@ -216,13 +226,15 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   const profile = o.profile ?? "standard";
   const groups = groupLenses(lenses.map((l) => l.id), profile);
   const lensById = new Map(lenses.map((l) => [l.id, l]));
+  // Only when delta-first is on (the lean profiles by default) is a re-review narrowed to the delta; the others read the whole change as before.
+  const focusDelta = !!(o.deltaFrom && (o.config.review.deltaFirst ?? (profile === "lean" || profile === "solo")) && o.extraContext?.["delta.patch"]);
   const promptCtx = {
     language: o.language,
     nonce,
     ...(ctx.reviewGuide ? { reviewGuide: ctx.reviewGuide } : {}),
-    // Only when delta-first is on (the lean profiles by default) is a re-review narrowed to the delta; the others read the whole change as before.
-    ...(o.deltaFrom && (o.config.review.deltaFirst ?? (profile === "lean" || profile === "solo")) && o.extraContext?.["delta.patch"] ? { focusDelta: true } : {}),
+    ...(focusDelta ? { focusDelta: true } : {}),
   };
+  const changedPaths = ctx.files.map((f) => f.path).filter((p) => !leftOut.has(p));
   const oracle = treeOracle(ctx.headDir);
   // With shared slots the pool is the limit: every lens may queue for one at once.
   const concurrency = o.slots ? Math.max(1, groups.length) : (o.config.limits.maxConcurrentAgents ?? defaultConcurrency(cpus().length));
@@ -244,9 +256,12 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     const tried: string[] = [];
     let limited: LensResult[] | undefined;
     let retried = false;
+    // Set for the focused second pass over files the first run said it didn't read.
+    let first: LensResult[] | undefined;
+    let passFiles: string[] | undefined;
     for (let attempt = 0; attempt < MAX_SEAT_TRIES; attempt++) {
       const release = await takeSlot();
-      if (!release) return failedGroup(group, o.harness.id, 0, "aborted");
+      if (!release) return first ?? failedGroup(group, o.harness.id, 0, "aborted");
       let c: Awaited<ReturnType<typeof lensSeats>>;
       try {
         c = await lensSeats(tried);
@@ -257,23 +272,26 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
       // No seat left: the run that hit its limit says why; a pick that found none at all says that.
       if (isPickError(c)) {
         release();
-        return limited ?? failedGroup(group, o.harness.id, 0, "unsupported", `no seat: ${c.error}`);
+        return first ?? limited ?? failedGroup(group, o.harness.id, 0, "unsupported", `no seat: ${c.error}`);
       }
       tried.push(c.seat);
       const seat = routed(c, !!o.lensSeats);
       o.onEvent?.({ type: "lens-start", lens: group.id, harness: c.harness.id, ...seat });
       const r = await c.harness
-        .run({ ...run, prompt: groupPrompt2(group), model: c.model, effort: c.effort, onEvent: (event) => o.onEvent?.({ type: "agent", role: group.id, event }) })
+        .run({ ...run, prompt: groupPrompt2(group, passFiles), model: c.model, effort: c.effort, onEvent: (event) => o.onEvent?.({ type: "agent", role: group.id, event }) })
         .finally(() => {
           c.done();
           release();
         });
       if (!r.ok && r.failure === "quota" && o.lensSeats) {
         c.limit(r.error ?? "quota");
+        // The second pass is a bonus: the first run's answer stands.
+        if (first) return first;
         limited = failedGroup(group, c.harness.id, r.durationMs, "quota", r.error, r.usage, seat);
         continue;
       }
       const result = lensResult(group, c, seat, r);
+      if (first) return first.map((f) => mergeCoveragePass(f, result.find((x) => x.lens === f.lens)));
       // A lens that timed out, stalled, crashed or answered garbage gets one more run on the same seat: a review with
       // a lens missing can't be trusted, and these failures are often passing.
       if (result.every((x) => x.status === "failed") && !retried && RETRYABLE.test(result[0]?.error ?? "") && !o.signal?.aborted) {
@@ -281,15 +299,24 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
         tried.pop();
         continue;
       }
+      // A lens that finished but left changed files unread gets one focused second pass on those files, same seat.
+      const missing = needsCoveragePass(result, changedPaths);
+      if (missing.length > 0 && !o.signal?.aborted && attempt + 1 < MAX_SEAT_TRIES) {
+        first = result;
+        passFiles = missing;
+        tried.pop();
+        continue;
+      }
       return result;
     }
-    return limited ?? failedGroup(group, o.harness.id, 0, "quota");
+    return first ?? limited ?? failedGroup(group, o.harness.id, 0, "quota");
   });
 
   /** The prompt of a group: an ordinary lens prompt for a group of one, so those reviews don't change. */
-  function groupPrompt2(group: LensGroup): string {
+  function groupPrompt2(group: LensGroup, onlyFiles?: readonly string[]): string {
     const members = group.lenses.map((id) => lensById.get(id)!);
-    return members.length === 1 ? lensPrompt(members[0]!, promptCtx) : groupPrompt(members, promptCtx);
+    const pc = onlyFiles ? { ...promptCtx, focusDelta: false, onlyFiles } : promptCtx;
+    return members.length === 1 ? lensPrompt(members[0]!, pc) : groupPrompt(members, pc);
   }
 
   function failedGroup(group: LensGroup, harness: string, durationMs: number, failure: FailureKind | "parse", error?: string, usage?: Usage, seat: { seat?: string; model?: string } = {}): LensResult[] {
@@ -420,10 +447,19 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   // Findings the discussion already covers aren't posted again, but they still count: a blocker that's still in
   // the code keeps blocking, whether or not it was said before.
   let repeated: Finding[] = [];
+  let earlier: EarlierOutcome[] = [];
   if (o.existingComments?.length) {
     const d = dedupeAgainstThreads(findings, o.existingComments);
     repeated = sortFindings(d.covered.map((c) => c.finding));
     findings = d.fresh;
+    // What became of the blockers, majors and minors raised before: from the threads, the delta and this review.
+    const deltaPaths = o.extraContext?.["delta.patch"] ? new Set(parseUnifiedDiff(o.extraContext["delta.patch"]).map((f) => f.path)) : undefined;
+    const gone = new Set(ctx.files.filter((f) => f.status === "deleted").map((f) => f.path));
+    const present = new Set(ctx.files.map((f) => f.path));
+    const list = earlierFindings(o.existingComments, new Set(d.covered.map((c) => c.thread)));
+    // A file the change no longer includes (deleted, or reverted to the base) can't have an open finding.
+    for (const e of list) if (!present.has(e.path)) gone.add(e.path);
+    earlier = classifyEarlier(list, { ...(deltaPaths ? { deltaPaths } : {}), deltaFirst: focusDelta, gonePaths: gone });
   }
   findings = sortFindings(findings);
   // Decided by code from what happened: what the review read, what ran, what's still open.
@@ -439,7 +475,7 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     partial: o.partial,
   });
   const verdict = decideVerdict(
-    { findings: [...findings, ...repeated], lenses: results, ci: o.target.ci, changedLines: ctx.changedLines, verifierRan: verifier.ran, partial: o.partial, trust },
+    { findings: [...findings, ...repeated], lenses: results, ci: o.target.ci, changedLines: ctx.changedLines, verifierRan: verifier.ran, partial: o.partial, trust, deltaOnly: focusDelta },
     o.policy,
   );
 
@@ -472,6 +508,8 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     coveredByThreads: repeated.length,
     repeated,
     delta: o.deltaFrom,
+    ...(focusDelta ? { deltaFirst: true } : {}),
+    ...(earlier.length ? { earlier } : {}),
     verifier,
     verdict,
     trust,
