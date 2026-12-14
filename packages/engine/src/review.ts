@@ -70,6 +70,8 @@ export interface ReviewTarget {
   headSha: string;
   rulesRef: string;
   ci: CiState;
+  /** Names of the checks that failed, when CI is red. */
+  ciFailing?: string[];
 }
 
 export interface ReviewOptions {
@@ -430,6 +432,7 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     findings: [...findings, ...repeated],
     lenses: results,
     ci: o.target.ci,
+    ...(o.target.ciFailing ? { ciFailing: o.target.ciFailing } : {}),
     changedLines: ctx.changedLines,
     maxChangedLines: o.policy.approveMaxChangedLines,
     verifierRan: verifier.ran,

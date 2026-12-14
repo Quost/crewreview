@@ -12,6 +12,10 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   and `guidelines.md` lists the headings left out so a lens knows what to open in `./head/`. Files without headings are
   cut as before. The posted review names a cut rules file only when a finding or rule check cites it, or when the
   review guide itself was cut; the local report still lists every cut.
+- **A red CI no longer makes the review itself "untrusted".** The summary now has two lines: review confidence (lenses,
+  files read, verifier, size) and merge readiness (CI, open blockers and majors). When CI is red it names the failed
+  checks, and if all of them look like an audit or scan (not a test, lint or build job) it says CI is probably
+  unrelated, with no blocking headline when there are no findings. A red CI still never gets an approval.
 
 ## 0.35.0 — 2026-12-09
 

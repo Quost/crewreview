@@ -12,7 +12,7 @@ export interface VerdictPolicy {
   approveMaxChangedLines: number;
   /** Blockers found without the verifier only comment. */
   requireVerifier: boolean;
-  /** Approve only a review whose trust is "trusted" (see trustLevel): every file read, nothing left out. */
+  /** Approve only a review whose trust is "trusted" and whose change is ready to merge (see trustLevel). */
   requireTrusted?: boolean;
 }
 
@@ -92,7 +92,7 @@ export function decideVerdict(input: VerdictInput, policy: VerdictPolicy = DEFAU
   if (!(input.ci === "green" || input.ci === "none")) reasons.push("ci-not-green");
   if (input.changedLines > policy.approveMaxChangedLines) reasons.push("diff-too-large");
   if (!input.verifierRan) reasons.push("verifier-missing");
-  if (policy.requireTrusted && input.trust?.level !== "trusted") reasons.push("not-trusted");
+  if (policy.requireTrusted && !(input.trust?.level === "trusted" && input.trust.merge.level === "ready")) reasons.push("not-trusted");
 
   if (reasons.length === 0) return { event: "approve", reasons: ["clean"], counts };
   return { event: "comment", reasons, counts };
