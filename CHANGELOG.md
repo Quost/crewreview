@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.36.0 — 2026-12-13
+
 ### Changed
 
 - **Project rules are fitted by section, and the post says "rules read in part" only when it matters.** A long
