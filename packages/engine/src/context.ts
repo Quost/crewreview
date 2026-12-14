@@ -119,7 +119,7 @@ export async function buildContext(o: BuildContextOptions): Promise<ChangeContex
     ].join("\n"),
   );
 
-  const fit = fitGuidelines(rankGuidelines(await readGuidelines(o.root, o.rulesRef, o.guidelines ?? []), files.map((f) => f.path)), { perFile: scaled(GUIDELINE_CTX_ROOM.perFile, o.compact), total: scaled(GUIDELINE_CTX_ROOM.total, o.compact) });
+  const fit = fitGuidelines(rankGuidelines(await readGuidelines(o.root, o.rulesRef, o.guidelines ?? []), files.map((f) => f.path)), { perFile: scaled(GUIDELINE_CTX_ROOM.perFile, o.compact), total: scaled(GUIDELINE_CTX_ROOM.total, o.compact) }, files.map((f) => f.path));
   const guidelines = fit.included.map((d) => d.path);
   const parts = fit.included.map((d) => `<!-- ${d.path} -->\n${d.text}\n`);
   if (fit.cut.length) parts.unshift(guidelinesNote(fit.cut));
