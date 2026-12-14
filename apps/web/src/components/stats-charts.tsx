@@ -1,6 +1,6 @@
 import type { DurationBucket, StatsDay } from "@crewreview/core/stats";
 import { useId } from "react";
-import { useT } from "./i18n.ts";
+import { useT } from "../i18n.ts";
 
 /** Charts for the statistics page: inline SVG, colors from the page's CSS variables, every mark has a <title>. */
 

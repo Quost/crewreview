@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { sameDraft } from "@crewreview/core/draft";
 import { EFFORT_LEVELS } from "@crewreview/core/seat-choices";
 import { api, ApiError, unreachable, type TeamRole, type TeamView } from "../api.ts";
 import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
+import { Avatar } from "../components/avatar.tsx";
+import { Card, SectionHead } from "../components/card.tsx";
+import { Pill } from "../components/pill.tsx";
+import { ErrorState, Skeleton } from "../components/states.tsx";
+import { useResource } from "../data/resource.ts";
 import { useT } from "../i18n.ts";
-import { Card, Empty, Pill, Avatar, SectionHead } from "../ui.tsx";
 
 const ROLES: TeamRole[] = ["review", "verify", "attend", "plan", "build"];
 const BALANCES = ["order", "spread", "cheapest"] as const;
@@ -116,31 +120,27 @@ function draftOf(team: TeamView): Draft {
   return { seats, roles };
 }
 
-export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
+export function TeamPage() {
   const t = useT();
   /** Every effort word a harness takes, in the reader's language; a word of your own stays as you typed it. */
   const effortLabels: Record<string, string> = Object.fromEntries(EFFORT_LEVELS.map((e) => [e, t.t(`web.team.effortValue.${e}` as never)]));
-  const [team, setTeam] = useState<TeamView>();
+  // Read again when the settings or the agents change, and when a seat starts or stops working (see data/live.ts).
+  const resource = useResource<TeamView>("/api/team");
+  const team = resource.data;
   const [draft, setDraft] = useState<Draft>();
   const [baseline, setBaseline] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok?: string; bad?: string }>({});
 
-  const load = useCallback(() => {
-    api.get<TeamView>("/api/team").then((v) => {
-      const d = draftOf(v);
-      setTeam(v);
-      setDraft(d);
-      setBaseline(JSON.stringify(d));
-    }, () => {});
-  }, []);
-
   // The live board wakes this page often; it must not wipe what you're editing.
   const editing = useRef(false);
   editing.current = draft !== undefined && JSON.stringify(draft) !== baseline;
   useEffect(() => {
-    if (!editing.current) load();
-  }, [agentsVersion, load]);
+    if (!team || editing.current) return;
+    const d = draftOf(team);
+    setDraft(d);
+    setBaseline(JSON.stringify(d));
+  }, [team]);
 
   const when = (at: number) => new Date(at).toLocaleString(t.locale, { weekday: "short", hour: "2-digit", minute: "2-digit" });
   const avatarTone = (s: { working: unknown[]; pausedUntil?: number }) => (s.working.length ? "accent" : s.pausedUntil ? "warn" : "accent");
@@ -218,7 +218,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
       <>
         <SectionHead title={t.t("web.nav.team")} />
         <p className="muted lead">{t.t("web.team.intro")}</p>
-        <Empty>{t.t("web.loading")}</Empty>
+        <Card>{resource.error !== undefined ? <ErrorState error={resource.error} onRetry={() => void resource.reload()} /> : <Skeleton rows={3} />}</Card>
       </>
     );
   }
@@ -266,7 +266,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
         roles: Object.fromEntries(ROLES.filter((r) => draft.roles[r].seats.length).map((r) => [r, { seats: draft.roles[r].seats, balance: draft.roles[r].balance }])),
       });
       const saved = draftOf(r.team);
-      setTeam(r.team);
+      resource.mutate(r.team);
       setDraft(saved);
       setBaseline(JSON.stringify(saved));
       setNotice({ ok: t.t("web.team.saved", { path: r.team.configPath ?? "config.toml" }) });

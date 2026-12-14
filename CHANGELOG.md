@@ -28,6 +28,23 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   review when your crew can't approve.
 
 
+### Changed
+
+- **The dashboard keeps your place in the address, and Back works.** The open inbox item (`#/inbox/r12`), task
+  (`#/tasks/<id>`), repository (`#/repos/<id>`) and history entry (`#/history/<id>`) each have an address, so a reload
+  or a shared link lands on them, and Back and Forward step through what you opened. Old `#/inbox?item=` links still
+  work. The review queue's filter and the statistics' period and repository are kept in the address too.
+- **Pages open at once and refresh only when something changed.** What a page read is kept: coming back shows it
+  right away and refreshes in the background, and two places that need the same list ask the crew once. Lists are read
+  again when the crew says they changed, so the review queue no longer asks every 30 seconds. Times such as "5 minutes
+  ago" keep themselves fresh without redrawing the whole page every second.
+- **Results of actions show in a corner message instead of pushing the page down.** Successes leave by themselves;
+  errors stay until you close them. While the crew can't be reached, a banner says so and actions are off, with the
+  reason on each button. Lists that are loading show their shape instead of "Loading…".
+- **Failures that looked like nothing now say so:** the preview of how comments look, the second account's sign-in check,
+  the statistics, the review style, the agents table and the team page show what went wrong and offer to try again,
+  and a repository setting the crew refused switches back with the reason.
+
 ## 0.36.0 — 2026-12-13
 
 ### Changed

@@ -1,7 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, unreachable, type Repo, type SkillsCatalog, type TaskInfo } from "../api.ts";
-import { relative, useT } from "../i18n.ts";
-import { Card, ConfirmDialog, Empty, ErrorState, ExternalLink, Pill, SectionHead } from "../ui.tsx";
+import { Card, SectionHead } from "../components/card.tsx";
+import { ConfirmDialog } from "../components/dialog.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { Pill } from "../components/pill.tsx";
+import { RelativeTime } from "../components/relative-time.tsx";
+import { Empty, ErrorState, Skeleton } from "../components/states.tsx";
+import { useAction } from "../data/action.ts";
+import { useResource } from "../data/resource.ts";
+import { errorText } from "../errors.ts";
+import { useT } from "../i18n.ts";
+import { Link, navigate, useRoute } from "../router.tsx";
 
 type Tone = "ok" | "warn" | "bad" | "live" | "accent" | undefined;
 
@@ -15,77 +24,58 @@ export function stageTone(stage: TaskInfo["stage"]): Tone {
 
 const MARK = { todo: "○", doing: "◐", done: "●", blocked: "!" } as const;
 
-export function TasksPage({ version }: { version: number }) {
+export function TasksPage() {
   const t = useT();
-  const [tasks, setTasks] = useState<TaskInfo[] | undefined>();
-  const [selected, setSelected] = useState<string>();
-  const [current, setCurrent] = useState<TaskInfo>();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string }>();
-  const [catalog, setCatalog] = useState<SkillsCatalog>();
-  const [catalogError, setCatalogError] = useState<unknown>();
-  const [catalogReload, setCatalogReload] = useState(0);
-  const [loadError, setLoadError] = useState<unknown>();
-  const [reload, setReload] = useState(0);
-  const [currentError, setCurrentError] = useState<unknown>();
+  const route = useRoute();
+  const catalog = useResource<SkillsCatalog>("/api/skills");
+  const list = useResource<TaskInfo[]>("/api/tasks");
+  const tasks = list.data;
+  // The address keeps the task open (#/tasks/<id>); without one, the newest opens, in place of the address.
+  const selected = route.param ?? tasks?.[0]?.id;
+  useEffect(() => {
+    if (!route.param && selected) navigate({ page: "tasks", param: selected }, { replace: true });
+  }, [route.param, selected]);
+  const detail = useResource<TaskInfo>(selected ? `/api/tasks/${selected}` : null);
+  const current = detail.data;
   const [asking, setAsking] = useState(false);
 
-  useEffect(() => {
-    setCatalogError(undefined);
-    api.get<SkillsCatalog>("/api/skills").then(setCatalog, setCatalogError);
-  }, [catalogReload]);
-
-  useEffect(() => {
-    api.get<TaskInfo[]>("/api/tasks").then(
-      (list) => {
-        setTasks(list);
-        setLoadError(undefined);
-        setSelected((s) => s ?? list[0]?.id);
-      },
-      setLoadError,
-    );
-  }, [version, reload]);
-  useEffect(() => {
-    setCurrentError(undefined);
-    if (!selected) return setCurrent(undefined);
-    api.get<TaskInfo>(`/api/tasks/${selected}`).then(setCurrent, (err) => (setCurrent(undefined), setCurrentError(err)));
-  }, [selected, version, reload]);
-
-  const act = async (action: "approve" | "cancel" | "run") => {
-    if (!current) return;
+  const act = useAction(
+    async (action: "approve" | "cancel" | "run", id: string) => {
+      const next = await api.post<TaskInfo>(`/api/tasks/${id}/${action}`);
+      detail.mutate(next);
+      return next;
+    },
+    { error: (err) => (unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.action.failed", { error: errorText(t, err) })), invalidate: ["/api/tasks"] },
+  );
+  const run = (action: "approve" | "cancel" | "run") => {
     setAsking(false);
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      setCurrent(await api.post<TaskInfo>(`/api/tasks/${current.id}/${action}`));
-    } catch (err) {
-      setMessage({ tone: "bad", text: unreachable(err) ? t.t("web.setup.unreachable") : String(err) });
-    } finally {
-      setBusy(false);
-    }
+    if (current) void act.run(action, current.id);
   };
+  const busy = act.busy || !!act.blocked;
 
   const needsYou = (s: TaskInfo["stage"]) => s === "approval" || s === "ready";
   return (
     <>
       <SectionHead title={t.t("web.nav.tasks")} />
       <p className="muted lead">{t.t("web.tasks.intro")}</p>
-      <NewTask onCreated={(id) => (setSelected(id), setMessage({ tone: "ok", text: t.t("web.tasks.started") }))} />
-      <div className="live" role="status" aria-live="polite">
-        {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
-      </div>
-      {catalog && <SkillsCard catalog={catalog} />}
-      {catalogError !== undefined && !catalog && (
+      <NewTask onCreated={(id) => navigate({ page: "tasks", param: id })} />
+      {catalog.data && <SkillsCard catalog={catalog.data} />}
+      {catalog.error !== undefined && !catalog.data && (
         <Card title={t.t("web.skills.title")}>
-          <ErrorState error={catalogError} onRetry={() => setCatalogReload((n) => n + 1)} />
+          <ErrorState error={catalog.error} onRetry={() => void catalog.reload()} />
         </Card>
       )}
-      {loadError !== undefined && (
+      {list.error !== undefined && (
         <Card>
-          <ErrorState error={loadError} onRetry={() => setReload((n) => n + 1)} />
+          <ErrorState error={list.error} onRetry={() => void list.reload()} />
         </Card>
       )}
-      {tasks && tasks.length === 0 && loadError === undefined && (
+      {!tasks && list.error === undefined && (
+        <Card>
+          <Skeleton rows={3} />
+        </Card>
+      )}
+      {tasks && tasks.length === 0 && list.error === undefined && (
         <Card>
           <Empty>{t.t("web.tasks.empty")}</Empty>
         </Card>
@@ -98,7 +88,7 @@ export function TasksPage({ version }: { version: number }) {
                 const steps = k.plan?.steps ?? [];
                 return (
                   <li key={k.id}>
-                    <button className={k.id === selected ? "item on" : "item"} onClick={() => setSelected(k.id)}>
+                    <Link to={{ page: "tasks", param: k.id }} className={k.id === selected ? "item on" : "item"} current={k.id === selected}>
                       <span className="item-top">
                         <Pill tone={stageTone(k.stage)}>{t.t(`task.stage.${k.stage}` as never)}</Pill>
                         <span className="mono small">{k.repo}</span>
@@ -106,9 +96,9 @@ export function TasksPage({ version }: { version: number }) {
                       <span className="item-title">{k.plan?.title ?? k.text.split("\n")[0]}</span>
                       <span className="muted small">
                         {steps.length ? `${t.t("web.tasks.steps", { done: steps.filter((s) => s.status === "done").length, total: steps.length })} · ` : ""}
-                        {relative(t, k.updatedAt)}
+                        <RelativeTime at={k.updatedAt} />
                       </span>
-                    </button>
+                    </Link>
                   </li>
                 );
               })}
@@ -122,17 +112,17 @@ export function TasksPage({ version }: { version: number }) {
                 <>
                   {current.pr && <ExternalLink href={current.pr.url}>{t.t("web.tasks.openPr")}</ExternalLink>}
                   {!["done", "cancelled"].includes(current.stage) && (
-                    <button className="btn ghost danger" disabled={busy} onClick={() => setAsking(true)}>
+                    <button className="btn ghost danger" disabled={busy} title={act.blocked} onClick={() => setAsking(true)}>
                       {t.t("web.tasks.cancel")}
                     </button>
                   )}
                   {["planning", "building", "reviewing", "opening"].includes(current.stage) && (
-                    <button className="btn ghost" disabled={busy} onClick={() => act("run")}>
+                    <button className="btn ghost" disabled={busy} title={act.blocked} onClick={() => run("run")}>
                       {t.t("web.tasks.run")}
                     </button>
                   )}
                   {needsYou(current.stage) && (
-                    <button className="btn primary" disabled={busy} onClick={() => act("approve")}>
+                    <button className="btn primary" disabled={busy} title={act.blocked} onClick={() => run("approve")}>
                       {current.stage === "approval" ? t.t("web.tasks.approvePlan") : t.t("web.tasks.approveOpen")}
                     </button>
                   )}
@@ -140,12 +130,12 @@ export function TasksPage({ version }: { version: number }) {
               )
             }
           >
-            {currentError !== undefined ? (
-              <ErrorState error={currentError} onRetry={() => setReload((n) => n + 1)} />
+            {detail.error !== undefined && !current ? (
+              <ErrorState error={detail.error} onRetry={() => void detail.reload()} />
             ) : !current ? (
-              <Empty>{t.t("web.loading")}</Empty>
+              <Skeleton lines={5} />
             ) : (
-              <TaskDetail k={current} catalog={catalog} />
+              <TaskDetail k={current} catalog={catalog.data} />
             )}
           </Card>
         </div>
@@ -156,7 +146,7 @@ export function TasksPage({ version }: { version: number }) {
           confirm={t.t("web.tasks.cancelConfirm")}
           keep={t.t("web.keep")}
           danger
-          onConfirm={() => act("cancel")}
+          onConfirm={() => run("cancel")}
           onCancel={() => setAsking(false)}
         >
           {t.t("web.tasks.confirmCancel")}
@@ -232,7 +222,9 @@ function TaskDetail({ k, catalog }: { k: TaskInfo; catalog?: SkillsCatalog }) {
           <ol className="handoffs">
             {[...k.handoffs].reverse().map((h) => (
               <li key={h.n}>
-                <span className="muted small mono">#{h.n} · {t.t(`task.role.${h.role}` as never)} · {h.seat} · {relative(t, h.at)}</span>
+                <span className="muted small mono">
+                  #{h.n} · {t.t(`task.role.${h.role}` as never)} · {h.seat} · <RelativeTime at={h.at} />
+                </span>
                 {h.cut && <p className="notice warn small">{t.t("web.tasks.cut", { reason: h.cut })}</p>}
                 {h.done.length > 0 && <p className="small">{t.t("web.tasks.handoffDone", { steps: h.done.join(", ") })}</p>}
                 {h.next && <p className="small">{t.t("web.tasks.handoffNext", { next: h.next })}</p>}
@@ -281,52 +273,49 @@ function SkillsCard({ catalog }: { catalog: SkillsCatalog }) {
 
 function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
   const t = useT();
-  const [repos, setRepos] = useState<Repo[]>([]);
-  const [repo, setRepo] = useState("");
+  // The same list as the nav and the Repositories page: read once.
+  const all = useResource<Repo[]>("/api/repos");
+  const repos = (all.data ?? []).filter((r) => r.scope !== "org");
+  const [picked, setRepo] = useState("");
+  const repo = picked || repos[0]?.id || "";
   const [text, setText] = useState("");
   const [as, setAs] = useState<"you" | "crew">("you");
   const [auto, setAuto] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [reposError, setReposError] = useState<unknown>();
-  const [reposReload, setReposReload] = useState(0);
-  useEffect(() => {
-    setReposError(undefined);
-    api.get<Repo[]>("/api/repos").then((rs) => {
-      const own = rs.filter((r) => r.scope !== "org");
-      setRepos(own);
-      setRepo((r) => r || own[0]?.id || "");
-    }, setReposError);
-  }, [reposReload]);
   const chosen = repos.find((r) => r.id === repo);
   useEffect(() => setAs(chosen?.review.account ? "crew" : "you"), [chosen?.review.account]);
+  const create = useAction((body: { repo: string; text: string; mode: string; as: string }) => api.post<{ id: string }>("/api/tasks", body), {
+    success: () => t.t("web.tasks.started"),
+    error: (err) => {
+      const code = err instanceof ApiError ? err.body?.error : "";
+      return unreachable(err) ? t.t("web.setup.unreachable") : code === "no-token" ? t.t("web.log.noToken") : t.t(`web.tasks.err.${code || "failed"}` as never);
+    },
+    invalidate: ["/api/tasks"],
+  });
   const start = async (e: FormEvent) => {
     e.preventDefault();
     if (!repo || !text.trim()) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      const r = await api.post<{ id: string }>("/api/tasks", { repo, text: text.trim(), mode: auto ? "auto" : "inbox", as });
-      setText("");
-      onCreated(r.id);
-    } catch (err) {
-      const code = err instanceof ApiError ? err.body?.error : "";
-      setError(unreachable(err) ? t.t("web.setup.unreachable") : code === "no-token" ? t.t("web.log.noToken") : t.t(`web.tasks.err.${code || "failed"}` as never));
-    } finally {
-      setBusy(false);
-    }
+    const r = await create.run({ repo, text: text.trim(), mode: auto ? "auto" : "inbox", as });
+    if (!r) return;
+    setText("");
+    onCreated(r.id);
   };
-  if (reposError !== undefined)
+  if (all.error !== undefined && !all.data)
     return (
       <Card title={t.t("web.tasks.new")}>
-        <ErrorState error={reposError} onRetry={() => setReposReload((n) => n + 1)} />
+        <ErrorState error={all.error} onRetry={() => void all.reload()} />
+      </Card>
+    );
+  if (!all.data)
+    return (
+      <Card title={t.t("web.tasks.new")}>
+        <Skeleton lines={2} />
       </Card>
     );
   if (repos.length === 0)
     return (
       <Card title={t.t("web.tasks.new")}>
         <p className="muted small">
-          {t.t("web.tasks.noRepos")} <a href="#/repos">{t.t("web.nav.repos")}</a>
+          {t.t("web.tasks.noRepos")} <Link to={{ page: "repos" }}>{t.t("web.nav.repos")}</Link>
         </p>
       </Card>
     );
@@ -357,7 +346,7 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
           </label>
           {!chosen?.review.account && (
             <p className="muted small">
-              {t.t("web.tasks.asCrewHint")} <a href="#/account">{t.t("web.account.setupLink")}</a>
+              {t.t("web.tasks.asCrewHint")} <Link to={{ page: "account" }}>{t.t("web.account.setupLink")}</Link>
             </p>
           )}
         </fieldset>
@@ -366,9 +355,10 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
           {t.t("web.tasks.auto")}
         </label>
         <div className="row">
-          <button className="btn primary" disabled={busy || !text.trim()}>{t.t("web.tasks.start")}</button>
+          <button className="btn primary" disabled={create.busy || !!create.blocked || !text.trim()} title={create.blocked}>
+            {t.t("web.tasks.start")}
+          </button>
         </div>
-        {error && <p className="notice bad">{error}</p>}
       </form>
     </Card>
   );

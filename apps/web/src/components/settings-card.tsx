@@ -1,17 +1,21 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Translator } from "@crewreview/i18n";
 import { WORK_ORDERS } from "@crewreview/core/order";
 import { CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS } from "@crewreview/core/eligibility";
-import { REVIEW_PROFILES } from "@crewreview/core/profiles";
 import { changesTo, sameDraft } from "@crewreview/core/draft";
 import { api, ApiError, getDefaults, unreachable, type Defaults, type HostAccess } from "../api.ts";
+import { useResource } from "../data/resource.ts";
+import { toast } from "../data/toasts.ts";
 import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { useT } from "../i18n.ts";
-import { Card, Empty, ResetButton, ResetDialog, Toggle, SectionHead, type ResetRow } from "../ui.tsx";
+import { Card, SectionHead } from "./card.tsx";
+import { Toggle } from "./controls.tsx";
+import { ResetButton, ResetDialog, type ResetRow } from "./reset.tsx";
+import { ErrorState, Skeleton } from "./states.tsx";
 import { REQUEST_SELF } from "@crewreview/core/review-request";
 import type { LabelOverrides } from "@crewreview/core/labels";
-import { labelChanges, LabelsSettings } from "./labels.tsx";
-import { styleChanges } from "./goals.tsx";
+import { labelChanges, LabelsSettings } from "./labels-settings.tsx";
+import { styleChanges } from "./review-style.tsx";
 
 type Values = Record<string, string | number | boolean | null>;
 interface Settings {
@@ -22,7 +26,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "ci" | "conflicts" | "trigger" | "label" | "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "profile" | "requestSelf";
+type Kind = "ci" | "conflicts" | "trigger" | "label" | "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "requestSelf";
 interface Field {
   key: string;
   kind: Kind;
@@ -113,31 +117,26 @@ export interface ResetSignal {
 /** What is typed and what is saved are the same setting when only an empty box differs from "not set". */
 const same = (a: unknown, b: unknown) => sameDraft(a === "" ? null : a, b === "" ? null : b);
 
-export function SettingsCard({ version, resetAll, onResetAll }: { version: number; resetAll?: ResetSignal; onResetAll?: (defaults: Defaults) => void }) {
+export function SettingsCard({ resetAll, onResetAll }: { resetAll?: ResetSignal; onResetAll?: (defaults: Defaults) => void }) {
   const t = useT();
-  const [s, setS] = useState<Settings | undefined>();
+  const settings = useResource<Settings>("/api/settings");
+  const s = settings.data;
   const [draft, setDraft] = useState<Values>({});
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok?: string; bad?: string; key?: string }>({});
   // The reset being asked about: what it would change, and what to do when it is confirmed.
   const [asking, setAsking] = useState<{ title: string; rows: ResetRow[]; apply: () => void } | undefined>();
   // Who the crew is on each host: that's the account a review request must name when it only reviews when asked.
-  const [hosts, setHosts] = useState<HostAccess[]>([]);
-  useEffect(() => {
-    api.get<HostAccess[]>("/api/hosts").then(setHosts, () => {});
-  }, []);
+  const hosts = useResource<HostAccess[]>("/api/hosts").data ?? [];
 
-  const load = () =>
-    api.get<Settings>("/api/settings").then(
-      (x) => {
-        setS(x);
-        setDraft(x.values);
-      },
-      () => {},
-    );
+  // The form follows what is saved (a change made elsewhere shows here) unless you are editing it.
+  const base = useRef<Values | undefined>(undefined);
   useEffect(() => {
-    load();
-  }, [version]);
+    if (!s) return;
+    const was = base.current;
+    base.current = s.values;
+    if (!was || !Object.keys(draft).some((k) => !same(draft[k], was[k]))) setDraft(s.values);
+  }, [s]);
 
   const accounts = hosts.filter((h) => h.user).map((h) => `@${h.user} (${h.host})`);
   // With "only when asked", say who to ask: the crew's account on each host.
@@ -161,7 +160,8 @@ export function SettingsCard({ version, resetAll, onResetAll }: { version: numbe
     try {
       await api.patch("/api/settings", { values: Object.fromEntries(Object.entries(changed).map(([k, v]) => [k, v === "" ? null : v])) });
       setResult({ ok: t.t("web.settings.saved", { path: s.configPath ?? "config.toml" }) });
-      await load();
+      const fresh = await settings.reload();
+      if (fresh) setDraft(fresh.values);
       return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
@@ -176,18 +176,17 @@ export function SettingsCard({ version, resetAll, onResetAll }: { version: numbe
   if (!s) {
     return (
       <Card title={t.t("web.settings.title")}>
-        <Empty>{t.t("web.loading")}</Empty>
+        {settings.error !== undefined ? <ErrorState error={settings.error} onRetry={() => void settings.reload()} /> : <Skeleton lines={6} />}
       </Card>
     );
   }
 
-
   const setApp = async (body: Record<string, unknown>) => {
     try {
       await api.patch("/api/settings", body);
-      setTimeout(load, 600);
+      setTimeout(() => void settings.reload(), 600);
     } catch (err) {
-      setResult({ bad: unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: String(err) }) });
+      toast.bad(unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: String(err) }));
     }
   };
   /** A value as the page shows it, for the list a reset shows. */
@@ -197,7 +196,6 @@ export function SettingsCard({ version, resetAll, onResetAll }: { version: numbe
     if (f.kind === "flag?") return v === true ? t.t("web.on") : v === false ? t.t("web.off") : t.t("web.settings.gitSignAuto");
     if (f.kind === "ci" || f.kind === "conflicts" || f.kind === "trigger") return t.t(`web.criteria.${f.kind}.${String(v)}` as never);
     if (f.kind === "order") return t.t(`web.settings.order.${String(v)}` as never);
-    if (f.kind === "profile") return t.t(`web.profile.${String(v)}` as never);
     if (f.kind === "requestSelf") return t.t(`web.requestSelf.${String(v)}` as never);
     if (f.kind === "format?") return v === null || v === undefined || v === "" ? t.t("web.settings.gitFormatDefault") : String(v);
     if (f.kind === "harness") return v === "auto" ? t.t("web.limits.auto") : String(v ?? none);
@@ -259,16 +257,6 @@ export function SettingsCard({ version, resetAll, onResetAll }: { version: numbe
           {WORK_ORDERS.map((o) => (
             <option key={o} value={o}>
               {t.t(`web.settings.order.${o}` as never)}
-            </option>
-          ))}
-        </select>
-      );
-    if (f.kind === "profile")
-      return (
-        <select value={(v as string) ?? "standard"} onChange={(e) => set(f.key, e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
-          {REVIEW_PROFILES.map((x) => (
-            <option key={x} value={x}>
-              {t.t(`web.profile.${x}` as never)}
             </option>
           ))}
         </select>
@@ -370,7 +358,7 @@ export function SettingsCard({ version, resetAll, onResetAll }: { version: numbe
           {result.bad && <p className="notice bad">{result.bad}</p>}
         </form>
       </Card>
-      <LabelsSettings scope={{ kind: "global" }} version={version} resetAll={resetAll} />
+      <LabelsSettings scope={{ kind: "global" }} resetAll={resetAll} />
       <Card title={t.t("web.settings.app")}>
         <div className="settings">
           <div className="setting">

@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { api, type InboxDetail, type InboxItem } from "../api.ts";
-import { lensName, relative, useT } from "../i18n.ts";
-import { hashWithItem, nextAfter } from "../selection.ts";
-import { Card, Empty, ErrorState, ExternalLink, Inline, Pill, SeverityPill, SectionHead } from "../ui.tsx";
+import { Card, SectionHead } from "../components/card.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { Inline } from "../components/inline.tsx";
+import { Pill, SeverityPill } from "../components/pill.tsx";
+import { RelativeTime } from "../components/relative-time.tsx";
+import { Empty, ErrorState, Skeleton } from "../components/states.tsx";
+import { useAction } from "../data/action.ts";
+import { cache, useResource } from "../data/resource.ts";
+import { errorText } from "../errors.ts";
+import { lensName, useT } from "../i18n.ts";
+import { Link, navigate, useRoute } from "../router.tsx";
+import { nextAfter } from "../selection.ts";
 
 function plain(text: string): string {
   const first = text.split("\n").find((l) => l.trim()) ?? "";
@@ -96,120 +105,83 @@ function FixDetail({ d }: { d: Extract<InboxDetail, { kind: "fix" }> }) {
   );
 }
 
-export function InboxPage({ version }: { version: number }) {
+export function InboxPage() {
   const t = useT();
-  const [items, setItems] = useState<InboxItem[] | undefined>();
-  const [loadError, setLoadError] = useState<unknown>();
-  const [reload, setReload] = useState(0);
-  const fromHash = () => /[?&]item=([rf]\d+)/.exec(location.hash)?.[1];
-  const [selected, setSelected] = useState<string | undefined>(fromHash);
+  const route = useRoute();
+  const list = useResource<InboxItem[]>("/api/inbox");
+  const items = list.data;
+  // The address keeps the item open (#/inbox/r12), so a reload or a shared link lands on it. One that is gone, or none,
+  // opens the first item instead, in place of the address (no history entry).
+  const selected = route.param && items?.some((i) => i.id === route.param) ? route.param : items ? items[0]?.id : route.param;
   useEffect(() => {
-    const on = () => {
-      const id = fromHash();
-      if (id) setSelected(id);
-    };
-    addEventListener("hashchange", on);
-    return () => removeEventListener("hashchange", on);
-  }, []);
-  // The address keeps the item open, so a reload or a shared link lands on it. Replacing the entry fires no hash
-  // change, so the route guard isn't asked and the history doesn't grow with every click.
-  useEffect(() => {
-    if (!location.hash.startsWith("#/inbox")) return;
-    const next = hashWithItem(location.hash, selected);
-    if (next !== location.hash) history.replaceState(history.state, "", next);
-  }, [selected]);
-  const [detail, setDetail] = useState<InboxDetail | undefined>();
-  const [detailError, setDetailError] = useState<unknown>();
-  const [detailReload, setDetailReload] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: "ok" | "warn" | "bad"; text: string } | undefined>();
+    if (items && selected !== route.param) navigate({ page: "inbox", param: selected, query: route.query }, { replace: true });
+  }, [items, selected, route.param]);
+  const detailKey = selected ? `/api/inbox/${selected}` : null;
+  const detail = useResource<InboxDetail>(detailKey);
 
-  useEffect(() => {
-    api.get<InboxItem[]>("/api/inbox").then(
-      (list) => {
-        setItems(list);
-        setLoadError(undefined);
-        setSelected((s) => (s && list.some((i) => i.id === s) ? s : list[0]?.id));
-      },
-      (err) => setLoadError(err),
-    );
-  }, [version, reload]);
-
-  useEffect(() => {
-    setDetail(undefined);
-    setDetailError(undefined);
-    if (selected) api.get<InboxDetail>(`/api/inbox/${selected}`).then(setDetail, setDetailError);
-  }, [selected, detailReload]);
-
-  const act = async (action: "approve" | "discard") => {
-    if (!selected) return;
-    const acted = selected;
-    const before = (items ?? []).map((i) => i.id);
-    setBusy(true);
-    setMessage(undefined);
-    try {
+  const act = useAction(
+    async (action: "approve" | "discard", acted: string) => {
+      const before = (items ?? []).map((i) => i.id);
       const r = await api.post<any>(`/api/inbox/${acted}/${action}`);
       if (action === "approve" && r.kind === "failed") {
-        setDetail((current) => current?.kind === "fix" ? { ...current, row: { ...current.row, error: r.error } } : current);
+        const key = `/api/inbox/${acted}`;
+        const current = cache.get<InboxDetail>(key).data;
+        if (current?.kind === "fix") cache.set(key, { ...current, row: { ...current.row, error: r.error } });
       }
-      const ok = action === "discard" ? r.ok : r.kind === "posted" || r.kind === "done";
-      const unresolved = r.kind === "done" && r.unresolved ? ` ${t.tp("attend.unresolved", r.unresolved, { error: String(r.resolveError ?? "") })}` : "";
-      const text =
-        action === "discard"
-          ? t.t("inbox.discarded", { id: acted })
-          : r.kind === "posted" || r.kind === "done"
-            ? t.t("web.inbox.published") + unresolved
-            : r.kind === "stale"
-              ? t.t("web.inbox.stale")
-              : t.t("web.inbox.failed", { error: String(r.error ?? r.kind) });
-      setMessage({ tone: ok ? (unresolved ? "warn" : "ok") : "bad", text });
-      const list = await api.get<InboxItem[]>("/api/inbox");
-      setItems(list);
+      const after = await list.reload();
       // The next one in line, not the top of the list: working down the inbox keeps your place.
-      setSelected(nextAfter(before, acted, list.map((i) => i.id)));
-    } catch (e) {
-      setMessage({ tone: "bad", text: t.t("web.inbox.failed", { error: (e as Error).message }) });
-    } finally {
-      setBusy(false);
-    }
-  };
+      if (after) navigate({ page: "inbox", param: nextAfter(before, acted, after.map((i) => i.id)) }, { replace: true });
+      return r;
+    },
+    {
+      success: (r, action, acted) => {
+        const unresolved = r.kind === "done" && r.unresolved ? ` ${t.tp("attend.unresolved", r.unresolved, { error: String(r.resolveError ?? "") })}` : "";
+        if (action === "discard") return r.ok ? t.t("inbox.discarded", { id: acted }) : { tone: "bad", text: t.t("web.inbox.failed", { error: String(r.error ?? r.kind ?? "") }) };
+        if (r.kind === "posted" || r.kind === "done") return { tone: unresolved ? "warn" : "ok", text: t.t("web.inbox.published") + unresolved };
+        return { tone: "bad", text: r.kind === "stale" ? t.t("web.inbox.stale") : t.t("web.inbox.failed", { error: String(r.error ?? r.kind) }) };
+      },
+      error: (err) => t.t("web.inbox.failed", { error: errorText(t, err) }),
+    },
+  );
 
   const current = items?.find((i) => i.id === selected);
+  const d = detail.data;
   return (
     <>
       <SectionHead title={t.t("web.nav.inbox")} />
-      <div className="live" role="status" aria-live="polite">
-        {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
-      </div>
-      {loadError !== undefined && (
+      {list.error !== undefined && (
         <Card>
-          <ErrorState error={loadError} onRetry={() => setReload((n) => n + 1)} />
+          <ErrorState error={list.error} onRetry={() => void list.reload()} />
         </Card>
       )}
-      {loadError !== undefined && !items ? null : items && items.length === 0 ? (
+      {list.error !== undefined && !items ? null : items && items.length === 0 ? (
         <Card>
           <Empty>{t.t("web.inbox.empty")}</Empty>
         </Card>
       ) : (
         <div className="split">
           <Card className="list">
-            <ul className="items">
-              {(items ?? []).map((i) => (
-                <li key={i.id}>
-                  <button className={i.id === selected ? "item on" : "item"} onClick={() => setSelected(i.id)}>
-                    <span className="item-top">
-                      <Pill tone={i.kind === "review" ? "accent" : "live"}>{i.kind === "review" ? t.t("inbox.kind.review") : t.t("inbox.kind.fix")}</Pill>
-                      <span className="mono small">{i.repo}#{i.number}</span>
-                    </span>
-                    <span className="item-title">{i.title}</span>
-                    <span className="muted small">
-                      {i.kind === "review" ? `${i.event ? t.t(`verdict.${i.event}` as never) : ""} · ${t.tp("local.findingsCount", i.findings ?? 0)}` : t.t("inbox.fixSummary", { fixed: i.fixed ?? 0, replies: i.replies ?? 0 })} ·{" "}
-                      {relative(t, i.createdAt)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {!items ? (
+              <Skeleton rows={4} />
+            ) : (
+              <ul className="items">
+                {items.map((i) => (
+                  <li key={i.id}>
+                    <Link to={{ page: "inbox", param: i.id }} className={i.id === selected ? "item on" : "item"} current={i.id === selected}>
+                      <span className="item-top">
+                        <Pill tone={i.kind === "review" ? "accent" : "live"}>{i.kind === "review" ? t.t("inbox.kind.review") : t.t("inbox.kind.fix")}</Pill>
+                        <span className="mono small">{i.repo}#{i.number}</span>
+                      </span>
+                      <span className="item-title">{i.title}</span>
+                      <span className="muted small">
+                        {i.kind === "review" ? `${i.event ? t.t(`verdict.${i.event}` as never) : ""} · ${t.tp("local.findingsCount", i.findings ?? 0)}` : t.t("inbox.fixSummary", { fixed: i.fixed ?? 0, replies: i.replies ?? 0 })} ·{" "}
+                        <RelativeTime at={i.createdAt} />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
           <Card
             className="detail"
@@ -218,22 +190,24 @@ export function InboxPage({ version }: { version: number }) {
               current && (
                 <>
                   <ExternalLink href={current.url}>{t.t("web.openOnHost")}</ExternalLink>
-                  <button className="btn ghost" disabled={busy} onClick={() => act("discard")}>{t.t("web.discard")}</button>
-                  <button className="btn primary" disabled={busy} onClick={() => act("approve")}>
-                    {current.kind === "review" ? t.t("web.approveReview") : detail?.kind === "fix" && detail.row.error ? t.t("web.inbox.retryFix") : t.t("web.approveFix")}
+                  <button className="btn ghost" disabled={act.busy || !!act.blocked} title={act.blocked} onClick={() => act.run("discard", current.id)}>
+                    {t.t("web.discard")}
+                  </button>
+                  <button className="btn primary" disabled={act.busy || !!act.blocked} title={act.blocked} onClick={() => act.run("approve", current.id)}>
+                    {current.kind === "review" ? t.t("web.approveReview") : d?.kind === "fix" && d.row.error ? t.t("web.inbox.retryFix") : t.t("web.approveFix")}
                   </button>
                 </>
               )
             }
           >
-            {detailError !== undefined ? (
-              <ErrorState error={detailError} onRetry={() => setDetailReload((n) => n + 1)} />
-            ) : !detail ? (
-              <Empty>{t.t("web.loading")}</Empty>
-            ) : detail.kind === "review" ? (
-              <ReviewDetail d={detail} />
+            {detail.error !== undefined && !d ? (
+              <ErrorState error={detail.error} onRetry={() => void detail.reload()} />
+            ) : !d ? (
+              <Skeleton lines={5} />
+            ) : d.kind === "review" ? (
+              <ReviewDetail d={d} />
             ) : (
-              <FixDetail d={detail} />
+              <FixDetail d={d} />
             )}
           </Card>
         </div>

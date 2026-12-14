@@ -1,33 +1,29 @@
 import { KNOWN_VERDICTS, shareText, splitMinutes, type DurationExtreme, type DurationSummary, type Stats } from "@crewreview/core/stats";
-import { useEffect, useState } from "react";
-import { api, type Repo } from "../api.ts";
+import type { Repo } from "../api.ts";
+import { Card, SectionHead, StatCard } from "../components/card.tsx";
+import { Segmented } from "../components/controls.tsx";
+import { DailyChart, Histogram, safeHref } from "../components/stats-charts.tsx";
+import { Empty, ErrorState, Skeleton } from "../components/states.tsx";
+import { useResource } from "../data/resource.ts";
 import { useT } from "../i18n.ts";
-import { DailyChart, Histogram, safeHref } from "../stats-charts.tsx";
-import { Card, Empty, Segmented, SectionHead, StatCard } from "../ui.tsx";
+import { navigate, useRoute } from "../router.tsx";
 
-type Period = "1" | "7" | "30" | "all";
+const PERIODS = ["1", "7", "30", "all"] as const;
+type Period = (typeof PERIODS)[number];
 
-export function StatsPage({ version }: { version: number }) {
+export function StatsPage() {
   const t = useT();
-  const [period, setPeriod] = useState<Period>("7");
-  const [repo, setRepo] = useState("");
-  const [repos, setRepos] = useState<Repo[]>([]);
-  const [stats, setStats] = useState<Stats | undefined>();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    api.get<Repo[]>("/api/repos").then(setRepos, () => {});
-  }, [version]);
-  useEffect(() => {
-    let current = true;
-    api.get<Stats>(`/api/stats?days=${period}${repo ? `&repo=${encodeURIComponent(repo)}` : ""}`).then(
-      (s) => current && (setStats(s), setFailed(false)),
-      () => current && setFailed(true),
-    );
-    return () => {
-      current = false;
-    };
-  }, [period, repo, version]);
+  // The period and repository are part of the address (#/stats?days=30&repo=acme/shop), so a reload keeps them.
+  const route = useRoute();
+  const period: Period = (PERIODS as readonly string[]).includes(route.query.days ?? "") ? (route.query.days as Period) : "7";
+  const repo = route.query.repo ?? "";
+  const pick = (next: { days?: Period; repo?: string }) => {
+    const days = next.days ?? period;
+    navigate({ page: "stats", query: { days: days === "7" ? undefined : days, repo: next.repo ?? repo } }, { replace: true });
+  };
+  const repos = useResource<Repo[]>("/api/repos").data ?? [];
+  // While another period or repository loads, the numbers before stay on screen.
+  const stats = useResource<Stats>(`/api/stats?days=${period}${repo ? `&repo=${encodeURIComponent(repo)}` : ""}`, null, { keepPrevious: true });
 
   const n = (v: number) => v.toLocaleString(t.locale);
   const time = (minutes: number) => {
@@ -60,7 +56,7 @@ export function StatsPage({ version }: { version: number }) {
     { value: "30", label: t.t("stats.period.days", { days: 30 }) },
     { value: "all", label: t.t("stats.period.all") },
   ];
-  const s = stats;
+  const s = stats.data;
   const active = s?.daily.filter((d) => d.reviews + d.replies + d.fixes + d.resolved + d.reviewRuns + d.answers > 0).length ?? 0;
   const top = Math.max(1, ...(s?.daily.map((d) => d.minutes) ?? []));
 
@@ -72,7 +68,7 @@ export function StatsPage({ version }: { version: number }) {
           <>
             <label className="field-inline">
               <span className="sr">{t.t("stats.repo")}</span>
-              <select value={repo} onChange={(e) => setRepo(e.target.value)} aria-label={t.t("stats.repo")}>
+              <select value={repo} onChange={(e) => pick({ repo: e.target.value })} aria-label={t.t("stats.repo")}>
                 <option value="">{t.t("stats.allRepos")}</option>
                 {repos.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -81,12 +77,20 @@ export function StatsPage({ version }: { version: number }) {
                 ))}
               </select>
             </label>
-            <Segmented value={period} options={options} onChange={setPeriod} label={t.t("web.stats.period")} />
+            <Segmented value={period} options={options} onChange={(days) => pick({ days })} label={t.t("web.stats.period")} />
           </>
         }
       />
-      {failed && <p className="notice bad">{t.t("web.stats.failed")}</p>}
-      {!s && !failed && <Empty>{t.t("web.loading")}</Empty>}
+      {stats.error !== undefined && (
+        <Card>
+          <ErrorState error={stats.error} title={t.t("web.stats.failed")} onRetry={() => void stats.reload()} />
+        </Card>
+      )}
+      {!s && stats.error === undefined && (
+        <Card>
+          <Skeleton lines={4} />
+        </Card>
+      )}
       {s && (
         <>
           <Card title={t.t("stats.section.time")} actions={<span className="badge-soft warn">{t.t("stats.estimateBadge")}</span>}>

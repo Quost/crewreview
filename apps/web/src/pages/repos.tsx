@@ -1,23 +1,35 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { changesTo, repoDefaultState, repoResetBody, repoState } from "@crewreview/core/draft";
+import { REQUEST_SELF } from "@crewreview/core/review-request";
 import type { Translator } from "@crewreview/i18n";
 import { api, ApiError, getDefaults, unreachable, type Defaults, type HostAccess, type Preview, type Repo } from "../api.ts";
+import { Card, SectionHead } from "../components/card.tsx";
+import { Segmented, Toggle } from "../components/controls.tsx";
+import { ConfirmDialog } from "../components/dialog.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { LabelsSettings } from "../components/labels-settings.tsx";
+import { Pill } from "../components/pill.tsx";
+import { PreviewBox } from "../components/preview-box.tsx";
+import { ResetButton, ResetDialog, type ResetRow } from "../components/reset.tsx";
+import { RepoStyle } from "../components/review-style.tsx";
+import { Empty, ErrorState, Skeleton } from "../components/states.tsx";
+import { useAction } from "../data/action.ts";
+import { isOffline } from "../data/live.ts";
+import { useResource } from "../data/resource.ts";
+import { toast } from "../data/toasts.ts";
+import { errorText } from "../errors.ts";
 import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { useT } from "../i18n.ts";
-import { RepoStyle } from "./goals.tsx";
-import { REQUEST_SELF } from "@crewreview/core/review-request";
-import { LabelsSettings } from "./labels.tsx";
-import { errorText } from "../errors.ts";
-import { Card, ConfirmDialog, Empty, ErrorState, ExternalLink, ResetButton, ResetDialog, Segmented, Toggle, Pill, SectionHead, type ResetRow } from "../ui.tsx";
+import { Link, useRoute } from "../router.tsx";
 
 type Mode = Repo["review"]["mode"];
 
-export function ReposPage({ version }: { version: number }) {
+export function ReposPage() {
   const t = useT();
-  const [repos, setRepos] = useState<Repo[] | undefined>();
+  const route = useRoute();
+  const list = useResource<Repo[]>("/api/repos");
+  const repos = list.data;
   const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
   // Repositories with a reset filled in and waiting to be saved: their settings are shown but not editable meanwhile.
   const [resetting, setResetting] = useState<Set<string>>(new Set());
   const setPending = (id: string, on: boolean) =>
@@ -38,80 +50,81 @@ export function ReposPage({ version }: { version: number }) {
       setPreviews((p) => ({ ...p, [id]: { failed: unreachable(err) ? t.t("web.setup.unreachable") : err instanceof ApiError ? (err.body?.message ?? err.message) : String(err) } }));
     }
   };
-  const [loadError, setLoadError] = useState<unknown>();
-  const load = () =>
-    api.get<Repo[]>("/api/repos").then(
-      (rs) => (setRepos(rs), setLoadError(undefined)),
-      setLoadError,
-    );
+  const load = () => void list.reload();
   // The global criteria (what "follow global" means) and who the crew is on each host.
-  const [globals, setGlobals] = useState<Record<string, unknown>>({});
-  const [hosts, setHosts] = useState<HostAccess[]>([]);
+  const globals = useResource<{ values: Record<string, unknown> }>("/api/settings").data?.values ?? {};
+  const hosts = useResource<HostAccess[]>("/api/hosts").data ?? [];
+
+  // #/repos/<id> opens on one repository: it is scrolled to and marked.
+  const focus = route.param;
   useEffect(() => {
-    load();
-    api.get<{ values: Record<string, unknown> }>("/api/settings").then((s) => setGlobals(s.values), () => {});
-    api.get<HostAccess[]>("/api/hosts").then(setHosts, () => {});
-  }, [version]);
+    if (focus && repos?.some((r) => r.id === focus)) document.getElementById(`repo-${focus}`)?.scrollIntoView({ block: "start" });
+  }, [focus, !!repos]);
 
   const modes = (label: (m: Mode) => string) => (["off", "inbox", "auto"] as Mode[]).map((m) => ({ value: m, label: label(m) }));
+  // A switch shows its new place at once; if the daemon refuses, it goes back and says why.
   const patch = async (id: string, body: unknown) => {
-    setRepos((rs) => rs?.map((r) => (r.id === id ? deepMerge(r, body) : r)));
+    if (isOffline()) return void toast.warn(t.t("web.offline.action"));
+    list.mutate((rs) => (rs ?? []).map((r) => (r.id === id ? deepMerge(r, body) : r)));
     try {
       await api.patch(`/api/repos/${id}`, body);
-    } catch {
+    } catch (err) {
+      toast.bad(t.t("web.settings.failed", { error: errorText(t, err) }));
       load();
     }
   };
+  const addRepo = useAction((link: string) => api.post("/api/repos", { url: link }), {
+    success: () => t.t("web.repos.added"),
+    error: (err) => {
+      const code = err instanceof ApiError ? err.body?.error : "";
+      if (unreachable(err)) return t.t("web.setup.unreachable");
+      return code === "exists" ? t.t("web.repos.exists") : code === "no-token" ? t.t("web.log.noToken") : t.t("web.repos.addFailed", { error: err instanceof ApiError ? (err.body?.message ?? code) : String(err) });
+    },
+    invalidate: ["/api/repos"],
+  });
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api.post("/api/repos", { url: url.trim() });
-      setUrl("");
-      load();
-    } catch (err) {
-      const code = err instanceof ApiError ? err.body?.error : "";
-      if (unreachable(err)) return setError(t.t("web.setup.unreachable"));
-      setError(code === "exists" ? t.t("web.repos.exists") : code === "no-token" ? t.t("web.log.noToken") : t.t("web.repos.addFailed", { error: err instanceof ApiError ? (err.body?.message ?? code) : String(err) }));
-    } finally {
-      setBusy(false);
-    }
+    if ((await addRepo.run(url.trim())) !== undefined) setUrl("");
   };
   // Removing asks first in a dialog; a removal that fails says why instead of leaving the repository there silently.
   const [removing, setRemoving] = useState<string | undefined>();
-  const [removeError, setRemoveError] = useState<string | undefined>();
-  const remove = async (id: string) => {
+  const removeRepo = useAction((id: string) => api.del(`/api/repos/${id}`), {
+    error: (err, id) => t.t("web.repos.removeFailed", { id, error: errorText(t, err) }),
+    invalidate: ["/api/repos"],
+  });
+  const remove = (id: string) => {
     setRemoving(undefined);
-    setRemoveError(undefined);
-    try {
-      await api.del(`/api/repos/${id}`);
-    } catch (err) {
-      setRemoveError(t.t("web.repos.removeFailed", { id, error: errorText(t, err) }));
-    }
-    load();
+    void removeRepo.run(id);
   };
 
   return (
     <>
-      <SectionHead title={t.t("web.nav.repos")} actions={<a className="btn ghost" href="#/setup">{t.t("web.repos.setup")}</a>} />
+      <SectionHead
+        title={t.t("web.nav.repos")}
+        actions={
+          <Link className="btn ghost" to={{ page: "setup" }}>
+            {t.t("web.repos.setup")}
+          </Link>
+        }
+      />
       <Card title={t.t("web.repos.add")}>
         <form className="add" onSubmit={add}>
           <input type="url" required placeholder="https://github.com/owner/repo · https://github.com/org" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t.t("repo.col.url")} />
-          <button className="btn primary" disabled={busy}>{t.t("web.repos.addButton")}</button>
+          <button className="btn primary" disabled={addRepo.busy || !!addRepo.blocked} title={addRepo.blocked}>
+            {t.t("web.repos.addButton")}
+          </button>
         </form>
         <p className="muted small">{t.t("web.repos.addHint")}</p>
-        {error && <p className="notice bad">{error}</p>}
       </Card>
-      {removeError && (
-        <p className="notice bad" role="alert">
-          {removeError}
-        </p>
-      )}
-      {loadError !== undefined && (
+      {list.error !== undefined && (
         <Card>
-          <ErrorState error={loadError} onRetry={load} />
+          <ErrorState error={list.error} onRetry={load} />
+        </Card>
+      )}
+      {!repos && list.error === undefined && (
+        <Card>
+          <Skeleton lines={6} />
         </Card>
       )}
       {repos && repos.length === 0 && (
@@ -122,9 +135,14 @@ export function ReposPage({ version }: { version: number }) {
       {(repos ?? []).map((r) => (
         <Card
           key={r.id}
+          id={`repo-${r.id}`}
+          className={r.id === focus ? "focus" : ""}
           title={
             <>
-              {r.id} {r.scope === "org" && <Pill tone="accent">{t.t(r.kind === "gitlab" ? "repo.group" : "repo.org")}</Pill>} {r.paused && <Pill tone="warn">{t.t("web.repos.pausedPill")}</Pill>}{" "}
+              <Link to={{ page: "repos", param: r.id }} className="card-link" current={r.id === focus}>
+                {r.id}
+              </Link>{" "}
+              {r.scope === "org" && <Pill tone="accent">{t.t(r.kind === "gitlab" ? "repo.group" : "repo.org")}</Pill>} {r.paused && <Pill tone="warn">{t.t("web.repos.pausedPill")}</Pill>}{" "}
               <span className="muted small">{r.kind}</span>
             </>
           }
@@ -134,14 +152,14 @@ export function ReposPage({ version }: { version: number }) {
                 {t.t("web.repos.preview")}
               </button>
               <ExternalLink href={r.webUrl}>{t.t("web.openOnHost")}</ExternalLink>
-              <button className="btn ghost danger" onClick={() => setRemoving(r.id)}>
+              <button className="btn ghost danger" disabled={removeRepo.isBusy(r.id) || !!removeRepo.blocked} title={removeRepo.blocked} onClick={() => setRemoving(r.id)}>
                 {t.t("web.remove")}
               </button>
             </>
           }
         >
           {previews[r.id] && <PreviewBox value={previews[r.id]!} />}
-          <RepoReset repo={r} onPending={(on) => setPending(r.id, on)} save={async (body) => { await api.patch(`/api/repos/${r.id}`, body); await load(); }} />
+          <RepoReset repo={r} onPending={(on) => setPending(r.id, on)} save={async (body) => { await api.patch(`/api/repos/${r.id}`, body); await list.reload(); }} />
           {r.scope === "org" && (
             <p className="muted small">
               {t.t("web.repos.orgHint")}
@@ -192,7 +210,7 @@ export function ReposPage({ version }: { version: number }) {
                 onChange={(v) => patch(r.id, { review: { allowApprove: v === "default" ? null : v === "on" } })}
               />
             </div>
-            <RepoStyle repo={r} save={async (body) => { await api.patch(`/api/repos/${r.id}`, body); await load(); }} />
+            <RepoStyle repo={r} save={async (body) => { await api.patch(`/api/repos/${r.id}`, body); await list.reload(); }} />
             <div className="setting">
               <div>
                 <strong>{t.t("web.repos.requestSelf")}</strong>
@@ -212,7 +230,7 @@ export function ReposPage({ version }: { version: number }) {
               <div>
                 <strong>{t.t("web.repos.account")}</strong>
                 <p className="muted small">
-                  {t.t("web.repos.accountHint")} <a href="#/account">{t.t("web.account.setupLink")}</a>
+                  {t.t("web.repos.accountHint")} <Link to={{ page: "account" }}>{t.t("web.account.setupLink")}</Link>
                 </p>
               </div>
               <AccountField repo={r} />
@@ -307,7 +325,7 @@ export function ReposPage({ version }: { version: number }) {
           </div>
           <details className="labels-details" inert={resetting.has(r.id)}>
             <summary>{t.t("web.labels.title")}</summary>
-            <LabelsSettings scope={{ kind: "repo", id: r.id, language: r.review.commentLanguage }} version={version} />
+            <LabelsSettings scope={{ kind: "repo", id: r.id, language: r.review.commentLanguage }} />
           </details>
         </Card>
       ))}
@@ -372,7 +390,7 @@ function CriteriaSettings({ repo: r, globals, user, patch }: { repo: Repo; globa
         <div>
           <strong>{t.t("web.criteria.title")}</strong>
           <p className="muted small">
-            {t.t("web.criteria.repoHint")} <a href="#/reviews">{t.t("web.criteria.seeQueue")}</a>
+            {t.t("web.criteria.repoHint")} <Link to={{ page: "reviews" }}>{t.t("web.criteria.seeQueue")}</Link>
           </p>
         </div>
       </div>
@@ -449,21 +467,19 @@ function RepoReset({ repo, save, onPending }: { repo: Repo; save: (body: unknown
   const t = useT();
   const [asking, setAsking] = useState<{ rows: ResetRow[]; defaults: Defaults } | undefined>();
   const [pending, setPendingBody] = useState<{ body: unknown; count: number } | undefined>();
-  const [state, setState] = useState<{ bad?: string }>({});
   const [busy, setBusy] = useState(false);
   const set = (p: typeof pending) => (setPendingBody(p), onPending(!!p));
   useEffect(() => () => onPending(false), []);
   const commit = async (): Promise<boolean> => {
     if (!pending) return true;
     setBusy(true);
-    setState({});
     try {
       await save(pending.body);
       set(undefined);
       return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
-      setState({ bad: unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: b?.error ?? String(err) }) });
+      toast.bad(unreachable(err) ? t.t("web.setup.unreachable") : t.t("web.settings.failed", { error: b?.error ?? String(err) }));
       return false;
     } finally {
       setBusy(false);
@@ -473,10 +489,9 @@ function RepoReset({ repo, save, onPending }: { repo: Repo; save: (body: unknown
   const ask = async () => {
     try {
       const defaults = await getDefaults();
-      setState({});
       setAsking({ rows: repoRows(t, repo, defaults), defaults });
     } catch (err) {
-      setState({ bad: unreachable(err) ? t.t("web.setup.unreachable") : String(err) });
+      toast.bad(unreachable(err) ? t.t("web.setup.unreachable") : errorText(t, err));
     }
   };
   return (
@@ -487,7 +502,7 @@ function RepoReset({ repo, save, onPending }: { repo: Repo; save: (body: unknown
           <button type="button" className="btn primary sm" disabled={busy} onClick={() => void commit()}>
             {t.t("web.settings.save")}
           </button>
-          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => (set(undefined), setState({}))}>
+          <button type="button" className="btn ghost sm" disabled={busy} onClick={() => set(undefined)}>
             {t.t("web.settings.undo")}
           </button>
         </>
@@ -495,7 +510,6 @@ function RepoReset({ repo, save, onPending }: { repo: Repo; save: (body: unknown
         <ResetButton what={repo.id} onClick={ask} />
       )}
       <UnsavedBadge dirty={!!pending} />
-      {state.bad && <span className="bad-text small">{state.bad}</span>}
       {asking && (
         <ResetDialog
           title={t.t("web.reset.titleRepo", { repo: repo.id })}
@@ -550,46 +564,4 @@ function deepMerge<T>(a: T, b: any): T {
   const out: any = Array.isArray(a) ? [...(a as any)] : { ...(a as any) };
   for (const [k, v] of Object.entries(b ?? {})) out[k] = v && typeof v === "object" && !Array.isArray(v) ? deepMerge(out[k] ?? {}, v) : v;
   return out;
-}
-
-export function PreviewBox({ value }: { value: Preview | "loading" | { failed: string } }) {
-  const t = useT();
-  if (value === "loading") return <p className="notice">{t.t("web.loading")}</p>;
-  if ("failed" in value) return <p className="notice warn">{value.failed}</p>;
-  const p = value;
-  const skipped = Object.entries(p.skipped).map(([reason, n]) => `${t.t(`skip.${reason}` as never)} (${n})`);
-  return (
-    <div className="notice preview">
-      <strong>{t.t("preview.title", { link: p.link, prs: p.pullRequests, repos: p.repos })}</strong>
-      {p.totalRepos !== undefined && <p>{t.t("preview.inOrg", { total: p.totalRepos, open: p.repos })}</p>}
-      {p.org && p.repoNames.length > 0 && <p className="muted small">{t.t("preview.names", { list: p.repoNames.slice(0, 12).join(", ") + (p.repoNames.length > 12 ? "…" : "") })}</p>}
-      <p>{p.wouldReview.length ? t.t("preview.would", { count: p.wouldReview.length, perCycle: p.perCycle, runs: p.agentRuns }) : t.t("preview.none")}</p>
-      {p.wouldReview.length > 0 && (
-        <ul className="small">
-          {p.wouldReview.slice(0, 10).map((w) => (
-            <li key={w.url}>
-              <ExternalLink href={w.url} className="mono">
-                {w.repo}#{w.number}
-              </ExternalLink>{" "}
-              <span className="muted">{w.title}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {skipped.length > 0 && <p className="muted small">{t.t("preview.skipped", { list: skipped.join(", ") })}</p>}
-      {p.ownOpen > 0 && <p className="muted small">{t.t("preview.own", { count: p.ownOpen })}</p>}
-      {(p.skipped.own ?? 0) > 0 && p.wouldReview.length === 0 && (
-        <p className="small">
-          {t.t("web.preview.solo")} <a href="#/account">{t.t("web.account.setupLink")}</a>
-        </p>
-      )}
-      {p.budget && <p className="muted small">{t.t("preview.budget", { used: p.budget.used, limit: p.budget.limit })}</p>}
-      {p.errors.map((e) => (
-        <p key={e.repo} className="bad-text small">
-          {t.t("preview.error", { repo: e.repo, error: e.error === "no-token" ? t.t("web.log.noToken") : e.error })}
-        </p>
-      ))}
-      <p className="muted small">{t.t("preview.note")}</p>
-    </div>
-  );
 }

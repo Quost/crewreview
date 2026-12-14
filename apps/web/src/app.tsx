@@ -1,141 +1,95 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, connectEvents, takeToken, type LiveAgent, type LogEntry, type PullsRepo, type Repo, type Status, type TaskInfo } from "./api.ts";
-import { createTranslator, I18n, initialLocale, LANGUAGE_NAMES, LOCALES, relative, saveLocale, type Locale } from "./i18n.ts";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, takeToken, type PullsRepo, type Repo, type TaskInfo } from "./api.ts";
+import { RelativeTime } from "./components/relative-time.tsx";
+import { OfflineBanner } from "./components/states.tsx";
+import { Toaster } from "./components/toaster.tsx";
+import { useAction } from "./data/action.ts";
+import { startLive, useLive } from "./data/live.ts";
+import { cache, useResource } from "./data/resource.ts";
 import { errorText } from "./errors.ts";
 import { useRouteGuard } from "./guard.tsx";
+import { createTranslator, I18n, initialLocale, LANGUAGE_NAMES, LOCALES, saveLocale, useT, type Locale } from "./i18n.ts";
 import { AccountPage } from "./pages/account.tsx";
 import { HistoryPage } from "./pages/history.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
 import { LimitsPage } from "./pages/limits.tsx";
-import { StatsPage } from "./pages/stats.tsx";
-import { TasksPage } from "./pages/tasks.tsx";
-import { TeamPage } from "./pages/team.tsx";
 import { NowPage } from "./pages/now.tsx";
 import { PullsPage } from "./pages/pulls.tsx";
 import { ReposPage } from "./pages/repos.tsx";
 import { ReviewsPage } from "./pages/reviews.tsx";
 import { SetupPage } from "./pages/setup.tsx";
+import { StatsPage } from "./pages/stats.tsx";
+import { TasksPage } from "./pages/tasks.tsx";
+import { TeamPage } from "./pages/team.tsx";
+import { Link, navigate, setNavigationGuard, syncRoute, useRoute } from "./router.tsx";
+import type { Page } from "./routes.ts";
 
-const PAGES = ["setup", "now", "reviews", "pulls", "inbox", "tasks", "history", "stats", "repos", "team", "limits", "account"] as const;
-type Page = (typeof PAGES)[number];
-
-function pageFromHash(): Page {
-  const p = location.hash.replace(/^#\/?/, "").split(/[?&]/)[0] as Page;
-  return PAGES.includes(p) ? p : "now";
+/** What the app gives the pages that need more than their address. */
+interface Shell {
+  checkNow: () => void;
+  repoCount?: number;
 }
 
-export interface Live {
-  status?: Status;
-  agents: LiveAgent[];
-  log: LogEntry[];
-  connected: boolean;
-  /** Bumped when the daemon says a list changed. */
-  version: { inbox: number; repos: number; history: number; settings: number; harnesses: number; tasks: number; pulls: number; reviews: number };
-}
+/** Each page by its route. A page reads its parameter and query with useRoute(). */
+const PAGE: Record<Page, (shell: Shell) => ReactNode> = {
+  setup: (s) => <SetupPage onCheckNow={s.checkNow} repos={s.repoCount} />,
+  now: (s) => <NowPage onCheckNow={s.checkNow} />,
+  reviews: () => <ReviewsPage />,
+  pulls: () => <PullsPage />,
+  inbox: () => <InboxPage />,
+  tasks: () => <TasksPage />,
+  history: () => <HistoryPage />,
+  stats: () => <StatsPage />,
+  repos: () => <ReposPage />,
+  team: () => <TeamPage />,
+  limits: () => <LimitsPage />,
+  account: () => <AccountPage />,
+};
 
 export function App() {
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const t = useMemo(() => createTranslator(locale), [locale]);
   const [token, setToken] = useState(() => takeToken());
-  const [page, setPage] = useState<Page>(pageFromHash);
-  const [live, setLive] = useState<Live>({ agents: [], log: [], connected: false, version: { inbox: 0, repos: 0, history: 0, settings: 0, harnesses: 0, tasks: 0, pulls: 0, reviews: 0 } });
-  const [, tick] = useState(0);
+  const route = useRoute();
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
   // Leaving a page with unsaved changes asks first (Save, Discard or Stay).
-  const guard = useRouteGuard((hash) => {
-    location.hash = hash;
-  });
-  const pageNow = useRef(page);
-  pageNow.current = page;
+  const guard = useRouteGuard((hash) => navigate(hash as `#${string}`));
   const check = useRef(guard.check);
   check.current = guard.check;
   useEffect(() => {
-    const on = (e: HashChangeEvent) => {
-      // A link with a fresh token can arrive in a tab that's already open.
-      if (location.hash.includes("token=")) setToken(takeToken());
-      const next = pageFromHash();
-      if (next !== pageNow.current && !check.current(e.oldURL, location.hash)) return;
-      setPage(next);
+    setNavigationGuard((oldURL, newHash) => check.current(oldURL, newHash));
+    return () => setNavigationGuard(undefined);
+  }, []);
+
+  // A link with a fresh token can arrive in a tab that's already open.
+  useEffect(() => {
+    const on = () => {
+      if (!location.hash.includes("token=")) return;
+      setToken(takeToken());
+      cache.clear();
+      syncRoute();
     };
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
 
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    if (!token) return;
-    return connectEvents(
-      (m) =>
-        setLive((s) => {
-          if (m.type === "snapshot") return { ...s, status: m.status, agents: m.agents, log: m.log };
-          if (m.type === "agents") return { ...s, agents: m.agents };
-          if (m.type === "status") return { ...s, status: m.status };
-          if (m.type === "log") return { ...s, log: [...s.log, m.entry].slice(-200) };
-          if (m.type === "changed") return { ...s, version: { ...s.version, [m.what]: s.version[m.what as keyof Live["version"]] + 1 } };
-          return s;
-        }),
-      (connected) => setLive((s) => ({ ...s, connected })),
-    );
-  }, [token]);
+  useEffect(() => (token ? startLive() : undefined), [token]);
 
   // Nothing linked yet: the setup page leads, and opens by itself unless the address asked for another page.
-  const [repoCount, setRepoCount] = useState<number | undefined>();
-  useEffect(() => {
-    if (!token) return;
-    api.get<Repo[]>("/api/repos").then(
-      (rs) => setRepoCount(rs.length),
-      () => {},
-    );
-  }, [token, live.version.repos]);
-  // Tasks waiting for you (a plan to approve, a pull request to open) show on the nav.
-  const [tasksWaiting, setTasksWaiting] = useState(0);
-  useEffect(() => {
-    if (!token) return;
-    api.get<TaskInfo[]>("/api/tasks").then(
-      (ts) => setTasksWaiting(ts.filter((x) => x.stage === "approval" || x.stage === "ready").length),
-      () => {},
-    );
-  }, [token, live.version.tasks]);
-  // Your open pull requests and what waits on you there: loaded when it changes, and on the pull requests page.
-  const [pulls, setPulls] = useState<PullsRepo[] | undefined>();
-  const [pullsError, setPullsError] = useState<unknown>();
-  // Only that page asks for each pull request's status: the host is called for it, and the badge doesn't need it.
-  const onPulls = page === "pulls";
-  const loadPulls = useCallback(() => {
-    api.get<PullsRepo[]>(onPulls ? "/api/pulls?status=1" : "/api/pulls").then(
-      (p) => (setPulls(p), setPullsError(undefined)),
-      setPullsError,
-    );
-  }, [onPulls]);
-  useEffect(() => {
-    if (token) loadPulls();
-  }, [token, live.version.pulls, live.version.repos, loadPulls]);
-  const pullsWaiting = (pulls ?? []).reduce((n, r) => n + r.pulls.reduce((m, p) => m + p.blocked.filter((b) => b.status === "needs-human" || b.status === "gave-up").length, 0), 0);
+  const repos = useResource<Repo[]>(token ? "/api/repos" : null);
+  const repoCount = repos.data?.length;
   const [firstRun, setFirstRun] = useState(() => !location.hash.replace(/^#\/?/, ""));
   useEffect(() => {
     if (repoCount === undefined || !firstRun) return;
     setFirstRun(false);
-    if (repoCount === 0) location.hash = "#/setup";
+    if (repoCount === 0) navigate({ page: "setup" }, { replace: true });
   }, [repoCount, firstRun]);
 
-  // A check that didn't start says so on every page, until the next one starts.
-  const [checkError, setCheckError] = useState<unknown>();
-  const checkNow = useCallback(
-    () =>
-      api.post("/api/cycle").then(
-        () => setCheckError(undefined),
-        (err) => setCheckError(err ?? new Error()),
-      ),
-    [],
-  );
+  const checkNow = useAction(() => api.post("/api/cycle"), { error: (err) => t.t("web.checkNowFailed", { error: errorText(t, err) }) });
 
   if (!token) {
     return (
@@ -151,31 +105,6 @@ export function App() {
     );
   }
 
-  const st = live.status;
-  const statusText = !live.connected
-    ? t.t("web.status.offline")
-    : st?.cycleRunning
-      ? t.t("web.status.checking")
-      : st?.nextCycleAt
-        ? t.t("web.status.next", { when: relative(t, st.nextCycleAt) })
-        : t.t("web.status.idle");
-
-  // A number alone says nothing to a screen reader: each badge is read with what it counts.
-  const nav: { id: Page; label: string; badge?: number; badgeKind?: "running" | "waiting" }[] = [
-    ...(repoCount === 0 || page === "setup" ? [{ id: "setup" as const, label: t.t("web.nav.setup") }] : []),
-    { id: "now", label: t.t("web.nav.now"), badge: live.agents.filter((a) => a.status === "running").length || undefined, badgeKind: "running" },
-    { id: "reviews", label: t.t("web.nav.reviews") },
-    { id: "pulls", label: t.t("web.nav.pulls"), badge: pullsWaiting || undefined, badgeKind: "waiting" },
-    { id: "inbox", label: t.t("web.nav.inbox"), badge: st?.inbox || undefined, badgeKind: "waiting" },
-    { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined, badgeKind: "waiting" },
-    { id: "history", label: t.t("web.nav.history") },
-    { id: "stats", label: t.t("web.nav.stats") },
-    { id: "repos", label: t.t("web.nav.repos") },
-    { id: "team", label: t.t("web.nav.team") },
-    { id: "limits", label: t.t("web.nav.limits") },
-    ...(page === "account" ? [{ id: "account" as const, label: t.t("web.account.title") }] : []),
-  ];
-
   return (
     <I18n.Provider value={t}>
       <div className="shell">
@@ -186,26 +115,9 @@ export function App() {
             </span>
             <span>Crewreview</span>
           </div>
-          <nav>
-            {nav.map((n) => (
-              <a key={n.id} href={`#/${n.id}`} className={page === n.id ? "active" : ""} aria-current={page === n.id ? "page" : undefined}>
-                <span>{n.label}</span>
-                {n.badge ? (
-                  <>
-                    <span className="badge" aria-hidden="true">
-                      {n.badge}
-                    </span>
-                    <span className="sr">{n.badgeKind === "running" ? t.tp("web.nav.running", n.badge) : t.tp("web.pulls.waiting", n.badge)}</span>
-                  </>
-                ) : null}
-              </a>
-            ))}
-          </nav>
+          <Nav page={route.page} repoCount={repoCount} />
           <div className="side-foot">
-            <div className={`daemon ${live.connected ? "up" : "down"}`}>
-              <span className="dot" aria-hidden="true" />
-              <span>{statusText}</span>
-            </div>
+            <DaemonStatus />
             <label className="lang">
               <span className="sr">{t.t("web.language")}</span>
               <select
@@ -223,33 +135,92 @@ export function App() {
                 ))}
               </select>
             </label>
-            {st && <div className="version">v{st.version}</div>}
+            <Version />
           </div>
         </aside>
         <main className="main">
-          {checkError !== undefined && (
-            <p className="notice bad" role="alert">
-              {t.t("web.checkNowFailed", { error: errorText(t, checkError) })}{" "}
-              <button type="button" className="btn ghost sm" onClick={() => setCheckError(undefined)}>
-                {t.t("web.dismiss")}
-              </button>
-            </p>
-          )}
-          {page === "setup" && <SetupPage onCheckNow={checkNow} repos={repoCount} agentsVersion={live.version.harnesses} />}
-          {page === "now" && <NowPage live={live} onCheckNow={checkNow} />}
-          {page === "reviews" && <ReviewsPage version={live.version.reviews + live.version.repos + live.version.settings + live.version.pulls} />}
-          {page === "pulls" && <PullsPage data={pulls} error={pullsError} reload={loadPulls} />}
-          {page === "inbox" && <InboxPage version={live.version.inbox} />}
-          {page === "history" && <HistoryPage version={live.version.history} />}
-          {page === "stats" && <StatsPage version={live.version.history + live.version.repos} />}
-          {page === "repos" && <ReposPage version={live.version.repos} />}
-          {page === "limits" && <LimitsPage version={live.version.settings} agentsVersion={live.version.harnesses} />}
-          {page === "account" && <AccountPage />}
-          {page === "tasks" && <TasksPage version={live.version.tasks} />}
-          {page === "team" && <TeamPage agentsVersion={live.agents.length + live.version.settings + live.version.harnesses} />}
+          <OfflineBanner />
+          <Fragment key={route.page}>{PAGE[route.page]({ checkNow: () => void checkNow.run(), repoCount })}</Fragment>
         </main>
       </div>
+      <Toaster />
       {guard.dialog}
     </I18n.Provider>
   );
+}
+
+/** The pages, with what waits on you on each. A number alone says nothing to a screen reader: each is read with what it counts. */
+function Nav({ page, repoCount }: { page: Page; repoCount?: number }) {
+  const t = useT();
+  const running = useLive((s) => s.agents.filter((a) => a.status === "running").length);
+  const inbox = useLive((s) => s.status?.inbox ?? 0);
+  // Tasks waiting for you (a plan to approve, a pull request to open).
+  const tasks = useResource<TaskInfo[]>("/api/tasks").data;
+  const tasksWaiting = (tasks ?? []).filter((x) => x.stage === "approval" || x.stage === "ready").length;
+  // Your open pull requests and what waits on you there. Only the pull requests page asks for each one's status: the
+  // host is called for it, and the badge doesn't need it.
+  const pulls = useResource<PullsRepo[]>(page === "pulls" ? "/api/pulls?status=1" : "/api/pulls", null, { keepPrevious: true }).data;
+  const pullsWaiting = (pulls ?? []).reduce((n, r) => n + r.pulls.reduce((m, p) => m + p.blocked.filter((b) => b.status === "needs-human" || b.status === "gave-up").length, 0), 0);
+
+  const nav: { id: Page; label: string; badge?: number; badgeKind?: "running" | "waiting" }[] = [
+    ...(repoCount === 0 || page === "setup" ? [{ id: "setup" as const, label: t.t("web.nav.setup") }] : []),
+    { id: "now", label: t.t("web.nav.now"), badge: running || undefined, badgeKind: "running" },
+    { id: "reviews", label: t.t("web.nav.reviews") },
+    { id: "pulls", label: t.t("web.nav.pulls"), badge: pullsWaiting || undefined, badgeKind: "waiting" },
+    { id: "inbox", label: t.t("web.nav.inbox"), badge: inbox || undefined, badgeKind: "waiting" },
+    { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined, badgeKind: "waiting" },
+    { id: "history", label: t.t("web.nav.history") },
+    { id: "stats", label: t.t("web.nav.stats") },
+    { id: "repos", label: t.t("web.nav.repos") },
+    { id: "team", label: t.t("web.nav.team") },
+    { id: "limits", label: t.t("web.nav.limits") },
+    ...(page === "account" ? [{ id: "account" as const, label: t.t("web.account.title") }] : []),
+  ];
+  return (
+    <nav>
+      {nav.map((n) => (
+        <Link key={n.id} to={{ page: n.id }} className={page === n.id ? "active" : ""} current={page === n.id ? "page" : undefined}>
+          <span>{n.label}</span>
+          {n.badge ? (
+            <>
+              <span className="badge" aria-hidden="true">
+                {n.badge}
+              </span>
+              <span className="sr">{n.badgeKind === "running" ? t.tp("web.nav.running", n.badge) : t.tp("web.pulls.waiting", n.badge)}</span>
+            </>
+          ) : null}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** Whether the daemon is there, checking, or when it checks next. */
+function DaemonStatus() {
+  const t = useT();
+  const connection = useLive((s) => s.connection);
+  const running = useLive((s) => s.status?.cycleRunning);
+  const next = useLive((s) => s.status?.nextCycleAt);
+  const up = connection !== "closed";
+  return (
+    <div className={`daemon ${connection === "open" ? "up" : "down"}`}>
+      <span className="dot" aria-hidden="true" />
+      <span>
+        {!up ? (
+          t.t("web.status.offline")
+        ) : running ? (
+          t.t("web.status.checking")
+        ) : next ? (
+          <RelativeTime at={next} format={(when) => t.t("web.status.next", { when })} />
+        ) : (
+          t.t("web.status.idle")
+        )}
+      </span>
+    </div>
+  );
+}
+
+function Version() {
+  const version = useLive((s) => s.status?.version);
+  return version ? <div className="version">v{version}</div> : null;
 }

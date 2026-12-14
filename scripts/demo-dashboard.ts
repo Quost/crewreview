@@ -255,7 +255,58 @@ const crew = {
     ],
     configPath: "~/.config/crewreview/config.toml",
     auto: false,
+    harnesses: ["claude", "codex", "kiro"],
+    choices: { claude: { models: ["claude-sonnet-5-5", "claude-opus-5-5"], efforts: ["low", "medium", "high"] }, codex: { models: ["gpt-6.1-sol"], efforts: ["low", "medium", "high"] } },
   }),
+  // The review queue: one under review, one in line, one reviewed, one left out (a draft).
+  reviewQueue: async () => ({
+    at: now,
+    perCycle: 2,
+    parallel: 2,
+    repos: [
+      {
+        repo: "acme/shop",
+        repoUrl: "https://github.com/acme/shop",
+        mode: "inbox",
+        paused: false,
+        me: "ana",
+        trigger: "all",
+        askLabel: "crewreview",
+        pulls: [
+          { number: 142, title: SHOP.title, url: "https://github.com/acme/shop/pull/142", author: "marina", draft: false, ci: "green", state: "reviewing", forced: false, canNow: false },
+          { number: 145, title: "Cache product images at the edge", url: "https://github.com/acme/shop/pull/145", author: "joao", draft: false, ci: "running", state: "queued", position: 1, forced: false, canNow: true },
+          { number: 139, title: "Ship orders with the new carrier API", url: "https://github.com/acme/shop/pull/139", author: "marina", draft: false, ci: "green", state: "reviewed", reviewedAt: ago(400), result: "pending", forced: false, canNow: false },
+          { number: 147, title: "WIP: new header", url: "https://github.com/acme/shop/pull/147", author: "joao", draft: true, state: "skipped", reason: "draft", forced: false, canNow: true },
+        ],
+      },
+    ],
+  }),
+  // Your pull requests: one where the crew left a thread to you.
+  pulls: async () => [
+    {
+      repo: "acme/api",
+      repoUrl: "https://gitlab.com/acme/api",
+      mode: "inbox",
+      paused: false,
+      pulls: [
+        {
+          number: 87,
+          title: API.title,
+          url: "https://gitlab.com/acme/api/-/merge_requests/87",
+          headRef: "feat/rate-limit",
+          baseRef: "main",
+          draft: false,
+          conflicts: false,
+          busy: true,
+          autoMerge: { on: false, byCrew: false },
+          updatedAt: ago(300),
+          status: { loading: false, failed: false, review: { state: "changes-requested", approvedBy: [], changesBy: ["marina"], staleBy: [], requested: [], teams: [] }, ci: { state: "green", failing: [] }, openThreads: 1 },
+          last: { status: "done", at: ago(900) },
+          blocked: [{ key: "t9", status: "needs-human", attempts: 1, at: ago(600), kind: "thread", path: "src/middleware/rate-limit.ts", line: 14, author: "marina", text: "Should admins be exempt from the limit?", reason: "A product decision: the code doesn't say." }],
+        },
+      ],
+    },
+  ],
   hosts: async () => [
     { kind: "github", host: "github.com", source: "gh", user: "ana" },
     { kind: "gitlab", host: "gitlab.com" },

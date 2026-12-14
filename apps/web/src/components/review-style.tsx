@@ -19,11 +19,16 @@ import {
 import { sameDraft } from "@crewreview/core/draft";
 import { REVIEW_PROFILES, resolveReview, type ReviewKnobs } from "@crewreview/core/profiles";
 import { api, ApiError, getDefaults, unreachable, type Defaults, type Repo } from "../api.ts";
+import { useResource } from "../data/resource.ts";
 import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { lensName, useT } from "../i18n.ts";
-import { Card, Pill, ResetButton, ResetDialog, Segmented, SectionHead, Toggle, type ResetRow } from "../ui.tsx";
+import { Card, SectionHead } from "./card.tsx";
+import { Segmented, Toggle } from "./controls.tsx";
+import { Pill } from "./pill.tsx";
+import { ResetButton, ResetDialog, type ResetRow } from "./reset.tsx";
+import { ErrorState, Skeleton } from "./states.tsx";
 import type { Translator } from "@crewreview/i18n";
-import type { ResetSignal } from "./settings.tsx";
+import type { ResetSignal } from "./settings-card.tsx";
 
 type Values = Partial<Record<KnobId, unknown>>;
 
@@ -391,20 +396,26 @@ interface SettingsBody {
 }
 
 /** Settings for the whole crew: the style, and every knob, on the Limits page. */
-export function GlobalStyle({ version, resetAll }: { version: number; resetAll?: ResetSignal }) {
+export function GlobalStyle({ resetAll }: { resetAll?: ResetSignal }) {
   const t = useT();
-  const [values, setValues] = useState<Record<string, unknown> | undefined>();
+  const settings = useResource<SettingsBody>("/api/settings");
+  const values = settings.data?.values;
   const [error, setError] = useState<string | undefined>();
-  const load = () => api.get<SettingsBody>("/api/settings").then((s) => setValues(s.values), () => {});
-  useEffect(() => void load(), [version]);
-  if (!values) return null;
+  if (!values) {
+    return (
+      <>
+        <SectionHead title={t.t("web.goals.title")} />
+        <Card>{settings.error !== undefined ? <ErrorState error={settings.error} onRetry={() => void settings.reload()} /> : <Skeleton lines={4} />}</Card>
+      </>
+    );
+  }
 
   const { goals, eff, custom } = globalStyleOf(values);
   const save = async (patch: Record<string, unknown>): Promise<boolean> => {
     setError(undefined);
     try {
       await api.patch("/api/settings", { values: patch });
-      await load();
+      await settings.reload();
       return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
@@ -446,11 +457,18 @@ const TUNE_OF: Partial<Record<KnobId, string>> = { verifier: "verify" };
 /** One repository: follow the global style, or its own style and knobs. */
 export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) => Promise<void> }) {
   const t = useT();
-  const [global, setGlobal] = useState<Record<string, unknown> | undefined>();
-  useEffect(() => {
-    api.get<SettingsBody>("/api/settings").then((s) => setGlobal(s.values), () => {});
-  }, []);
-  if (!global) return null;
+  const settings = useResource<SettingsBody>("/api/settings");
+  const global = settings.data?.values;
+  if (!global) {
+    return (
+      <div className="setting">
+        <div>
+          <strong>{t.t("web.goals.title")}</strong>
+          {settings.error !== undefined ? <ErrorState error={settings.error} onRetry={() => void settings.reload()} /> : <Skeleton lines={1} />}
+        </div>
+      </div>
+    );
+  }
   const r = repo.review;
   const own = !!r.goals;
   const globalGoals: GoalSpec = {

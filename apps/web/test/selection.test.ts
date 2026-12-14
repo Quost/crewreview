@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createTranslator } from "@crewreview/i18n";
 import { ApiError } from "../src/api.ts";
 import { errorText } from "../src/errors.ts";
-import { hashWithItem, nextAfter } from "../src/selection.ts";
+import { nextAfter } from "../src/selection.ts";
 
 describe("the next item after an action", () => {
   test("the one after the acted item", () => {
@@ -21,21 +21,6 @@ describe("the next item after an action", () => {
   test("the first new item when nothing from before is left, and none when the list is empty", () => {
     expect(nextAfter(["a"], "a", ["z"])).toBe("z");
     expect(nextAfter(["a"], "a", [])).toBeUndefined();
-  });
-});
-
-describe("the item in the address", () => {
-  test("sets it, keeping the page", () => {
-    expect(hashWithItem("#/inbox", "r12")).toBe("#/inbox?item=r12");
-    expect(hashWithItem("#/inbox?item=r1", "f3")).toBe("#/inbox?item=f3");
-  });
-  test("keeps other parameters, and reads the & form the router accepts", () => {
-    expect(hashWithItem("#/inbox?x=1&item=r1", "r2")).toBe("#/inbox?x=1&item=r2");
-    expect(hashWithItem("#/inbox&item=r1", "r2")).toBe("#/inbox?item=r2");
-  });
-  test("removes it when nothing is selected", () => {
-    expect(hashWithItem("#/inbox?item=r1", undefined)).toBe("#/inbox");
-    expect(hashWithItem("#/inbox", undefined)).toBe("#/inbox");
   });
 });
 
