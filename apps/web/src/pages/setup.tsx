@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, unreachable, type HarnessInfo, type HostAccess, type Limits, type Preview } from "../api.ts";
 import { useT } from "../i18n.ts";
-import { Card, Empty, Pill, ProveButton, Badge, SectionHead } from "../ui.tsx";
+import { Card, Empty, ErrorState, ExternalLink, ProveButton, Badge, SectionHead } from "../ui.tsx";
 import { PreviewBox } from "./repos.tsx";
 
 type Readiness = "ready" | "signin" | "missing" | "unknown";
@@ -53,12 +53,16 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
   const [error, setError] = useState<string | undefined>();
   const [linked, setLinked] = useState<string | undefined>();
 
+  const [agentsError, setAgentsError] = useState<unknown>();
+  const [hostsError, setHostsError] = useState<unknown>();
   const loadAgents = () => {
     setHarnesses(undefined);
-    api.get<HarnessInfo[]>("/api/harnesses").then(setHarnesses, () => setHarnesses([]));
+    setAgentsError(undefined);
+    api.get<HarnessInfo[]>("/api/harnesses").then(setHarnesses, setAgentsError);
   };
   const loadHosts = () => {
-    api.get<HostAccess[]>("/api/hosts").then(setHosts, () => setHosts((h) => h ?? []));
+    setHostsError(undefined);
+    api.get<HostAccess[]>("/api/hosts").then(setHosts, setHostsError);
   };
   useEffect(() => {
     loadAgents();
@@ -131,7 +135,14 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
     if (r === "ready") return <Badge tone="ok">{t.t("web.setup.ready")}</Badge>;
     if (r === "unknown") return <Badge>{t.t("web.setup.installed")}</Badge>;
     if (r === "signin") return <Badge tone="warn">{t.t("web.setup.signIn")}</Badge>;
-    return <span className="muted small">{t.t("web.setup.missing")}</span>;
+    // Not installed: how to get it, the same command and link the Harnesses & limits page shows.
+    return (
+      <>
+        <span className="muted small">{t.t("web.setup.missing")}</span>
+        {h.installCommand && <code className="small mono">{h.installCommand}</code>}
+        {h.signupUrl && <ExternalLink href={h.signupUrl}>{t.t("web.limits.getHarness")}</ExternalLink>}
+      </>
+    );
   };
 
   return (
@@ -141,7 +152,9 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
 
       <Step n={1} title={t.t("web.setup.agents")} done={agentsDone} actions={recheck(loadAgents)}>
         <p className="muted small">{t.t("web.setup.agentsHint")}</p>
-        {!harnesses ? (
+        {agentsError !== undefined ? (
+          <ErrorState error={agentsError} onRetry={loadAgents} />
+        ) : !harnesses ? (
           <Empty>{t.t("web.loading")}</Empty>
         ) : (
           <ul className="checklist">
@@ -180,8 +193,20 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
 
       <Step n={2} title={t.t("web.setup.hosts")} done={hostsDone} actions={recheck(loadHosts)}>
         <p className="muted small">{t.t("web.setup.hostsHint")}</p>
-        {!hosts ? (
+        {hostsError !== undefined ? (
+          <ErrorState error={hostsError} onRetry={loadHosts} />
+        ) : !hosts ? (
           <Empty>{t.t("web.loading")}</Empty>
+        ) : hosts.length === 0 ? (
+          <div className="notice warn">
+            <p>{t.t("web.setup.hostsEmpty")}</p>
+            <p>
+              <code>gh auth login</code> <span className="small">{t.t("web.setup.hostsEmptyGitHub")}</span>
+            </p>
+            <p>
+              <code>glab auth login</code> <span className="small">{t.t("web.setup.hostsEmptyGitLab")}</span>
+            </p>
+          </div>
         ) : (
           <ul className="checklist">
             {hosts.map((h) => (

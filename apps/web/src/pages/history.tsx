@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, fetchReport, ApiError, type HistoryRow } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
-import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
+import { Card, Empty, ErrorState, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
 const TONE: Record<string, "ok" | "warn" | "bad" | "neutral" | "live"> = { posted: "ok", done: "ok", pending: "warn", running: "live", posting: "live", failed: "bad", stale: "neutral", discarded: "neutral", skipped: "neutral" };
 
@@ -40,9 +40,14 @@ export function HistoryPage({ version }: { version: number }) {
       setBusy(false);
     }
   };
+  const [loadError, setLoadError] = useState<unknown>();
+  const [reload, setReload] = useState(0);
   useEffect(() => {
-    api.get<HistoryRow[]>("/api/history?limit=100").then(setRows, () => setRows([]));
-  }, [version]);
+    api.get<HistoryRow[]>("/api/history?limit=100").then(
+      (r) => (setRows(r), setLoadError(undefined)),
+      setLoadError,
+    );
+  }, [version, reload]);
   return (
     <>
       <SectionHead
@@ -64,7 +69,8 @@ export function HistoryPage({ version }: { version: number }) {
         }
       />
       <Card>
-        {rows && rows.length === 0 ? (
+        {loadError !== undefined && <ErrorState error={loadError} onRetry={() => setReload((n) => n + 1)} />}
+        {loadError !== undefined && !rows ? null : rows && rows.length === 0 ? (
           <Empty>{t.t("web.history.empty")}</Empty>
         ) : (
           <div className="table-wrap">

@@ -4,6 +4,24 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **The dashboard says when something didn't load, instead of showing an empty page.** The Inbox, History, Pull
+  requests and Tasks pages, an inbox item's details, the skills list and the setup checks show what went wrong with a
+  Try again button; the Tasks page also says when there are no tasks yet. A check that didn't start and a repository
+  that wasn't removed now say so. Removing a repository and cancelling a task ask in the dashboard's own dialog.
+- **The inbox keeps your place.** After you approve or discard an item, the next one opens (or the previous one, if it
+  was the last), not the top of the list, and the address keeps the open item so a reload lands on it.
+- **Easier to read and to use with a keyboard or a screen reader.** In the dark theme, primary buttons, nav badges and
+  the logo use dark text on the light accent (it was 3:1); muted text and the borders of inputs and switches meet WCAG
+  AA; every animation and transition stops with "reduce motion"; action messages are announced; nav badges read as
+  "3 waiting on you" or "2 running".
+- **Small windows and long words.** Settings fields wrap instead of overflowing at the desktop app's smallest size, and
+  long paths or tokens in findings and the activity log break instead of widening the page. Added lines in an answer's
+  diff look like removed ones again (a form style made each one a block).
+- **Clearer first run.** The setup page shows how to install an agent that's missing and what to run when no git host
+  is signed in, and its introduction counts its steps correctly.
+
 ## 0.35.0 — 2026-12-09
 
 ### Added
