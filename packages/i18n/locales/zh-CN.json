@@ -1485,5 +1485,17 @@
   "web.reset.follow": "沿用全局设置",
   "web.reset.byDefault": "默认",
   "web.reset.stylePending": "审查风格将恢复为{name}，不含任何手动设置。尚未保存。",
-  "web.reset.repoPending.other": "有 {count} 项用于恢复此仓库的更改在等待。尚未保存。"
+  "web.reset.repoPending.other": "有 {count} 项用于恢复此仓库的更改在等待。尚未保存。",
+  "stats.section.quality": "审查质量",
+  "stats.quality.col.repo": "仓库",
+  "stats.quality.col.reviews": "审查",
+  "stats.quality.failedLens": "有镜头失败",
+  "stats.quality.unreadFiles": "有镜头未读的文件",
+  "stats.quality.verifierNotRun": "验证器被跳过或未运行",
+  "stats.quality.verifierDropped": "被验证器丢弃",
+  "stats.quality.droppedNoEvidence": "因无证据丢弃",
+  "stats.quality.droppedUnread": "因文件未读丢弃",
+  "stats.quality.empty": "此时间段内没有带报告的审查。",
+  "stats.quality.note": "占比的分母是报告可读的审查，无论是否已发布。在写出报告前就中止的审查计入失败的审查，不在此处。作者拒绝或未回复的发现目前尚未记录，因此不显示。",
+  "stats.quality.perRepo": "按仓库"
 }

@@ -1,4 +1,4 @@
-import { KNOWN_VERDICTS, splitMinutes, type DurationExtreme, type DurationSummary, type Stats } from "@crewreview/core/stats";
+import { KNOWN_VERDICTS, shareText, splitMinutes, type DurationExtreme, type DurationSummary, type Stats } from "@crewreview/core/stats";
 import { useEffect, useState } from "react";
 import { api, type Repo } from "../api.ts";
 import { useT } from "../i18n.ts";
@@ -149,6 +149,66 @@ export function StatsPage({ version }: { version: number }) {
                 .join(" · ")}
             </p>
           )}
+
+          <h2 className="stats-heading">{t.t("stats.section.quality")}</h2>
+          {s.quality.reviews === 0 ? (
+            <Card>
+              <Empty>{t.t("stats.quality.empty")}</Empty>
+            </Card>
+          ) : (
+            <>
+              <div className="stat-grid">
+                <StatCard label={t.t("stats.quality.failedLens")} value={`${n(s.quality.failedLens)} (${shareText(t.locale, s.quality.share.failedLens)})`} tone={s.quality.failedLens ? "warn" : undefined} />
+                <StatCard label={t.t("stats.quality.unreadFiles")} value={`${n(s.quality.unreadFiles)} (${shareText(t.locale, s.quality.share.unreadFiles)})`} tone={s.quality.unreadFiles ? "warn" : undefined} />
+                <StatCard label={t.t("stats.quality.verifierNotRun")} value={`${n(s.quality.verifierNotRun)} (${shareText(t.locale, s.quality.share.verifierNotRun)})`} />
+                <StatCard label={t.t("stats.quality.verifierDropped")} value={n(s.quality.verifierDropped)} />
+                <StatCard label={t.t("stats.quality.droppedNoEvidence")} value={n(s.quality.droppedNoEvidence)} />
+                <StatCard label={t.t("stats.quality.droppedUnread")} value={n(s.quality.droppedUnread)} />
+              </div>
+              {(
+                [
+                  [t.t("stats.quality.perRepo"), t.t("stats.quality.col.repo"), s.quality.byRepo.map((r) => ({ key: r.repo, ...r }))],
+                  [t.t("stats.col.day"), t.t("stats.col.day"), [...s.quality.daily].reverse().map((d) => ({ key: d.day, ...d }))],
+                ] as const
+              ).map(([title, first, rows]) =>
+                rows.length === 0 || (title === t.t("stats.quality.perRepo") && repo) ? null : (
+                  <Card key={title} title={title}>
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>{first}</th>
+                            <th className="num">{t.t("stats.quality.col.reviews")}</th>
+                            <th className="num">{t.t("stats.quality.failedLens")}</th>
+                            <th className="num">{t.t("stats.quality.unreadFiles")}</th>
+                            <th className="num">{t.t("stats.quality.verifierNotRun")}</th>
+                            <th className="num">{t.t("stats.quality.verifierDropped")}</th>
+                            <th className="num">{t.t("stats.quality.droppedNoEvidence")}</th>
+                            <th className="num">{t.t("stats.quality.droppedUnread")}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((r) => (
+                            <tr key={r.key}>
+                              <td className="mono nowrap">{r.key}</td>
+                              <td className="num">{n(r.reviews)}</td>
+                              <td className="num">{`${n(r.failedLens)} (${shareText(t.locale, r.share.failedLens)})`}</td>
+                              <td className="num">{`${n(r.unreadFiles)} (${shareText(t.locale, r.share.unreadFiles)})`}</td>
+                              <td className="num">{`${n(r.verifierNotRun)} (${shareText(t.locale, r.share.verifierNotRun)})`}</td>
+                              <td className="num">{n(r.verifierDropped)}</td>
+                              <td className="num">{n(r.droppedNoEvidence)}</td>
+                              <td className="num">{n(r.droppedUnread)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                ),
+              )}
+            </>
+          )}
+          <p className="muted small">{t.t("stats.quality.note")}</p>
 
           <h2 className="stats-heading">{t.t("stats.section.durations")}</h2>
           <Card>

@@ -1511,5 +1511,17 @@
   "web.reset.byDefault": "default",
   "web.reset.stylePending": "The review style will go back to {name}, with nothing set by hand. Not saved yet.",
   "web.reset.repoPending.one": "{count} change to reset this repository is waiting. Not saved yet.",
-  "web.reset.repoPending.other": "{count} changes to reset this repository are waiting. Not saved yet."
+  "web.reset.repoPending.other": "{count} changes to reset this repository are waiting. Not saved yet.",
+  "stats.section.quality": "Review quality",
+  "stats.quality.col.repo": "Repository",
+  "stats.quality.col.reviews": "Reviews",
+  "stats.quality.failedLens": "With a failed lens",
+  "stats.quality.unreadFiles": "With files no lens read",
+  "stats.quality.verifierNotRun": "Verifier skipped or not run",
+  "stats.quality.verifierDropped": "Dropped by the verifier",
+  "stats.quality.droppedNoEvidence": "Dropped, no evidence",
+  "stats.quality.droppedUnread": "Dropped, file unread",
+  "stats.quality.empty": "No review with a report in this period.",
+  "stats.quality.note": "Shares are of the reviews whose report could be read, whether or not they were posted. A review that stopped before writing a report is counted under failed reviews, not here. Findings the author declined or left unanswered are not recorded yet, so they are not shown.",
+  "stats.quality.perRepo": "Per repository"
 }

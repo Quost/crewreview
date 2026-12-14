@@ -1511,5 +1511,17 @@
   "web.reset.byDefault": "por defecto",
   "web.reset.stylePending": "El estilo de revisión volverá a {name}, sin nada ajustado a mano. Aún sin guardar.",
   "web.reset.repoPending.one": "Hay {count} cambio pendiente para restablecer este repositorio. Aún sin guardar.",
-  "web.reset.repoPending.other": "Hay {count} cambios pendientes para restablecer este repositorio. Aún sin guardar."
+  "web.reset.repoPending.other": "Hay {count} cambios pendientes para restablecer este repositorio. Aún sin guardar.",
+  "stats.section.quality": "Calidad de las revisiones",
+  "stats.quality.col.repo": "Repositorio",
+  "stats.quality.col.reviews": "Revisiones",
+  "stats.quality.failedLens": "Con una lente fallida",
+  "stats.quality.unreadFiles": "Con archivos que ninguna lente leyó",
+  "stats.quality.verifierNotRun": "Verificador omitido o no ejecutado",
+  "stats.quality.verifierDropped": "Descartados por el verificador",
+  "stats.quality.droppedNoEvidence": "Descartados, sin evidencia",
+  "stats.quality.droppedUnread": "Descartados, archivo sin leer",
+  "stats.quality.empty": "Ninguna revisión con informe en este período.",
+  "stats.quality.note": "Los porcentajes son de las revisiones cuyo informe se pudo leer, se hayan publicado o no. Una revisión que se detuvo antes de escribir el informe cuenta en revisiones fallidas, no aquí. Los hallazgos que el autor rechazó o dejó sin respuesta aún no se registran, así que no se muestran.",
+  "stats.quality.perRepo": "Por repositorio"
 }
