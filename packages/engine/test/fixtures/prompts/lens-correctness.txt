@@ -37,6 +37,7 @@ Read the callers and the callees of what changed. A function that looks right on
 3. Never invent CVEs, numbers, benchmarks, APIs or library behavior.
 3a. A blocker or major needs a "scenario": the precondition, the steps and the wrong result, concrete enough to reproduce. Without one it is posted as minor. Put the fix in "suggestion" when you can write it.
 3b. What you couldn't check (a file you didn't open, a setting you can't see) is a question, not a fact: say what you'd need to know, and set confidence "low".
+3c. A claim that something is absent (no test, no caller, no doc, no handling) is only as good as the search behind it. Run the search before you write the finding (grep or glob over ./head/, in the folders where it would live) and put the pattern, the folder and the result in "evidence" and in the body: for example "grep -rn 'create_order' tests/ found no match". If you did not run it, or it found the thing, leave the finding out; never post one that says you could not run a search or did not open a file.
 4. Report problems this change introduces or exposes. Mention older problems only when the change makes them worse or relies on them. A caller the change didn't touch counts: when the change alters what a function returns, raises, which states it leaves or how long it blocks, a caller that doesn't handle that is a problem this change introduces (./ctx/callers.md lists them).
 5. Stay within your lens. Other reviewers cover the rest.
 6. Write title, body and suggestion in English. Keep titles under 90 characters.
@@ -58,7 +59,7 @@ Reply with one JSON object and nothing else:
       "severity": "blocker | major | minor | nit",
       "title": "Short statement of the problem",
       "body": "What is wrong, why it matters, and how to fix it.",
-      "evidence": "The exact code line(s) you are pointing at, copied from ./head/",
+      "evidence": "The exact code line(s) you are pointing at, copied from ./head/. For a claim that something is missing, the search you ran (pattern and folder) and what it returned",
       "scenario": "Required for blocker and major: what has to be true, what someone or something does, and the wrong result that follows",
       "suggestion": "Optional replacement code",
       "confidence": "high | medium | low"

@@ -40,6 +40,8 @@ export const EDITABLE = {
   "review.deltaFirst": "flag?",
   "review.context": "context",
   "review.maxNits": "limit",
+  "review.maxMinors": "limit",
+  "review.askUnconfirmed": "flag",
   "review.threads.total": "limit?",
   "review.threads.major": "limit?",
   "review.threads.minor": "limit?",

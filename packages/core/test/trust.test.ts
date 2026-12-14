@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_POLICY, classifyFailingChecks, decideVerdict, resolveReview, trustLevel, type LensResult, type TrustInput } from "../src/index.ts";
+import { DEFAULT_POLICY, classifyFailingChecks, decideVerdict, needsFullRead, resolveReview, trustLevel, type LensResult, type TrustInput } from "../src/index.ts";
 
 const lens = (p: Partial<LensResult> = {}): LensResult => ({ lens: "correctness", harness: "kiro", status: "ok", findings: [], coverage: "full", uncovered: [], durationMs: 1, ...p });
 const base: TrustInput = { findings: [], lenses: [lens()], ci: "green", changedLines: 100, maxChangedLines: 1500, verifierRan: true, partial: false };
@@ -104,7 +104,7 @@ describe("what a review may do", () => {
 });
 
 describe("a repository's review settings", () => {
-  const global = { profile: "standard" as const, lenses: ["correctness", "contracts", "tests", "docs"], verifierRaise: true, policy: DEFAULT_POLICY, severityStyle: "crewreview" as const, labels: {}, maxNits: 5, verifier: true, context: "full" as const, threads: {} };
+  const global = { profile: "standard" as const, lenses: ["correctness", "contracts", "tests", "docs"], verifierRaise: true, policy: DEFAULT_POLICY, severityStyle: "crewreview" as const, labels: {}, maxNits: 5, maxMinors: 3, verifier: true, context: "full" as const, threads: {} };
 
   test("its own values over the global ones; unset follows them", () => {
     const r = resolveReview(global, { requestChangesAt: "never", allowApprove: true, severityStyle: "signs", maxNits: 2 });
@@ -126,5 +126,27 @@ describe("a repository's review settings", () => {
   test("gate approves only a trusted review, unless the repository says otherwise", () => {
     expect(resolveReview(global, { profile: "gate" }).policy.requireTrusted).toBe(true);
     expect(resolveReview(global, { profile: "gate", requireTrusted: false }).policy.requireTrusted).toBe(false);
+  });
+});
+
+describe("a review that read only the delta", () => {
+  const input = { findings: [], lenses: [], ci: "green" as const, changedLines: 10, verifierRan: true, partial: false };
+  const policy = { ...DEFAULT_POLICY, allowApprove: true };
+
+  test("never approves: at most a comment, for the delta-only reason", () => {
+    expect(decideVerdict(input, policy).event).toBe("approve");
+    expect(decideVerdict({ ...input, deltaOnly: true }, policy)).toMatchObject({ event: "comment", reasons: ["delta-only"] });
+  });
+
+  test("still requests changes for a blocker it found", () => {
+    const blocker = { id: "F1", lens: "correctness", lenses: ["correctness"], path: "a.ts", line: 1, severity: "blocker" as const, title: "t", body: "b", confidence: "high" as const };
+    expect(decideVerdict({ ...input, findings: [blocker], deltaOnly: true }, policy).event).toBe("request_changes");
+  });
+
+  test("a full read is queued only when delta-only was the one thing in the way, and a full read never asks for another", () => {
+    expect(needsFullRead(decideVerdict({ ...input, deltaOnly: true }, policy))).toBe(true);
+    expect(needsFullRead(decideVerdict({ ...input, deltaOnly: true }, DEFAULT_POLICY))).toBe(false);
+    expect(needsFullRead(decideVerdict({ ...input, deltaOnly: true, ci: "red" }, policy))).toBe(false);
+    expect(needsFullRead(decideVerdict(input, policy))).toBe(false);
   });
 });

@@ -7,7 +7,8 @@ import { useT } from "../i18n.ts";
 import { RepoStyle } from "./goals.tsx";
 import { REQUEST_SELF } from "@crewreview/core/review-request";
 import { LabelsSettings } from "./labels.tsx";
-import { Card, Empty, ExternalLink, ResetButton, ResetDialog, Segmented, Toggle, Pill, SectionHead, type ResetRow } from "../ui.tsx";
+import { errorText } from "../errors.ts";
+import { Card, ConfirmDialog, Empty, ErrorState, ExternalLink, ResetButton, ResetDialog, Segmented, Toggle, Pill, SectionHead, type ResetRow } from "../ui.tsx";
 
 type Mode = Repo["review"]["mode"];
 
@@ -37,7 +38,12 @@ export function ReposPage({ version }: { version: number }) {
       setPreviews((p) => ({ ...p, [id]: { failed: unreachable(err) ? t.t("web.setup.unreachable") : err instanceof ApiError ? (err.body?.message ?? err.message) : String(err) } }));
     }
   };
-  const load = () => api.get<Repo[]>("/api/repos").then(setRepos, () => setRepos([]));
+  const [loadError, setLoadError] = useState<unknown>();
+  const load = () =>
+    api.get<Repo[]>("/api/repos").then(
+      (rs) => (setRepos(rs), setLoadError(undefined)),
+      setLoadError,
+    );
   // The global criteria (what "follow global" means) and who the crew is on each host.
   const [globals, setGlobals] = useState<Record<string, unknown>>({});
   const [hosts, setHosts] = useState<HostAccess[]>([]);
@@ -73,9 +79,17 @@ export function ReposPage({ version }: { version: number }) {
       setBusy(false);
     }
   };
+  // Removing asks first in a dialog; a removal that fails says why instead of leaving the repository there silently.
+  const [removing, setRemoving] = useState<string | undefined>();
+  const [removeError, setRemoveError] = useState<string | undefined>();
   const remove = async (id: string) => {
-    if (!confirm(t.t("web.repos.confirmRemove", { id }))) return;
-    await api.del(`/api/repos/${id}`).catch(() => {});
+    setRemoving(undefined);
+    setRemoveError(undefined);
+    try {
+      await api.del(`/api/repos/${id}`);
+    } catch (err) {
+      setRemoveError(t.t("web.repos.removeFailed", { id, error: errorText(t, err) }));
+    }
     load();
   };
 
@@ -90,6 +104,16 @@ export function ReposPage({ version }: { version: number }) {
         <p className="muted small">{t.t("web.repos.addHint")}</p>
         {error && <p className="notice bad">{error}</p>}
       </Card>
+      {removeError && (
+        <p className="notice bad" role="alert">
+          {removeError}
+        </p>
+      )}
+      {loadError !== undefined && (
+        <Card>
+          <ErrorState error={loadError} onRetry={load} />
+        </Card>
+      )}
       {repos && repos.length === 0 && (
         <Card>
           <Empty>{t.t("repo.none")}</Empty>
@@ -110,7 +134,7 @@ export function ReposPage({ version }: { version: number }) {
                 {t.t("web.repos.preview")}
               </button>
               <ExternalLink href={r.webUrl}>{t.t("web.openOnHost")}</ExternalLink>
-              <button className="btn ghost danger" onClick={() => remove(r.id)}>
+              <button className="btn ghost danger" onClick={() => setRemoving(r.id)}>
                 {t.t("web.remove")}
               </button>
             </>
@@ -287,6 +311,18 @@ export function ReposPage({ version }: { version: number }) {
           </details>
         </Card>
       ))}
+      {removing && (
+        <ConfirmDialog
+          title={t.t("web.repos.removeTitle", { id: removing })}
+          confirm={t.t("web.remove")}
+          keep={t.t("web.keep")}
+          danger
+          onConfirm={() => remove(removing)}
+          onCancel={() => setRemoving(undefined)}
+        >
+          {t.t("web.repos.confirmRemove")}
+        </ConfirmDialog>
+      )}
     </>
   );
 }

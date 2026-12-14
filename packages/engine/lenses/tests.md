@@ -12,4 +12,6 @@ Look for:
 - Tests changed to match new behavior when the old behavior was the right one.
 - Mocks that hide the integration the change actually depends on.
 
+Before you say a case has no test, look for it: search the test folders for the function, the route or the error by name (grep or glob over ./head/, including tests outside the changed files). Cite the search in the finding: the pattern, the folder and the result, for example "grep -rn 'refund' test/ found no match". A "missing test" finding with no search behind it, or one you could not run, is not posted; a test that exists outside the diff means there is no finding.
+
 Name the case that is untested and where its test should live. Don't ask for tests of trivial code.

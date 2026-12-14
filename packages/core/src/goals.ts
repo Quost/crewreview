@@ -6,7 +6,7 @@ import type { ReviewProfile } from "./profiles.ts";
  * in one place, so it can be read, tested and shown in the dashboard.
  *
  * - cost: 0 spends as little as it can, 4 spends what it takes. Decides how the lenses are bought: one agent each,
- *   two grouped agents, or one for all; whether the verifier checks every finding or only serious ones; how much
+ *   two grouped agents, or one for all; whether the verifier checks every finding or skips the nits past the cap; how much
  *   context each agent gets; and whether a re-review reads only what changed since the last one.
  * - quality: 0 is a light pass, 4 is thorough. Decides which lenses run, how many nits and minors get their own
  *   comment, and sets a floor: high quality never drops to one agent for everything.
@@ -59,6 +59,7 @@ export function presetOf(g: Goals): GoalPreset | undefined {
   return GOAL_PRESETS.find((p) => PRESET_GOALS[p].cost === g.cost && PRESET_GOALS[p].quality === g.quality && PRESET_GOALS[p].speed === g.speed);
 }
 
+/** "serious": everything that becomes a thread (blockers, majors, minors, and the nits within the cap); "all": every finding. */
 export type VerifyScope = "all" | "serious";
 export type ContextSize = "full" | "compact";
 
@@ -80,6 +81,8 @@ export interface Plan {
   deltaFirst: boolean;
   context: ContextSize;
   maxNits: number;
+  /** At most this many minors get their own comment; the rest are listed in the summary. */
+  maxMinors: number;
   threads: ThreadCaps;
   parallelReviews: number;
   maxReviewsPerCycle: number;
@@ -101,6 +104,8 @@ const LENSES_BY_QUALITY: readonly (readonly string[])[] = [
   ALL_LENSES,
 ];
 const NITS_BY_QUALITY = [0, 2, 3, 5, 5] as const;
+/** Minors past this many go in one summary line, like extra nits. Blockers and majors are never capped. */
+const MINORS_BY_QUALITY = [1, 2, 3, 4, 5] as const;
 const THREADS_BY_QUALITY: readonly ThreadCaps[] = [{ total: 6, minor: 2 }, { total: 10, minor: 3 }, { total: 15, minor: 5 }, { minor: 10 }, {}];
 /** parallelReviews, maxReviewsPerCycle, maxConcurrentAgents by speed. Step 2 is today's default (agents auto). */
 const SPEED: readonly { parallel: number; perCycle: number; agents?: number }[] = [
@@ -143,12 +148,13 @@ export function planFromGoals(spec: Goals | GoalSpec = {}): Plan {
     lenses: [...LENSES_BY_QUALITY[g.quality]!],
     verifier: true,
     verifierRaise: g.quality >= 3,
-    // Checking only blockers and majors halves the verifier's runs; from cost 2 up, every finding is checked.
+    // Below cost 2 the verifier skips the nits past the cap; everything that becomes a thread is still checked.
     verifyScope: g.cost >= 2 ? "all" : "serious",
     // A re-review that starts from what changed costs less than one that reads everything again.
     deltaFirst: g.cost <= 3,
     context: g.cost <= 1 ? "compact" : "full",
     maxNits: NITS_BY_QUALITY[g.quality]!,
+    maxMinors: MINORS_BY_QUALITY[g.quality]!,
     threads: { ...THREADS_BY_QUALITY[g.quality]! },
     parallelReviews: speed.parallel,
     maxReviewsPerCycle: speed.perCycle,
@@ -170,6 +176,7 @@ export function planConfigValues(plan: Plan): Record<string, string | number | b
     "review.deltaFirst": plan.deltaFirst,
     "review.context": plan.context,
     "review.maxNits": plan.maxNits,
+    "review.maxMinors": plan.maxMinors,
     "schedule.parallelReviews": plan.parallelReviews,
     "schedule.maxReviewsPerCycle": plan.maxReviewsPerCycle,
     "limits.agentTimeout": plan.agentTimeout,
@@ -214,12 +221,20 @@ export const BASELINE = { agentRuns: 8, agentMinutes: 31, minutes: 11 } as const
 const LENS_MINUTES = 4;
 const EXTRA_LENS_MINUTES = 1;
 const VERIFIER_MINUTES = 3;
-/** Serious-only: the verifier runs in about half of the reviews, and checks fewer findings when it does. */
-const SERIOUS_RUN_SHARE = 0.5;
-const SERIOUS_VERIFIER_MINUTES = 2.5;
+/**
+ * Serious scope checks blockers, majors and minors, so it runs in most reviews that have a finding at all; it only
+ * skips nits (which are cheap to read), so it costs a little less than checking every finding.
+ */
+const SERIOUS_RUN_SHARE = 0.85;
+const SERIOUS_VERIFIER_MINUTES = 2.8;
 const COMPACT_FACTOR = 0.85;
 /** A re-review that starts from the delta reads about this share of a full one. */
 const DELTA_FACTOR = 0.4;
+/**
+ * A delta-only review can't approve: when it comes out clean, the same head gets one full read. About a quarter of
+ * the re-reviews end that way (the rest find something, or are only commented on), so it adds this share of a full review.
+ */
+const FULL_READ_SHARE = 0.25;
 
 export interface EstimateInput {
   profile: ReviewProfile;
@@ -242,7 +257,7 @@ export interface Estimate {
   /** One review on its own, start to finish. */
   minutesPerPr: number;
   prsPerHour: number;
-  /** Cost of re-reviewing a pushed update, against a standard first review. */
+  /** Cost of re-reviewing a pushed update, against a standard first review. Delta-first includes the full read of the same head that an approval needs. */
   reReviewCost: number;
 }
 
@@ -274,7 +289,7 @@ export function estimateReview(i: EstimateInput): Estimate {
     relativeCost: round(agentMinutes / BASELINE.agentMinutes, 2),
     minutesPerPr: round(wall),
     prsPerHour: round(perHour),
-    reReviewCost: round((i.deltaFirst ? DELTA_FACTOR * agentMinutes : agentMinutes) / BASELINE.agentMinutes, 2),
+    reReviewCost: round((i.deltaFirst ? (DELTA_FACTOR + FULL_READ_SHARE) * agentMinutes : agentMinutes) / BASELINE.agentMinutes, 2),
   };
 }
 
@@ -294,6 +309,7 @@ export const KNOB_IDS = [
   "deltaFirst",
   "context",
   "maxNits",
+  "maxMinors",
   "threadsTotal",
   "threadsMajor",
   "threadsMinor",
@@ -315,6 +331,7 @@ export const KNOB_PATHS: Record<KnobId, string> = {
   deltaFirst: "review.deltaFirst",
   context: "review.context",
   maxNits: "review.maxNits",
+  maxMinors: "review.maxMinors",
   threadsTotal: "review.threads.total",
   threadsMajor: "review.threads.major",
   threadsMinor: "review.threads.minor",
@@ -326,7 +343,7 @@ export const KNOB_PATHS: Record<KnobId, string> = {
 };
 
 /** Knobs a repository can set for itself; the rest (queue and limits) belong to the whole crew. */
-export const REPO_KNOB_IDS: readonly KnobId[] = KNOB_IDS.slice(0, 11);
+export const REPO_KNOB_IDS: readonly KnobId[] = KNOB_IDS.slice(0, 12);
 
 /** A plan's value for each knob, by name. Unset limits are null. */
 export function planKnobValues(plan: Plan): Record<KnobId, unknown> {
@@ -339,6 +356,7 @@ export function planKnobValues(plan: Plan): Record<KnobId, unknown> {
     deltaFirst: plan.deltaFirst,
     context: plan.context,
     maxNits: plan.maxNits,
+    maxMinors: plan.maxMinors,
     threadsTotal: plan.threads.total ?? null,
     threadsMajor: plan.threads.major ?? null,
     threadsMinor: plan.threads.minor ?? null,

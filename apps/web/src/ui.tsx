@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, inDesktopApp } from "./api.ts";
+import { errorText } from "./errors.ts";
 import { useT } from "./i18n.ts";
 
 export function Pill({ tone = "neutral", title, children }: { tone?: "neutral" | "ok" | "warn" | "bad" | "accent" | "live"; title?: string; children: ReactNode }) {
@@ -27,6 +28,21 @@ export function Card({ title, actions, children, className = "" }: { title?: Rea
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="empty">{children}</p>;
+}
+
+/** A load that failed: says so, why, and offers to try again, so a failure never looks like an empty list. */
+export function ErrorState({ error, onRetry, title }: { error: unknown; onRetry: () => void; title?: string }) {
+  const t = useT();
+  return (
+    <div className="error-state" role="alert">
+      <p>
+        <strong>{title ?? t.t("web.error.load")}</strong> {errorText(t, error)}
+      </p>
+      <button type="button" className="btn" onClick={onRetry}>
+        {t.t("web.error.retry")}
+      </button>
+    </div>
+  );
 }
 
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
@@ -85,7 +101,7 @@ export function SeverityPill({ severity, label }: { severity: keyof typeof SEV_T
   return <Pill tone={SEV_TONE[severity]}>{label}</Pill>;
 }
 
-/** Texto de achado/resposta: `code` spans como código, tudo o resto como texto simples (nunca HTML). */
+/** The text of a finding or a reply: `code` spans as code, everything else as plain text (never HTML). */
 export function Inline({ text }: { text: string }) {
   return (
     <>
@@ -96,12 +112,12 @@ export function Inline({ text }: { text: string }) {
   );
 }
 
-/** Badge leve: rótulo pequeno com tom opcional. */
+/** A light badge: a small label with an optional tone. */
 export function Badge({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "ok" | "warn" | "bad" | "accent" | "live" }) {
   return <span className={`badge-soft ${tone === "neutral" ? "" : tone}`}>{children}</span>;
 }
 
-/** Avatar com iniciais (ou letra) e cor por tom. */
+/** An avatar with initials (or one letter), colored by tone. */
 export function Avatar({ label, size = 30, tone = "accent" }: { label: string; size?: number; tone?: "ok" | "warn" | "bad" | "accent" | "live" }) {
   const initials = label
     .split(/\s+/)
@@ -120,7 +136,7 @@ export function Avatar({ label, size = 30, tone = "accent" }: { label: string; s
   );
 }
 
-/** Card de estatística: número grande + rótulo. */
+/** A statistic card: a big number and its label. */
 export function StatCard({ value, label, tone }: { value: ReactNode; label: ReactNode; tone?: "ok" | "warn" | "bad" | "accent" | "live" }) {
   return (
     <div className="stat-card">
@@ -130,7 +146,7 @@ export function StatCard({ value, label, tone }: { value: ReactNode; label: Reac
   );
 }
 
-/** Título de seção de página com ação à direita. */
+/** A page title with its actions on the right. */
 export function SectionHead({ title, actions }: { title: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-head">
@@ -141,21 +157,21 @@ export function SectionHead({ title, actions }: { title: ReactNode; actions?: Re
 }
 
 /**
- * Um agente que deve provar seu lock de leitura antes de revisar (ACP e customizados): o botão roda a prova,
- * "provando…" enquanto roda (a lista atualiza ao acabar), ou o resultado falhado.
+ * Proves an agent's locks with a real run: the button starts the proof, "proving…" shows while it runs (the list
+ * updates when it ends), or the failed result. Where reviews need the proof (ACP and custom agents) it is offered until
+ * it passes; with `any`, any agent not proven yet can be (the harnesses table), since a built-in one is trusted but not
+ * yet shown to hold its lock.
  */
-/** Provar os locks de um agente com uma execução real. Onde reviews precisam da prova ela é oferecida até passar; com `any`, qualquer
- * agente ainda não provado pode sê-lo (a tabela de harnesses), já que um built-in é confiável mas ainda não mostrado como detentor. */
 export function ProveButton({ h, any, write }: { h: { id: string; review?: string; proving?: boolean; capabilities?: { write: boolean }; conformance?: { readOnly?: string; writeScope?: string; at?: string } }; any?: boolean; write?: boolean }) {
   const t = useT();
   const [asked, setAsked] = useState(false);
-  // O clique mostra "proving" de imediato; a lista assume daí, e diz quando acabou.
+  // The click shows "proving" at once; the list takes over from there and says when it ended.
   useEffect(() => {
     if (h.proving) setAsked(false);
   }, [h.proving]);
   useEffect(() => setAsked(false), [h.conformance?.at]);
   if (write) {
-    // O teste de escrita, depois que o de leitura está registrado: um harness que falhou (ou nunca fez) pode tentar de novo.
+    // The write test, once the read-only one is recorded: a harness that failed it (or never ran it) can try again.
     if (!h.capabilities?.write || !h.conformance?.readOnly || h.conformance.writeScope === "pass") return null;
     if (h.proving || asked) return <Pill tone="live">{t.t("web.setup.proving")}</Pill>;
   } else {
@@ -217,6 +233,28 @@ export function Dialog({ title, onClose, children, actions }: { title: string; o
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** Asks before something that can't be undone: what will happen, the action, and a way out (focused first). */
+export function ConfirmDialog({ title, children, confirm, keep, danger, onConfirm, onCancel }: { title: string; children: ReactNode; confirm: string; keep: string; danger?: boolean; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <Dialog
+      title={title}
+      onClose={onCancel}
+      actions={
+        <>
+          <button type="button" className={`btn ${danger ? "danger" : "primary"}`} onClick={onConfirm}>
+            {confirm}
+          </button>
+          <button type="button" className="btn ghost" onClick={onCancel} data-autofocus>
+            {keep}
+          </button>
+        </>
+      }
+    >
+      <p>{children}</p>
+    </Dialog>
   );
 }
 

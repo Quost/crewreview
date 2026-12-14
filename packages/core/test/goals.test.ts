@@ -6,6 +6,7 @@ import {
   DEFAULT_POLICY,
   estimatePlan,
   estimateReview,
+  findingsToVerify,
   GOAL_PRESETS,
   groupLenses,
   PLAN_KEYS,
@@ -31,7 +32,7 @@ describe("goals to knobs", () => {
       verifyScope: "all",
       deltaFirst: false,
       context: "full",
-      maxNits: 5,
+      maxNits: 5, maxMinors: 5,
       threads: {},
       parallelReviews: 2,
       maxReviewsPerCycle: 2,
@@ -53,7 +54,7 @@ describe("goals to knobs", () => {
     const p = planFromGoals({ cost: 0, quality: 4 });
     expect(p.profile).toBe("lean");
     expect(p.lenses).toHaveLength(7);
-    expect(p).toMatchObject({ verifyScope: "serious", deltaFirst: true, context: "compact", maxNits: 5, threads: {} });
+    expect(p).toMatchObject({ verifyScope: "serious", deltaFirst: true, context: "compact", maxNits: 5, maxMinors: 5, threads: {} });
     expect(groupLenses(p.lenses, p.profile)).toHaveLength(2);
   });
 
@@ -175,7 +176,7 @@ describe("resolution: explicit value, then the style's, then the built-in", () =
     policy: { ...DEFAULT_POLICY },
     labels: {},
     severityStyle: "crewreview",
-    maxNits: 5,
+    maxNits: 5, maxMinors: 3,
     verifier: true,
     context: "full",
     threads: {},
@@ -188,7 +189,7 @@ describe("resolution: explicit value, then the style's, then the built-in", () =
 
   test("a repository's goals stand in for the global values", () => {
     const r = resolveReview(global, { goals: { preset: "lean" } });
-    expect(r).toMatchObject({ profile: "lean", verifyScope: "serious", deltaFirst: true, context: "compact", maxNits: 5 });
+    expect(r).toMatchObject({ profile: "lean", verifyScope: "serious", deltaFirst: true, context: "compact", maxNits: 5, maxMinors: 5 });
   });
 
   test("a repository's own value wins over its goals, and the rest still follow them", () => {
@@ -230,14 +231,55 @@ describe("what was changed by hand", () => {
 });
 
 describe("the verifier's scope", () => {
-  const findings = [{ severity: "minor" as const }];
-  test("lean and solo check only serious findings unless told otherwise", () => {
-    expect(planVerifier({ enabled: true, profile: "lean", findings })).toEqual({ run: false, verified: false });
-    expect(planVerifier({ enabled: true, profile: "lean", scope: "all", findings })).toEqual({ run: true, verified: false });
+  const minors = [{ severity: "minor" as const }];
+  test("lean and solo check what will be posted, minors included, unless told otherwise", () => {
+    expect(planVerifier({ enabled: true, profile: "lean", findings: minors })).toEqual({ run: true, verified: false });
+    expect(planVerifier({ enabled: true, profile: "solo", findings: [{ severity: "major" }, ...minors] }).run).toBe(true);
+    expect(planVerifier({ enabled: true, profile: "lean", scope: "all", findings: minors })).toEqual({ run: true, verified: false });
   });
-  test("standard checks everything unless told to look at serious ones only", () => {
-    expect(planVerifier({ enabled: true, profile: "standard", findings })).toEqual({ run: true, verified: false });
-    expect(planVerifier({ enabled: true, profile: "standard", scope: "serious", findings })).toEqual({ run: false, verified: false });
-    expect(planVerifier({ enabled: true, profile: "standard", scope: "serious", findings: [{ severity: "major" }] }).run).toBe(true);
+  test("only nits past the cap stay unchecked: with nothing else to check the verifier doesn't run", () => {
+    const nits = [{ severity: "nit" as const }, { severity: "nit" as const }];
+    expect(planVerifier({ enabled: true, profile: "lean", maxNits: 0, findings: nits })).toEqual({ run: false, verified: false });
+    expect(planVerifier({ enabled: true, profile: "lean", maxNits: 1, findings: nits }).run).toBe(true);
+    expect(planVerifier({ enabled: true, profile: "lean", maxNits: 0, findings: [...nits, ...minors] }).run).toBe(true);
+  });
+  test("findingsToVerify keeps order, every non-nit, and the first nits up to the cap", () => {
+    const f = [{ id: 1, severity: "nit" as const }, { id: 2, severity: "minor" as const }, { id: 3, severity: "nit" as const }, { id: 4, severity: "major" as const }];
+    expect(findingsToVerify(f, "serious", 1).map((x) => x.id)).toEqual([1, 2, 4]);
+    expect(findingsToVerify(f, "serious", 0).map((x) => x.id)).toEqual([2, 4]);
+    expect(findingsToVerify(f, "all", 0).map((x) => x.id)).toEqual([1, 2, 3, 4]);
+  });
+  test("standard checks everything unless told to skip the nits past the cap", () => {
+    expect(planVerifier({ enabled: true, profile: "standard", findings: minors })).toEqual({ run: true, verified: false });
+    expect(planVerifier({ enabled: true, profile: "standard", scope: "serious", maxNits: 0, findings: [{ severity: "nit" }] })).toEqual({ run: false, verified: false });
+  });
+  test("the estimate counts the verifier in most serious-scope reviews, a little less than checking everything", () => {
+    const base = { profile: "lean" as const, lenses: planFromGoals({ preset: "lean" }).lenses, verifier: true, deltaFirst: false, context: "full" as const, parallelReviews: 1 };
+    const serious = estimateReview({ ...base, verifyScope: "serious" });
+    const all = estimateReview({ ...base, verifyScope: "all" });
+    expect(serious.agentRuns).toBeGreaterThan(estimateReview({ ...base, verifyScope: "serious", verifier: false }).agentRuns + 0.5);
+    expect(serious.agentMinutes).toBeLessThan(all.agentMinutes);
+  });
+});
+
+describe("the minor cap", () => {
+  test("grows with quality and is never zero", () => {
+    const minors = [0, 1, 2, 3, 4].map((quality) => planFromGoals({ quality }).maxMinors);
+    expect(minors[2]).toBe(3);
+    expect(minors).toEqual([...minors].sort((a, b) => a - b));
+    expect(Math.min(...minors)).toBeGreaterThan(0);
+  });
+  test("it is a config value and a knob like maxNits", () => {
+    expect(planConfigValues(planFromGoals({ quality: 2 }))["review.maxMinors"]).toBe(3);
+  });
+});
+
+describe("the cost of a delta-first re-review", () => {
+  const input = { profile: "lean" as const, lenses: ["correctness", "security"], verifier: true, verifyScope: "serious" as const, deltaFirst: false, context: "full" as const, parallelReviews: 1 };
+  test("is cheaper than a full one, but includes the full read an approval needs", () => {
+    const full = estimateReview(input).reReviewCost;
+    const delta = estimateReview({ ...input, deltaFirst: true }).reReviewCost;
+    expect(delta).toBeLessThan(full);
+    expect(delta).toBeGreaterThan(estimateReview(input).reReviewCost * 0.4);
   });
 });

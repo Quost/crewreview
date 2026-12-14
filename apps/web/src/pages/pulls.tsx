@@ -2,10 +2,10 @@ import { Fragment, useState, type ReactNode } from "react";
 import { api, type BlockedItem, type PullItem, type PullsRepo } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
 import { statusChips } from "../pull-status.ts";
-import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
+import { Card, Empty, ErrorState, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
 /** Your open pull requests the attendant works on: what's waiting on you, and a way to send the crew again. */
-export function PullsPage({ data, reload }: { data: PullsRepo[] | undefined; reload: () => void }) {
+export function PullsPage({ data, error, reload }: { data: PullsRepo[] | undefined; error?: unknown; reload: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
@@ -28,9 +28,16 @@ export function PullsPage({ data, reload }: { data: PullsRepo[] | undefined; rel
     <>
       <SectionHead title={t.t("web.nav.pulls")} actions={<button className="btn ghost" onClick={reload} title={t.t("web.pulls.refreshHint")}>{t.t("web.pulls.refresh")}</button>} />
       <p className="muted lead">{t.t("web.pulls.intro")}</p>
-      {note && <p className="bad-text">{note}</p>}
-      {data === undefined && <Empty>{t.t("web.pulls.loading")}</Empty>}
-      {data && total === 0 && !data.some((r) => r.error) && <Empty>{t.t("web.pulls.empty")}</Empty>}
+      <div className="live" role="status" aria-live="polite">
+        {note && <p className="notice bad">{note}</p>}
+      </div>
+      {error !== undefined && (
+        <Card>
+          <ErrorState error={error} onRetry={reload} />
+        </Card>
+      )}
+      {data === undefined && error === undefined && <Empty>{t.t("web.pulls.loading")}</Empty>}
+      {data && error === undefined && total === 0 && !data.some((r) => r.error) && <Empty>{t.t("web.pulls.empty")}</Empty>}
       {(data ?? []).map((r) =>
         r.error ? (
           <Card key={r.repo} title={<span className="mono">{r.repo}</span>}>

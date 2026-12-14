@@ -10,6 +10,8 @@ import { join } from "node:path";
 import dashboard from "../apps/web/index.html";
 import { dashboardUrl, startApi } from "../packages/engine/src/api.ts";
 import type { CrewDaemon } from "../packages/engine/src/crew.ts";
+import { builtinSkills } from "../packages/engine/src/skills.ts";
+import { TASK_SKILLS } from "../packages/core/src/skills.ts";
 import pkg from "../package.json";
 
 const TOKEN = "demo";
@@ -235,6 +237,7 @@ const crew = {
           applied: ids.filter((id) => id !== "acme-api"),
         },
   signInStatus: () => ({ state: "idle" }),
+  skills: () => ({ skills: builtinSkills(), tasks: [...TASK_SKILLS] }),
   tasks: async () => tasks,
   task: async (id: string) => tasks.find((x) => x.id === id),
   newTask: async () => ({ error: "not-found" }),

@@ -37,18 +37,46 @@ describe("what a review posts and what it leaves out", () => {
     expect(plan.leftOut).toEqual([{ reason: "over-nit-cap", count: 1, cap: 0 }]);
   });
 
-  test("low confidence is asked, not posted, unless it's already past the nit cap", () => {
+  test("a low-confidence finding nobody confirmed is left out and counted, not asked", () => {
     const plan = planPost({ ...base, maxNits: 0, findings: [f("F1", "major", { confidence: "low" }), f("F2", "nit", { confidence: "low" })] });
-    expect(ids(plan.unconfirmed)).toEqual(["F1"]);
+    expect(plan.unconfirmed).toEqual([]);
     expect(ids(plan.extraNits)).toEqual(["F2"]);
     expect(plan.posted).toEqual([]);
+    expect(plan.leftOut).toEqual([{ reason: "over-nit-cap", count: 1, cap: 0 }, { reason: "unconfirmed", count: 1 }]);
   });
 
-  test("a re-review counts what it didn't repeat, by severity, and names only the serious ones again", () => {
+  test("with askUnconfirmed on, they are questions in the summary as before", () => {
+    const plan = planPost({ ...base, askUnconfirmed: true, maxNits: 0, findings: [f("F1", "major", { confidence: "low" }), f("F2", "nit", { confidence: "low" })] });
+    expect(ids(plan.unconfirmed)).toEqual(["F1"]);
+    expect(ids(plan.extraNits)).toEqual(["F2"]);
+    expect(plan.leftOut.map((l) => l.reason)).toEqual(["over-nit-cap"]);
+  });
+
+  test("a low-confidence finding the verifier confirmed is posted like any other", () => {
+    const plan = planPost({ ...base, findings: [f("F1", "major", { confidence: "low", verification: { action: "confirm", reason: "real" } })] });
+    expect(ids(plan.posted)).toEqual(["F1"]);
+    expect(plan.leftOut).toEqual([]);
+  });
+
+  test("minors past the cap are listed and counted; blockers and majors are never capped", () => {
+    const plan = planPost({ ...base, maxMinors: 2, findings: [f("B1", "blocker"), f("M1", "major"), f("M2", "major"), f("m1", "minor"), f("m2", "minor"), f("m3", "minor"), f("m4", "minor"), f("n1", "nit")] });
+    expect(ids(plan.posted)).toEqual(["B1", "M1", "M2", "m1", "m2", "n1"]);
+    expect(ids(plan.extraMinors)).toEqual(["m3", "m4"]);
+    expect(plan.leftOut).toEqual([{ reason: "over-minor-cap", count: 2, cap: 2 }]);
+    expect(planPost({ ...base, maxMinors: 0, findings: [f("M1", "major"), f("m1", "minor")] }).posted.map((x) => x.id)).toEqual(["M1"]);
+  });
+
+  test("a guess does not use up a place under the minor cap", () => {
+    const plan = planPost({ ...base, maxMinors: 1, findings: [f("g", "minor", { confidence: "low" }), f("m1", "minor"), f("m2", "minor")] });
+    expect(ids(plan.posted)).toEqual(["m1"]);
+    expect(ids(plan.extraMinors)).toEqual(["m2"]);
+  });
+
+  test("a re-review counts what it didn't repeat, by severity, and names the still-open ones again, nits excepted", () => {
     const repeated = [f("R1", "minor"), f("R2", "major"), f("R3", "minor"), f("R4", "nit")];
     const plan = planPost({ ...base, findings: [f("F1", "minor")], repeated });
     expect(ids(plan.posted)).toEqual(["F1"]);
-    expect(ids(plan.stillOpen)).toEqual(["R2"]);
+    expect(ids(plan.stillOpen)).toEqual(["R1", "R2", "R3"]);
     expect(plan.leftOut).toEqual([
       {
         reason: "already-raised",
@@ -114,10 +142,17 @@ describe("limits on inline threads", () => {
   });
 
   test("unconfirmed findings and nits past their cap don't use up the limit", () => {
-    const plan = planPost({ ...base, maxNits: 0, caps: { total: 2 }, findings: [f("n1", "nit"), f("q1", "major", { confidence: "low" }), f("M1", "major"), f("M2", "major"), f("M3", "major")] });
+    const plan = planPost({ ...base, maxNits: 0, askUnconfirmed: true, caps: { total: 2 }, findings: [f("n1", "nit"), f("q1", "major", { confidence: "low" }), f("M1", "major"), f("M2", "major"), f("M3", "major")] });
     expect(ids(plan.posted)).toEqual(["M1", "M2"]);
     expect(ids(plan.unconfirmed)).toEqual(["q1"]);
     expect(ids(plan.extraThreads)).toEqual(["M3"]);
     expect(ids(plan.extraNits)).toEqual(["n1"]);
+  });
+});
+
+describe("what is still open", () => {
+  test("lists raised-again minors with blockers and majors, not nits", () => {
+    const plan = planPost({ ...base, repeated: [f("F1", "minor"), f("F2", "nit"), f("F3", "blocker")] });
+    expect(ids(plan.stillOpen)).toEqual(["F1", "F3"]);
   });
 });

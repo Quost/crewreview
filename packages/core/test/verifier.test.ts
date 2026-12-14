@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { applyVerifier, requireScenario, unreadFindings, type FileOracle, type Finding } from "../src/index.ts";
+import { applyVerifier, dropSelfReported, selfReportsNotLooking, requireScenario, unreadFindings, type FileOracle, type Finding } from "../src/index.ts";
 
 const finding = (p: Partial<Finding> = {}): Finding => ({ id: "F1", lens: "correctness", lenses: ["correctness"], path: "lib/devices.ex", line: 10, severity: "nit", title: "t", body: "b", confidence: "medium", ...p });
 const oracle: FileOracle = { lineCount: (p) => (p === "lib/station_live.ex" ? 2100 : p === "lib/devices.ex" ? 300 : null) };
@@ -57,5 +57,35 @@ describe("a severe finding has to say how it goes wrong", () => {
     expect(a).toMatchObject({ severity: "minor", capped: { from: "major", reason: "no-scenario" } });
     expect(b!.severity).toBe("blocker");
     expect(c!.severity).toBe("nit");
+  });
+});
+
+describe("a finding that admits it didn't look", () => {
+  const says = (body: string, title = "Missing coverage") => selfReportsNotLooking({ title, body });
+  test("is caught in the languages the crew speaks", () => {
+    expect(says("I couldn't run grep, so this may be covered elsewhere.")).toBe(true);
+    expect(says("I didn't open the tests folder.")).toBe(true);
+    expect(says("I did not check the callers.")).toBe(true);
+    expect(says("Could not run the search over tests/.")).toBe(true);
+    expect(says("Não consegui rodar o grep nos testes.")).toBe(true);
+    expect(says("Não abri a pasta de testes.")).toBe(true);
+    expect(says("No pude abrir el archivo de pruebas.")).toBe(true);
+    expect(says("Ich konnte die Tests nicht öffnen.")).toBe(true);
+    expect(says("Ich habe den Ordner nicht geöffnet.")).toBe(true);
+    expect(says("我没有打开测试目录。")).toBe(true);
+  });
+  test("is not confused with a finding that describes the code", () => {
+    expect(says("The handler doesn't open the file in append mode, so earlier lines are lost.")).toBe(false);
+    expect(says("The retry could not run twice because the lock is never released.")).toBe(false);
+    expect(says("grep -rn 'refund' test/ found no match, so the refund path has no test.")).toBe(false);
+    expect(says("该函数没有检查返回值。")).toBe(false);
+    expect(says("A função não abre o arquivo antes de ler.")).toBe(false);
+  });
+  test("dropSelfReported splits kept and dropped, keeping order", () => {
+    const a = finding({ id: "A", body: "Fine." });
+    const b = finding({ id: "B", body: "I couldn't run grep here." });
+    const r = dropSelfReported([a, b]);
+    expect(r.kept.map((x) => x.id)).toEqual(["A"]);
+    expect(r.dropped.map((x) => x.id)).toEqual(["B"]);
   });
 });

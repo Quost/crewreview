@@ -64,7 +64,7 @@ export interface RepoSettingsView {
 }
 
 /** The review knobs a repository may set for itself (its own style): any of them set means it has a style of its own. */
-const OWN_STYLE = ["goals", "profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "threads"] as const;
+const OWN_STYLE = ["goals", "profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "maxMinors", "threads"] as const;
 
 /** "own" when the repository has its own value, null when it follows the global setting. */
 const own = (v: unknown): "own" | null => (v === undefined || v === null || (typeof v === "object" && Object.keys(v as object).length === 0) ? null : "own");
@@ -112,7 +112,7 @@ export function repoDefaultState(d: RepoDefaults): Record<string, unknown> {
 
 /** The request that applies a reset to a repository (PATCH /api/repos/:id): defaults for what has one, null to follow the global setting. */
 export function repoResetBody(d: RepoDefaults): Record<string, unknown> {
-  const clear = Object.fromEntries(["profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "threads"].map((k) => [k, null]));
+  const clear = Object.fromEntries(["profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "maxMinors", "threads"].map((k) => [k, null]));
   return {
     review: {
       ...d.review,

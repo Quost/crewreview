@@ -4,6 +4,23 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **The local API can approve a review with edits, preview the post, show the code around a finding and keep
+  feedback.** For the dashboard's coming review workflow. Approving from the inbox (`POST /api/inbox/:id/approve`)
+  takes optional edits: findings to drop, and a finding's title, body or severity to change. The verdict and the trust
+  seal are decided again by the same rules from what's left; the request can't set them. Edited text is plain text,
+  redacted and capped like what a model writes. `POST /api/inbox/:id/preview` returns exactly what approving would
+  post (summary, inline comments and verdict), rendered by the same code as the real post. `GET
+  /api/findings/:id/:finding/context` returns the lines around a finding at the reviewed commit from the crew's own
+  mirror, with a link to the line on GitHub or GitLab. You can mark a finding useful or noise; the database keeps it on
+  this machine only, the inbox and history show it, and `GET /api/feedback` counts it per lens and per harness. `GET
+  /api/agents/:id/events` returns the recent steps of a running or recently finished agent (tools, messages cut
+  short, status, start and end, redacted), and the dashboard's live connection pushes each tool call as it happens.
+  Approving without edits works as before.
+
+## 0.36.0 — 2026-12-13
+
 ### Changed
 
 - **Project rules are fitted by section, and the post says "rules read in part" only when it matters.** A long
@@ -24,18 +41,43 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   crew already saves, with no new data. Findings the author declined or left unanswered are not recorded yet, so they
   are not shown. `--json` has the same numbers under `quality`. The docs say how to read them and to re-run
   `crewreview evaluate` before a release that touches prompts, lenses or the verifier plan.
-- **The local API can approve a review with edits, preview the post, show the code around a finding and keep
-  feedback.** For the dashboard's coming review workflow. Approving from the inbox (`POST /api/inbox/:id/approve`)
-  takes optional edits: findings to drop, and a finding's title, body or severity to change. The verdict and the trust
-  seal are decided again by the same rules from what's left; the request can't set them. Edited text is plain text,
-  redacted and capped like what a model writes. `POST /api/inbox/:id/preview` returns exactly what approving would
-  post (summary, inline comments and verdict), rendered by the same code as the real post. `GET
-  /api/findings/:id/:finding/context` returns the lines around a finding at the reviewed commit from the crew's own
-  mirror, with a link to the line on GitHub or GitLab. You can mark a finding useful or noise; the database keeps it on
-  this machine only, the inbox and history show it, and `GET /api/feedback` counts it per lens and per harness. `GET
-  /api/agents/:id/events` returns the recent steps of a running or recently finished agent (tools, messages cut
-  short, status, start and end, redacted), and the dashboard's live connection pushes each tool call as it happens.
-  Approving without edits works as before.
+- **Reviews cover every changed file and approve only from a full read.** A lens that finishes but lists changed files
+  as not read now gets one focused second pass on just those files (same seat); a file is posted as "not reviewed"
+  only if that pass leaves it out too. A re-review that started from what changed since the last one (delta-first)
+  no longer approves: it comments with the new reason "delta-only", and when that was all that kept it from
+  approving, the same commit gets one full review right after, so approval comes from a full read. The cost estimate
+  and the delta-first setting say so. A re-review post now lists each earlier blocker, major and minor as fixed,
+  still open or no longer applies, decided from the threads, the delta and the new findings, not by the model.
+- **Fewer guesses in a review.** Everything that gets its own comment is now double-checked by the verifier, minors
+  included, in the same run as the majors (`review.verifyScope = "serious"` used to skip minors; only nits past
+  `maxNits` stay unchecked now, and its cost estimate reflects the extra work). A finding the lens marked low
+  confidence that the verifier did not confirm is no longer posted as a question: it is left out and counted in the
+  summary. Set `review.askUnconfirmed = true` to get the old questions back.
+- **Minors are capped.** New `review.maxMinors` (3 to 5 by quality; also a repository setting and a dashboard knob):
+  minors past it are listed in one folded summary line, like extra nits. Blockers and majors are never capped.
+- **A finding that says nothing has a test, a caller or a doc must show the search.** The lens rubrics ask for the
+  pattern, the folder and the result, and the verifier repeats the search and drops the finding when it is missing or
+  finds the thing. A finding that admits it did not look ("I couldn't run grep", "não abri", "no pude abrir") is
+  dropped by code and counted as no evidence. A performance finding must name the input size where it hurts and why
+  the code will meet it, or it is a nit at most.
+
+### Fixed
+
+- **The dashboard says when something didn't load, instead of showing an empty page.** The Inbox, History, Pull
+  requests and Tasks pages, an inbox item's details, the skills list and the setup checks show what went wrong with a
+  Try again button; the Tasks page also says when there are no tasks yet. A check that didn't start and a repository
+  that wasn't removed now say so. Removing a repository and cancelling a task ask in the dashboard's own dialog.
+- **The inbox keeps your place.** After you approve or discard an item, the next one opens (or the previous one, if it
+  was the last), not the top of the list, and the address keeps the open item so a reload lands on it.
+- **Easier to read and to use with a keyboard or a screen reader.** In the dark theme, primary buttons, nav badges and
+  the logo use dark text on the light accent (it was 3:1); muted text and the borders of inputs and switches meet WCAG
+  AA; every animation and transition stops with "reduce motion"; action messages are announced; nav badges read as
+  "3 waiting on you" or "2 running".
+- **Small windows and long words.** Settings fields wrap instead of overflowing at the desktop app's smallest size, and
+  long paths or tokens in findings and the activity log break instead of widening the page. Added lines in an answer's
+  diff look like removed ones again (a form style made each one a block).
+- **Clearer first run.** The setup page shows how to install an agent that's missing and what to run when no git host
+  is signed in, and its introduction counts its steps correctly.
 
 ## 0.35.0 — 2026-12-09
 
