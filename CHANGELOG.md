@@ -19,6 +19,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   short, status, start and end, redacted), and the dashboard's live connection pushes each tool call as it happens.
   Approving without edits works as before.
 
+### Fixed
+
+- **Crews of several people on one pull request now complement each other.** A teammate's comment-only review no
+  longer keeps your crew from reviewing the same commit when yours can approve (approving on, and you aren't the
+  author). Before, whoever posted first covered the commit for everyone, so a crew with approving off could leave the
+  pull request with no approval. A teammate's approval or change request still covers the commit, and so does any
+  review when your crew can't approve.
+
+
 ## 0.36.0 — 2026-12-13
 
 ### Changed
