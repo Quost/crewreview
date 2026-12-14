@@ -49,5 +49,8 @@ export function blobUrl(kind: "github" | "gitlab", webUrl: string, sha: string, 
   if (p === null || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(sha) || !/^https:\/\/[^\s/]+\/\S+$/.test(webUrl)) return null;
   const encoded = p.split("/").map(encodeURIComponent).join("/");
   const anchor = line && line > 0 ? `#L${line}` : "";
-  return `${webUrl.replace(/\/+$/, "")}/${kind === "gitlab" ? "-/blob" : "blob"}/${sha}/${encoded}${anchor}`;
+  let end = webUrl.length;
+  while (end > 0 && webUrl[end - 1] === "/") end--;
+  const base = webUrl.slice(0, end);
+  return `${base}/${kind === "gitlab" ? "-/blob" : "blob"}/${sha}/${encoded}${anchor}`;
 }

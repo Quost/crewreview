@@ -119,6 +119,8 @@ describe("code around a finding", () => {
     expect(blobUrl("github", "https://github.com/acme/shop", sha, "/etc/passwd", 1)).toBeNull();
     expect(blobUrl("github", "https://github.com/acme/shop", "main", "src/a.ts", 1)).toBeNull();
     expect(blobUrl("github", "javascript:alert(1)//x", sha, "src/a.ts", 1)).toBeNull();
+    // Trailing slashes are trimmed without a regular expression, however many there are.
+    expect(blobUrl("github", `https://github.com/acme/shop${"/".repeat(50_000)}`, sha, "src/a.ts", 1)).toBe(`https://github.com/acme/shop/blob/${sha}/src/a.ts#L1`);
   });
 });
 
