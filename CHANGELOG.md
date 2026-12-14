@@ -4,6 +4,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **A run GitHub Actions cancelled no longer turns CI red.** When a push or a re-run replaces a workflow run, the
+  cancelled run's jobs stay on the commit, and a summary job that runs regardless fails in seconds. Crewreview read
+  that as red CI and only commented on a clean review while the new run was still testing. Jobs of a run that a newer
+  run of the same workflow replaced on the same commit are now left out, so CI reads as running and the crew waits.
+
 ## 0.37.0 — 2026-12-14
 
 ### Added

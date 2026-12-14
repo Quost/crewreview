@@ -4,6 +4,7 @@ import {
   fixtureTransport,
   gitAuthEnv,
   githubCiState,
+  supersededSuites,
   gitlabCiState,
   parseRepoUrl,
   repoRef,
@@ -40,6 +41,26 @@ describe("CI state", () => {
     expect(githubCiState([{ status: "in_progress" }], []).state).toBe("running");
     expect(githubCiState([{ status: "completed", conclusion: "failure", name: "test" }, { status: "queued" }], []).state).toBe("red");
     expect(githubCiState([{ status: "completed", conclusion: "skipped" }], [{ state: "error", context: "ci/legacy" }]).failing[0]?.name).toBe("ci/legacy");
+  });
+
+  test("GitHub: jobs left by a run a newer run of the same workflow replaced don't count", () => {
+    // tupi_system_health#1288: the cancelled run's summary failed in seconds while the new run was still testing.
+    const wf = [
+      { id: 1, workflow_id: 10, name: "CI", check_suite_id: 100, created_at: "2026-12-14T17:45:20Z", conclusion: "cancelled" },
+      { id: 2, workflow_id: 10, name: "CI", check_suite_id: 200, created_at: "2026-12-14T17:45:36Z", conclusion: null },
+      { id: 3, workflow_id: 11, name: "Title", check_suite_id: 300, created_at: "2026-12-14T17:45:20Z", conclusion: "success" },
+    ];
+    const stale = supersededSuites(wf);
+    expect([...stale]).toEqual(["100"]);
+    const runs = [
+      { name: "Quality summary", status: "completed", conclusion: "failure", check_suite: { id: 100 } },
+      { name: "Tests and coverage", status: "in_progress", check_suite: { id: 200 } },
+      { name: "Validate title", status: "completed", conclusion: "success", check_suite: { id: 300 } },
+    ];
+    expect(githubCiState(runs, []).state).toBe("red");
+    expect(githubCiState(runs, [], stale)).toEqual({ state: "running", failing: [] });
+    // The only run of a workflow is never left out, even when it failed.
+    expect(supersededSuites([wf[0]!]).size).toBe(0);
   });
 
   test("GitLab: allow_failure that failed is green with a warning, not a pass", () => {
