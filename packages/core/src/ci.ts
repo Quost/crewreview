@@ -134,3 +134,30 @@ export function pickFailingJobs<T extends { name: string; log?: string }>(jobs: 
     .slice(0, limit)
     .map((x) => x.j);
 }
+
+/** Check names that run the project's own tests, linters, type checks or build: a failure there is about the change. */
+const CHANGE_CHECK = /\b(tests?|specs?|lint(ers?)?|eslint|credo|dialyzer|mypy|ruff|clippy|format(ting)?|fmt|type[ -]?check(ing)?|tsc|typecheck|compile|build|e2e|integration|unit|ci|check|checks|verify|validate|pytest|jest|vitest|rspec|exunit)\b/i;
+/** Check names that look at something around the change, not at the code in it. */
+const AROUND_CHANGE = /\b(audit|advisor(y|ies)|vulnerabilit(y|ies)|cve|license|licen[cs]es?|dependency[ -]review|dependabot|renovate|snyk|trivy|codeql|sast|secret[s ]?[- ]?scan(ning)?|scorecard|sonar(cloud|qube)?|coverage|codecov|deploy(ment)?|preview|release|publish|stale|labeler|cla|dco)\b/i;
+
+export interface CiFailureKinds {
+  /** Failing checks that look like a test, lint or build job, or that are unknown: assumed about the change. */
+  related: string[];
+  /** Failing checks that look like an audit, a license or security scan, a deploy: about something around the change. */
+  unrelated: string[];
+  /** Red, and every failing check is known to be around the change. False when no check is named. */
+  probablyUnrelated: boolean;
+}
+
+/**
+ * Sorts the names of failing checks by whether they say anything about the change. Conservative: a name that looks
+ * like a test, lint or build job is related, and so is one nothing is known about; only a name that looks like an
+ * audit or scan, and not like a test job too, is unrelated. CI is "probably unrelated" only when every failing
+ * check is.
+ */
+export function classifyFailingChecks(names: readonly string[]): CiFailureKinds {
+  const related: string[] = [];
+  const unrelated: string[] = [];
+  for (const n of names) (!CHANGE_CHECK.test(n) && AROUND_CHANGE.test(n) ? unrelated : related).push(n);
+  return { related, unrelated, probablyUnrelated: names.length > 0 && related.length === 0 };
+}

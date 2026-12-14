@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   countChecks,
+  guidelinesToMention,
   makeMarker,
   parseMarker,
   parseUnifiedDiff,
@@ -21,7 +22,7 @@ import {
 import type { InlineComment, PostReviewInput, Thread } from "@crewreview/hosts";
 import type { MessageKey, Translator } from "@crewreview/i18n";
 import type { ReviewReport } from "./review.ts";
-import { crewreviewLink } from "@crewreview/core";
+import { crewreviewLink, type MergeReadiness, type MergeReason } from "@crewreview/core";
 
 export interface PostStyle {
   severityStyle: SeverityStyle;
@@ -176,6 +177,8 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   if (report.trust) {
     body.push(`**${t.t(`trust.${report.trust.level}`)}** · ${t.t("trust.reviewedUpTo", { sha: `\`${head.slice(0, 7)}\`` })}`);
     if (report.trust.reasons.length) body.push(t.t("trust.because", { reasons: report.trust.reasons.map((r) => t.t(`trust.reason.${r}`)).join("; ") }));
+    // Merge readiness has its own line: CI and what's still open say nothing about how well the review read.
+    body.push(...mergeLines(report.trust.merge, t));
     body.push("");
   }
   body.push(
@@ -188,7 +191,12 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const uncovered = unreviewedFiles(report.lenses);
   if (uncovered.length) notes.push(t.t("post.notCovered", { files: uncovered.map((f) => `\`${f}\``).join(", ") }));
   if (report.reviewGuide) notes.push(t.t("post.reviewGuide", { file: `\`${report.reviewGuide}\`` }));
-  if (report.guidelinesCut?.length) notes.push(t.t("post.guidelinesCut", { files: report.guidelinesCut.map((f) => `\`${f}\``).join(", ") }));
+  // The full list stays in the local log; the post names only the cut rules that mattered (see guidelinesToMention).
+  const cutThatMatter = guidelinesToMention(report.guidelinesCut ?? [], report.reviewGuide, [
+    ...report.findings.flatMap((f) => [f.title, f.body, f.evidence, f.scenario, f.suggestion]),
+    ...(report.checks ?? []).flatMap((c) => [c.text, c.source, c.evidence]),
+  ].filter((x): x is string => !!x));
+  if (cutThatMatter.length) notes.push(t.t("post.guidelinesCut", { files: cutThatMatter.map((f) => `\`${f}\``).join(", ") }));
   const minified = (report.omitted ?? []).filter((f) => f.reason === "minified");
   const cut = (report.omitted ?? []).filter((f) => f.reason === "cut");
   if (minified.length) notes.push(t.t("post.leftOut", { files: minified.map((f) => `\`${f.path}\``).join(", ") }));
@@ -253,4 +261,14 @@ export function reviewedHeadsOnHost(threads: readonly Thread[], reviewBodies: re
   for (const th of threads) for (const c of th.comments) scan(c.body);
   for (const b of reviewBodies) scan(b);
   return out;
+}
+
+/** The merge-readiness lines of the seal: none when the change is ready. */
+function mergeLines(m: MergeReadiness | undefined, t: Translator): string[] {
+  if (!m || m.level === "ready") return [];
+  const checks = m.failing.map((c) => `\`${c}\``).join(", ");
+  // Red CI that looks unrelated, with nothing else to say, is a note and not a headline.
+  if (m.reasons.length === 1 && m.reasons[0] === "ci-red-unrelated") return [t.t("trust.merge.unrelated", { checks })];
+  const reason = (r: MergeReason) => (r === "ci-red" && checks ? t.t("trust.reason.ci-red-checks", { checks }) : r === "ci-red-unrelated" ? t.t("trust.reason.ci-red-unrelated", { checks }) : t.t(`trust.reason.${r}`));
+  return [`**${t.t(`trust.merge.${m.level}`)}**`, t.t("trust.because", { reasons: m.reasons.map(reason).join("; ") })];
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeStats, splitMinutes, DEFAULT_STATS_MINUTES, dayKey, median, durationHistogram, reportAgentWork, summarizeDurations, parseStatsDays, periodStart, statsPayload, timeSaved, type StatsAttend, type StatsReview } from "../src/index.ts";
+import { computeStats, splitMinutes, DEFAULT_STATS_MINUTES, dayKey, median, durationHistogram, reportAgentWork, reportQuality, qualityCounts, shareText, summarizeDurations, parseStatsDays, periodStart, statsPayload, timeSaved, type StatsAttend, type StatsReview } from "../src/index.ts";
 
 // Local times, so the day boundaries hold in any time zone.
 const at = (day: number, h = 12, m = 0) => new Date(2026, 4, day, h, m).getTime();
@@ -390,5 +390,68 @@ describe("reportAgentWork", () => {
     expect(reportAgentWork("nope")).toBeNull();
     expect(reportAgentWork("[]")).toBeNull();
     expect(reportAgentWork("{}")).toBeNull();
+  });
+});
+
+const lens = (o: Record<string, unknown>) => ({ lens: "x", status: "ok", coverage: "full", uncovered: [], durationMs: 1, findings: [], ...o });
+
+describe("reportQuality", () => {
+  test("reads failed lenses, unread files, the verifier and dropped findings", () => {
+    const q = reportQuality(
+      JSON.stringify({
+        lenses: [lens({ status: "hallucinated" }), lens({ coverage: "partial", uncovered: ["a.ts"] }), lens({ status: "failed", uncovered: [] })],
+        verifier: { ran: false, skipped: true, dropped: [] },
+        droppedByEvidence: 2,
+        droppedUnread: 1,
+      }),
+    )!;
+    expect(q).toEqual({ failedLens: true, unreadFiles: true, verifierNotRun: true, verifierDropped: 0, droppedNoEvidence: 2, droppedUnread: 1 });
+  });
+
+  test("a file another lens read is not unread, and a verifier that ran counts its drops", () => {
+    const q = reportQuality(
+      JSON.stringify({ lenses: [lens({ uncovered: ["a.ts"] }), lens({})], verifier: { ran: true, dropped: [{}, {}] } }),
+    )!;
+    expect(q).toEqual({ failedLens: false, unreadFiles: false, verifierNotRun: false, verifierDropped: 2, droppedNoEvidence: 0, droppedUnread: 0 });
+  });
+
+  test("reads damaged or old reports as nothing or as zeros", () => {
+    expect(reportQuality("nope")).toBeNull();
+    expect(reportQuality("{}")).toBeNull();
+    expect(reportQuality(JSON.stringify({ lenses: [], droppedByEvidence: "x" }))).toMatchObject({ droppedNoEvidence: 0, verifierNotRun: true });
+  });
+});
+
+describe("quality in computeStats", () => {
+  const q = (o: Record<string, unknown> = {}) => ({ failedLens: false, unreadFiles: false, verifierNotRun: false, verifierDropped: 0, droppedNoEvidence: 0, droppedUnread: 0, ...o });
+
+  test("no reviews gives zeros and null shares, never NaN", () => {
+    const s = computeStats({ ...base, reviews: [], attends: [] });
+    expect(s.quality).toMatchObject({ reviews: 0, share: { failedLens: null, unreadFiles: null, verifierNotRun: null }, byRepo: [], daily: [] });
+    expect(shareText("en", null)).toBe("–");
+    expect(shareText("en", 0.25)).toBe("25%");
+    expect(qualityCounts([]).share.failedLens).toBeNull();
+  });
+
+  test("counts per repository and per day, and skips reviews without a report", () => {
+    const s = computeStats({
+      ...base,
+      attends: [],
+      reviews: [
+        review({ repo: "a", quality: q({ failedLens: true, verifierDropped: 2 }) }),
+        review({ repo: "a", number: 2, quality: q({ unreadFiles: true, droppedUnread: 1 }), updatedAt: at(19, 9) }),
+        review({ repo: "b", number: 3, status: "failed", quality: q({ verifierNotRun: true, droppedNoEvidence: 3 }) }),
+        review({ repo: "b", number: 4 }),
+      ],
+    });
+    expect(s.quality).toMatchObject({ reviews: 3, failedLens: 1, unreadFiles: 1, verifierNotRun: 1, verifierDropped: 2, droppedNoEvidence: 3, droppedUnread: 1 });
+    expect(s.quality.share.failedLens).toBeCloseTo(1 / 3);
+    expect(s.quality.byRepo.map((r) => [r.repo, r.reviews])).toEqual([["a", 2], ["b", 1]]);
+    expect(s.quality.daily.map((d) => [d.day, d.reviews])).toEqual([["2026-05-19", 1], ["2026-05-20", 2]]);
+  });
+
+  test("the repository filter narrows quality too", () => {
+    const s = computeStats({ ...base, attends: [], repo: "b", reviews: [review({ repo: "a", quality: q() }), review({ repo: "b", quality: q() })] });
+    expect(s.quality.reviews).toBe(1);
   });
 });

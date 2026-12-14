@@ -3,7 +3,11 @@ import {
   attributeLens,
   capSections,
   groupLenses,
+  fitGuidelines,
+  guidelineFocus,
   guidelinesNote,
+  guidelinesToMention,
+  splitSections,
   parseLensOutput,
   planVerifier,
   rankGuidelines,
@@ -136,5 +140,71 @@ describe("capSections", () => {
     expect(r.text.length).toBeLessThan(1000);
     expect(r.text.startsWith("## Big\nline 0")).toBe(true);
     expect(r.text).toContain("Cut here");
+  });
+});
+
+describe("rules fitted by section", () => {
+  const sec = (h: string, body: string) => `## ${h}\n${body}\n`;
+  const doc = (parts: string[]) => ({ path: "AGENTS.md", text: `# Rules\nIntro line.\n\n${parts.join("\n")}` });
+  const filler = "x".repeat(300);
+
+  test("the focus is words and extensions from the paths, without generic ones", () => {
+    const f = guidelineFocus(["src/billing/InvoiceTotals.ts", "docs/readme.md"]);
+    expect(f.words).toEqual(["billing", "invoice", "totals"]);
+    expect(f.extensions).toEqual([".ts", ".md"]);
+  });
+
+  test("sections that mention the changed paths and words are kept first, the rest in order while room lasts", () => {
+    const d = doc([sec("Naming", filler), sec("Billing", `Invoice totals use cents. ${filler}`), sec("Git", filler), sec("Release", filler)]);
+    const r = fitGuidelines([d], { perFile: 900, total: 900 }, ["src/billing/totals.ts"]);
+    const text = r.included[0]!.text;
+    expect(r.cut).toEqual(["AGENTS.md"]);
+    expect(text).toContain("## Billing");
+    expect(text).toContain("## Naming");
+    expect(text).toContain("Intro line.");
+    // Document order is kept, and the two that did not fit are named.
+    expect(text.indexOf("## Naming")).toBeLessThan(text.indexOf("## Billing"));
+    expect(text).toContain("left out to fit (read them in ./head/AGENTS.md): ## Git | ## Release");
+    expect(text.length).toBeLessThanOrEqual(900);
+  });
+
+  test("only whole sections are cut: every section is complete or absent", () => {
+    const d = doc([sec("One", `${filler} END1`), sec("Two", `${filler} END2`), sec("Three", `${filler} END3`)]);
+    const text = fitGuidelines([d], { perFile: 800, total: 800 }, []).included[0]!.text;
+    const names = ["One", "Two", "Three"];
+    names.forEach((name, i) => expect(text.includes(`## ${name}\n`)).toBe(text.includes(`END${i + 1}`)));
+    expect(text).toContain("## Three");
+  });
+
+  test("a section is chosen by a changed path named in it", () => {
+    const d = doc([sec("Web", filler), sec("Other", `See packages/api/handler.ts. ${filler}`)]);
+    const text = fitGuidelines([d], { perFile: 700, total: 700 }, ["packages/api/handler.ts"]).included[0]!.text;
+    expect(text).toContain("## Other");
+    expect(text).toContain("## Web");
+  });
+
+  test("headings inside code fences do not split", () => {
+    expect(splitSections("# T\n```\n## no\n## no2\n```\n## A\na\n## B\nb").map((s) => s.heading)).toEqual(["", "## A", "## B"]);
+  });
+
+  test("a file without headings is cut at the room, as before", () => {
+    const r = fitGuidelines([{ path: "a.md", text: "a".repeat(50) }], { perFile: 10, total: 100 }, ["a.ts"]);
+    expect(r.included[0]!.text).toContain("cut at 10 of 50");
+    expect(r.cut).toEqual(["a.md"]);
+  });
+
+  test("a file that fits is untouched and not listed as cut", () => {
+    const d = doc([sec("A", "a"), sec("B", "b")]);
+    const r = fitGuidelines([d], { perFile: 1000, total: 1000 }, ["x.ts"]);
+    expect(r.included[0]!.text).toBe(d.text.trim());
+    expect(r.cut).toEqual([]);
+  });
+
+  test("the post names a cut rules file only when something cites it, and the review guide whenever it was cut", () => {
+    const cut = ["AGENTS.md", "docs/style.md", "REVIEW.md"];
+    expect(guidelinesToMention(cut, "REVIEW.md", ["nothing relevant"])).toEqual(["REVIEW.md"]);
+    expect(guidelinesToMention(cut, "REVIEW.md", ["Breaks the rule in docs/style.md (section Names)"])).toEqual(["docs/style.md", "REVIEW.md"]);
+    expect(guidelinesToMention(["AGENTS.md"], undefined, [])).toEqual([]);
+    expect(guidelinesToMention([], "REVIEW.md", ["AGENTS.md"])).toEqual([]);
   });
 });

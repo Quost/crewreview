@@ -4,6 +4,27 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Changed
+
+- **Project rules are fitted by section, and the post says "rules read in part" only when it matters.** A long
+  `AGENTS.md` or steering file used to lose its tail. Now it is split at its headings: the sections that mention the
+  changed paths, file types or words come first, then the rest in order while room lasts. Only whole sections are cut,
+  and `guidelines.md` lists the headings left out so a lens knows what to open in `./head/`. Files without headings are
+  cut as before. The posted review names a cut rules file only when a finding or rule check cites it, or when the
+  review guide itself was cut; the local report still lists every cut.
+- **A red CI no longer makes the review itself "untrusted".** The summary now has two lines: review confidence (lenses,
+  files read, verifier, size) and merge readiness (CI, open blockers and majors). When CI is red it names the failed
+  checks, and if all of them look like an audit or scan (not a test, lint or build job) it says CI is probably
+  unrelated, with no blocking headline when there are no findings. A red CI still never gets an approval.
+### Added
+
+- **Review quality on the statistics page and in `crewreview stats`.** A new section shows, overall, per repository and per
+  day, how many reviews had a failed lens, had changed files no lens read, or ran without the verifier, plus the findings
+  the verifier dropped and those dropped for lack of evidence or an unread file. It is counted from the reports the
+  crew already saves, with no new data. Findings the author declined or left unanswered are not recorded yet, so they
+  are not shown. `--json` has the same numbers under `quality`. The docs say how to read them and to re-run
+  `crewreview evaluate` before a release that touches prompts, lenses or the verifier plan.
+
 ### Fixed
 
 - **The dashboard says when something didn't load, instead of showing an empty page.** The Inbox, History, Pull
