@@ -11,6 +11,7 @@ export * from "./json.ts";
 export * from "./schema.ts";
 export * from "./untrusted.ts";
 export * from "./markers.ts";
+export * from "./crewmates.ts";
 export * from "./concurrency.ts";
 export * from "./eligibility.ts";
 export * from "./attend.ts";

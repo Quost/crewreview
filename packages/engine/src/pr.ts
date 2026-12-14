@@ -1,7 +1,7 @@
 import { requestSelfReview } from "./request-self.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { hasEdits, needsFullRead, patchFingerprint, reviseReview, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewEdits, type ReviewKnobs } from "@crewreview/core";
+import { hasEdits, headCovered, needsFullRead, patchFingerprint, reviseReview, type Limiter, redactSecrets, resolveReview, type ExistingComment, type PullRequest, type ReviewEdits, type ReviewKnobs } from "@crewreview/core";
 import { gitAuthEnv, type Checks, type HostAdapter, type Thread } from "@crewreview/hosts";
 import type { Harness } from "@crewreview/harness";
 import { createTranslator, languageName, matchLocale, type MessageKey, type Translator } from "@crewreview/i18n";
@@ -15,7 +15,7 @@ import { pickLimits, watchQuota, type QuotaBook } from "./quota.ts";
 import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
 import { fetchPull, isAncestor } from "./mirror.ts";
 import type { AppDirs } from "./paths.ts";
-import { renderHostReview, reviewedHeadsOnHost, type PostStyle, type RenderedReview } from "./publish.ts";
+import { renderHostReview, type PostStyle, type RenderedReview } from "./publish.ts";
 import { renderMarkdown } from "./report.ts";
 import type { LinkedRepo } from "./repos.ts";
 import { ReviewError, runReview, type ReviewEvent, type ReviewReport } from "./review.ts";
@@ -209,7 +209,11 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
   const { repo, host } = x;
   const pr = await host.getPullRequest(number);
   const [threads, reviews] = await Promise.all([host.listThreads(number), host.listReviews(number)]);
-  if (!opts.force && mode !== "dry-run" && reviewedHeadsOnHost(threads, reviews.map((r) => r.body)).has(pr.headSha)) {
+  // Crews of several people share a pull request: another account's review covers the head unless mine can still approve.
+  const me = (await host.whoami()).toLowerCase();
+  const canApprove = reviewKnobs(d.config, repo).policy.allowApprove && pr.author.toLowerCase() !== me;
+  const posted = [...reviews, ...threads.flatMap((th) => th.comments.map((c) => ({ author: c.author, body: c.body })))];
+  if (!opts.force && mode !== "dry-run" && headCovered({ head: pr.headSha, me, canApprove, posted })) {
     const id = d.store.start({ repo: repo.id, number, title: pr.title, url: pr.url, headSha: pr.headSha });
     d.store.update(id, { status: "skipped", note: "already-on-host" });
     return { kind: "skipped", reason: "already-on-host", reviewId: id };
