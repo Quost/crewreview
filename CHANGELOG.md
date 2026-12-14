@@ -4,6 +4,21 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **The local API can approve a review with edits, preview the post, show the code around a finding and keep
+  feedback.** For the dashboard's coming review workflow. Approving from the inbox (`POST /api/inbox/:id/approve`)
+  takes optional edits: findings to drop, and a finding's title, body or severity to change. The verdict and the trust
+  seal are decided again by the same rules from what's left; the request can't set them. Edited text is plain text,
+  redacted and capped like what a model writes. `POST /api/inbox/:id/preview` returns exactly what approving would
+  post (summary, inline comments and verdict), rendered by the same code as the real post. `GET
+  /api/findings/:id/:finding/context` returns the lines around a finding at the reviewed commit from the crew's own
+  mirror, with a link to the line on GitHub or GitLab. You can mark a finding useful or noise; the database keeps it on
+  this machine only, the inbox and history show it, and `GET /api/feedback` counts it per lens and per harness. `GET
+  /api/agents/:id/events` returns the recent steps of a running or recently finished agent (tools, messages cut
+  short, status, start and end, redacted), and the dashboard's live connection pushes each tool call as it happens.
+  Approving without edits works as before.
+
 ## 0.36.0 — 2026-12-13
 
 ### Changed

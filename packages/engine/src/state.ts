@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { statsPayload, type StackLink, type StatsAttend, type StatsHead, type StatsItem, type StatsReview } from "@crewreview/core";
+import { statsPayload, type FeedbackRow, type FeedbackValue, type StackLink, type StatsAttend, type StatsHead, type StatsItem, type StatsReview } from "@crewreview/core";
 
 /** `posting`: an approval took it and is posting it right now. */
 export type ReviewStatus = "running" | "pending" | "posting" | "posted" | "discarded" | "failed" | "skipped" | "stale" | "cancelled";
@@ -117,6 +117,15 @@ export class Store {
       const have = this.db.query(`PRAGMA table_info(${table})`).all() as { name: string }[];
       if (!have.some((c) => c.name === "finished_at")) this.db.exec(`ALTER TABLE ${table} ADD COLUMN finished_at INTEGER`);
     }
+    // A database from before feedback on findings was kept: add its table. What it's counted by (lens, harness,
+    // severity) is copied in when it's given, so a summary never has to read the reports again.
+    this.db.exec(`
+CREATE TABLE IF NOT EXISTS finding_feedback (
+  review_id INTEGER NOT NULL, finding TEXT NOT NULL, value TEXT NOT NULL, repo TEXT NOT NULL, lens TEXT NOT NULL,
+  harness TEXT NOT NULL, severity TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (review_id, finding)
+);
+CREATE INDEX IF NOT EXISTS finding_feedback_updated ON finding_feedback (updated_at);
+`);
   }
 
   close(): void {
@@ -257,6 +266,39 @@ export class Store {
     const h = where("first_seen");
     const heads = this.db.query(`SELECT repo, number, first_seen AS firstSeen FROM heads WHERE ${h.sql}`).all(...h.args) as StatsHead[];
     return { reviews, attends, items, heads };
+  }
+
+  // ---- feedback on findings (local only) ----
+
+  /** Say a finding was useful or noise; null takes it back. */
+  setFeedback(reviewId: number, finding: string, value: FeedbackValue | null, about: { repo: string; lens: string; harness: string; severity: string }, now = Date.now()): void {
+    if (value === null) {
+      this.db.query("DELETE FROM finding_feedback WHERE review_id = ? AND finding = ?").run(reviewId, finding);
+      return;
+    }
+    this.db
+      .query(
+        "INSERT INTO finding_feedback (review_id, finding, value, repo, lens, harness, severity, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (review_id, finding) DO UPDATE SET value = excluded.value, lens = excluded.lens, harness = excluded.harness, severity = excluded.severity, updated_at = excluded.updated_at",
+      )
+      .run(reviewId, finding, value, about.repo, about.lens, about.harness, about.severity, now);
+  }
+
+  /** The feedback given on these reviews: review id → finding id → value. Reviews without any are left out. */
+  feedbackOf(reviewIds: readonly number[]): Map<number, Record<string, FeedbackValue>> {
+    const out = new Map<number, Record<string, FeedbackValue>>();
+    if (!reviewIds.length) return out;
+    const rows = this.db
+      .query(`SELECT review_id AS id, finding, value FROM finding_feedback WHERE review_id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(reviewIds)) as { id: number; finding: string; value: FeedbackValue }[];
+    for (const r of rows) out.set(r.id, { ...(out.get(r.id) ?? {}), [r.finding]: r.value });
+    return out;
+  }
+
+  /** Feedback given since `since` (ms, null for all), for one repository or all, to count. */
+  feedbackRows(o: { since?: number | null; repo?: string } = {}): FeedbackRow[] {
+    return this.db
+      .query("SELECT lens, harness, value, updated_at AS at FROM finding_feedback WHERE updated_at >= ? AND (? IS NULL OR repo = ?)")
+      .all(o.since ?? 0, o.repo ?? null, o.repo ?? null) as FeedbackRow[];
   }
 
   // ---- stacks ----

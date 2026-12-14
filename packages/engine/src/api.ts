@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { CI_REQUIREMENTS, CONFLICT_POLICIES, LabelOverridesSchema, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
+import { CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { RepoTuneSchema, REVIEW_MODES, type RepoTune } from "./repos.ts";
 
@@ -220,13 +220,59 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
     }
     if (repoMatch && m === "DELETE") return (await crew.removeRepo(repoMatch[1]!)) ? json({ ok: true }) : json({ error: "not-found" }, 404);
     if (p === "/api/inbox" && m === "GET") return json(crew.inbox());
-    const inboxMatch = /^\/api\/inbox\/([rf]\d+)(?:\/(approve|discard))?$/.exec(p);
+    const inboxMatch = /^\/api\/inbox\/([rf]\d+)(?:\/(approve|discard|preview))?$/.exec(p);
     if (inboxMatch && !inboxMatch[2] && m === "GET") {
       const item = await crew.inboxItem(inboxMatch[1]!);
       return item ? json(item) : json({ error: "not-found" }, 404);
     }
-    if (inboxMatch?.[2] === "approve" && m === "POST") return json(await crew.approve(inboxMatch[1]!));
+    // Approve, optionally with edits: findings dropped, reworded or re-rated. The verdict is decided again by core.
+    if (inboxMatch?.[2] === "approve" && m === "POST") {
+      const parsed = parseReviewEdits((await body()).edits);
+      if ("error" in parsed) return json({ error: "invalid", field: parsed.error }, 400);
+      const r = await crew.approve(inboxMatch[1]!, hasEdits(parsed.edits) ? parsed.edits : undefined);
+      return r.kind === "invalid" ? json({ error: r.error, ...(r.ids ? { ids: r.ids } : {}) }, 400) : json(r);
+    }
+    // What approving would post, with the same edits, rendered by the same code; nothing reaches the host.
+    if (inboxMatch?.[2] === "preview" && m === "POST") {
+      if (!inboxMatch[1]!.startsWith("r")) return json({ error: "not-found" }, 404);
+      const parsed = parseReviewEdits((await body()).edits);
+      if ("error" in parsed) return json({ error: "invalid", field: parsed.error }, 400);
+      const r = await crew.previewPost(inboxMatch[1]!, parsed.edits);
+      if ("error" in r) return json(r, r.error === "not-found" ? 404 : 400);
+      return json(r);
+    }
     if (inboxMatch?.[2] === "discard" && m === "POST") return json({ ok: await crew.discard(inboxMatch[1]!) });
+    // One finding of a review: the code around it at the reviewed commit, and what you thought of it.
+    const findingMatch = /^\/api\/findings\/(r\d+)\/([A-Za-z0-9_.-]{1,40})\/(context|feedback)$/.exec(p);
+    if (findingMatch?.[3] === "context" && m === "GET") {
+      const r = await crew.findingContext(findingMatch[1]!, findingMatch[2]!, contextRadius(url.searchParams.get("radius") ?? undefined));
+      return r ? json(r) : json({ error: "not-found" }, 404);
+    }
+    if (findingMatch?.[3] === "feedback" && (m === "POST" || m === "DELETE")) {
+      const value = m === "DELETE" ? null : (await body()).value;
+      if (value !== null && !isFeedbackValue(value)) return json({ error: "invalid", field: "value" }, 400);
+      return (await crew.setFeedback(findingMatch[1]!, findingMatch[2]!, value)) ? json({ ok: true, value }) : json({ error: "not-found" }, 404);
+    }
+    // Feedback on findings, counted per lens and per harness over a period. Local only.
+    if (p === "/api/feedback" && m === "GET") {
+      const days = parseStatsDays(url.searchParams.get("days") ?? "30");
+      const repo = url.searchParams.get("repo") ?? undefined;
+      if (days === undefined) return json({ error: "days" }, 400);
+      if (repo !== undefined && !/^[a-z0-9._-]+$/.test(repo)) return json({ error: "repo" }, 400);
+      return json(crew.feedbackSummary(days, repo));
+    }
+    // What one agent run did, step by step (the live board only shows its last tool).
+    const agentMatch = /^\/api\/agents\/([^/]{1,400})\/events$/.exec(p);
+    if (agentMatch && m === "GET") {
+      let id: string;
+      try {
+        id = decodeURIComponent(agentMatch[1]!);
+      } catch {
+        return json({ error: "not-found" }, 404);
+      }
+      const run = crew.agentEvents(id);
+      return run ? json(run) : json({ error: "not-found" }, 404);
+    }
     const resetMatch = /^\/api\/repos\/([a-z0-9._-]+)\/attend\/([0-9]+)\/reset-items$/.exec(p);
     if (resetMatch && m === "POST") {
       const count = await crew.resetAttendItems(resetMatch[1]!, Number(resetMatch[2]!));

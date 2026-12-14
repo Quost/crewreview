@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resolveHarness, runConformance, type Harness, type HarnessEvent } from "@crewreview/harness";
@@ -5,6 +6,8 @@ import { acceptInvitations, createHost, githubUser, hostTransport, inviteCollabo
 import { createTranslator, matchLocale, type Translator } from "@crewreview/i18n";
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
 import { previewLabels } from "./publish.ts";
+import { AgentRuns, type AgentEvent, type AgentRun } from "./agent-events.ts";
+import { blobUrl, codeWindow, normalizeRepoPath, periodStart, summarizeFeedback, type CodeWindow, type FeedbackSummary, type FeedbackValue, type Finding, type ReviewEdits, type Trust, type Verdict } from "@crewreview/core";
 import { cleanLabels, DEFAULT_PRESET, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
 import { parseConfig, type Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
@@ -21,7 +24,9 @@ import { reviewable, signInOf } from "./harnesses.ts";
 import { prepareLink } from "./link.ts";
 import { configFile, type AppDirs } from "./paths.ts";
 import { PullFactsCache } from "./pull-status.ts";
-import { postReview, type JobRef, type PrOutcome } from "./pr.ts";
+import { postReview, preparePost, type JobRef, type PrOutcome } from "./pr.ts";
+import { git } from "./git.ts";
+import { mirrorPath } from "./mirror.ts";
 import { previewLink, type Preview } from "./preview.ts";
 import { QuotaBook } from "./quota.ts";
 import { saveToDownloads } from "./save-download.ts";
@@ -101,6 +106,8 @@ export type CrewEvent =
   | { type: "agents"; agents: LiveAgent[] }
   | { type: "log"; entry: LogEntry }
   | { type: "status"; status: CrewStatus }
+  /** One step of a live agent run (a tool, a status line, its start or end); messages aren't pushed, ask for them. */
+  | { type: "agent-event"; id: string; event: AgentEvent }
   | { type: "changed"; what: "inbox" | "repos" | "history" | "settings" | "harnesses" | "tasks" | "pulls" | "reviews" };
 
 export interface CrewStatus {
@@ -131,6 +138,8 @@ export interface CrewOptions {
 
 const KEEP_FINISHED_MS = 60_000;
 const LOG_SIZE = 200;
+/** A file larger than this isn't read to show the lines around a finding. */
+const MAX_CONTEXT_FILE = 2_000_000;
 
 /** The running crew: the loop, what its agents are doing, and the actions the dashboard can take. */
 /** A waiting item of a pull request, as the pull requests page shows it. */
@@ -266,6 +275,8 @@ export function settingValues(c: Config): Record<EditableKey, unknown> {
 export class CrewDaemon {
   readonly startedAt = Date.now();
   private agents = new Map<string, LiveAgent>();
+  /** What each agent run did, step by step: the running ones and the last finished ones, in memory only. */
+  private readonly runs = new AgentRuns();
   /** Holds the computer awake from the first agent of a cycle to its end (`schedule.keepAwake`). */
   private awake?: KeepAwake;
   private book?: QuotaBook;
@@ -355,11 +366,13 @@ export class CrewDaemon {
     const key = (role: string) => `${job.repo}#${job.task ?? job.number}:${role}`;
     const start = (role: string, harness: string, seat?: string) => {
       this.agents.set(key(role), { id: key(role), job, role, harness, ...(seat ? { seat } : {}), startedAt: Date.now(), status: "running", tools: 0 });
+      this.runEvent(key(role), this.runs.start(key(role), role, harness));
       (this.awake ??= keepAwake({ enabled: this.o.config.schedule.keepAwake })).on();
     };
     const end = (role: string, ok: boolean, detail?: string) => {
       const a = this.agents.get(key(role));
       if (a) Object.assign(a, { status: ok ? "ok" : "failed", endedAt: Date.now(), detail });
+      this.runEvent(key(role), this.runs.end(key(role), ok, detail));
     };
     if (e.type === "lens-start") {
       start(e.lens, e.harness, e.seat);
@@ -371,6 +384,7 @@ export class CrewDaemon {
     else if (e.type === "attendant-start") start("attendant", e.harness, e.seat);
     else if (e.type === "attendant-done") end("attendant", e.ok, e.error);
     else if (e.type === "agent") {
+      this.runEvent(key(e.role), this.runs.event(key(e.role), e.event));
       const a = this.agents.get(key(e.role));
       if (a && (e.event as HarnessEvent).type === "tool") {
         a.tools++;
@@ -378,6 +392,15 @@ export class CrewDaemon {
       } else return; // text chunks don't change the board
     } else return;
     this.emit({ type: "agents", agents: this.liveAgents() });
+  }
+
+  private runEvent(id: string, event: AgentEvent | undefined): void {
+    if (event) this.emit({ type: "agent-event", id, event });
+  }
+
+  /** What one agent run did, step by step: the one running under this id, or the latest that finished. */
+  agentEvents(id: string): AgentRun | undefined {
+    return this.runs.get(id);
   }
 
   private deps(signal?: AbortSignal): AttendDeps {
@@ -521,13 +544,19 @@ export class CrewDaemon {
     const role = (r: string, step?: string) => (r === "build" && step ? `build:${step}` : r);
     if (e.type === "agent-start") {
       if (e.role === "review") return; // the self-review's own lenses show up through the review events
-      this.agents.set(`${job.repo}#${job.task}:${role(e.role, e.step)}`, { id: `${job.repo}#${job.task}:${role(e.role, e.step)}`, job, role: role(e.role, e.step), harness: e.harness, ...(e.seat !== e.harness ? { seat: e.seat } : {}), startedAt: Date.now(), status: "running", tools: 0 });
+      const id = `${job.repo}#${job.task}:${role(e.role, e.step)}`;
+      this.agents.set(id, { id, job, role: role(e.role, e.step), harness: e.harness, ...(e.seat !== e.harness ? { seat: e.seat } : {}), startedAt: Date.now(), status: "running", tools: 0 });
+      this.runEvent(id, this.runs.start(id, role(e.role, e.step), e.harness));
       (this.awake ??= keepAwake({ enabled: this.o.config.schedule.keepAwake })).on();
       this.emit({ type: "agents", agents: this.liveAgents() });
       return;
     }
     if (e.type === "agent-done") {
-      for (const a of this.agents.values()) if (a.job.task === job.task && a.status === "running" && a.role.startsWith(e.role)) Object.assign(a, { status: e.ok ? "ok" : "failed", endedAt: Date.now(), detail: e.error });
+      for (const a of this.agents.values()) {
+        if (a.job.task !== job.task || a.status !== "running" || !a.role.startsWith(e.role)) continue;
+        Object.assign(a, { status: e.ok ? "ok" : "failed", endedAt: Date.now(), detail: e.error });
+        this.runEvent(a.id, this.runs.end(a.id, e.ok, e.error));
+      }
       this.emit({ type: "agents", agents: this.liveAgents() });
       return;
     }
@@ -977,7 +1006,9 @@ export class CrewDaemon {
   }
 
   inbox() {
-    const reviews = this.o.store.inbox().map((r) => ({ id: `r${r.id}`, kind: "review" as const, repo: r.repo, number: r.number, title: r.title, url: r.url, createdAt: r.createdAt, event: r.event, findings: r.findings }));
+    const rows = this.o.store.inbox();
+    const feedback = this.o.store.feedbackOf(rows.map((r) => r.id));
+    const reviews = rows.map((r) => ({ id: `r${r.id}`, kind: "review" as const, repo: r.repo, number: r.number, title: r.title, url: r.url, createdAt: r.createdAt, event: r.event, findings: r.findings, feedback: feedback.get(r.id) ?? {} }));
     const fixes = this.o.store.attendInbox().map((f) => {
       const p = f.payload ? (JSON.parse(f.payload) as AttendPayload) : undefined;
       return {
@@ -996,12 +1027,12 @@ export class CrewDaemon {
     return [...reviews, ...fixes].sort((a, b) => a.createdAt - b.createdAt);
   }
 
-  async inboxItem(id: string): Promise<{ kind: "review"; row: unknown; report: ReviewReport } | { kind: "fix"; row: unknown; payload: AttendPayload; diff: string } | undefined> {
+  async inboxItem(id: string): Promise<{ kind: "review"; row: unknown; report: ReviewReport; feedback: Record<string, FeedbackValue> } | { kind: "fix"; row: unknown; payload: AttendPayload; diff: string } | undefined> {
     const n = Number(id.slice(1));
     if (id.startsWith("r")) {
       const row = this.o.store.get(n);
       if (!row?.jobDir) return undefined;
-      return { kind: "review", row, report: JSON.parse(await readFile(join(row.jobDir, "report.json"), "utf8")) };
+      return { kind: "review", row, report: JSON.parse(await readFile(join(row.jobDir, "report.json"), "utf8")), feedback: this.o.store.feedbackOf([n]).get(n) ?? {} };
     }
     if (id.startsWith("f")) {
       const row = this.o.store.getAttend(n);
@@ -1012,19 +1043,110 @@ export class CrewDaemon {
     return undefined;
   }
 
-  async approve(id: string): Promise<PrOutcome | AttendOutcome | { kind: "missing" } | { kind: "no-token" }> {
+  /**
+   * Post a waiting review, or publish a waiting fix. `edits` (reviews only): findings to drop, reword or re-rate first;
+   * the verdict is decided again from what's left. An edit naming a finding the review doesn't have is refused.
+   */
+  async approve(id: string, edits?: ReviewEdits): Promise<PrOutcome | AttendOutcome | { kind: "missing" } | { kind: "no-token" } | { kind: "invalid"; error: "edits-on-fix" | "unknown-finding"; ids?: string[] }> {
     const n = Number(id.slice(1));
     const row = id.startsWith("r") ? this.o.store.get(n) : this.o.store.getAttend(n);
     if (!row || row.status !== "pending") return { kind: "missing" };
+    if (edits && !id.startsWith("r")) return { kind: "invalid", error: "edits-on-fix" };
     const repo = findLinked(await this.repos(), row.repo, row.url);
     if (!repo) return { kind: "missing" };
-    const target = await connect(repo, this.o.version);
+    if (edits && row.jobDir) {
+      // Checked before anything is taken or sent: a stale page can't post something other than what it showed.
+      const report = JSON.parse(await readFile(join(row.jobDir, "report.json"), "utf8")) as ReviewReport;
+      const prepared = await preparePost(this.o, repo, report, edits);
+      if ("error" in prepared) return { kind: "invalid", error: prepared.error, ids: prepared.ids };
+    }
+    const target = await (this.o.connect ?? connect)(repo, this.o.version);
     if ("error" in target) return { kind: "no-token" };
-    const result = id.startsWith("r") ? await postReview(this.deps(), target, n) : await publishAttend(this.deps(), target, n);
+    const result = id.startsWith("r") ? await postReview(this.deps(), target, n, edits) : await publishAttend(this.deps(), target, n);
     this.emit({ type: "changed", what: "inbox" });
     this.emit({ type: "changed", what: "history" });
     this.emit({ type: "status", status: this.status() });
     return result;
+  }
+
+  /** A review in the inbox or the history with its report and the repository it belongs to; undefined when any is gone. */
+  private async reviewOf(id: string): Promise<{ row: NonNullable<ReturnType<Store["get"]>> & { jobDir: string }; report: ReviewReport; repo?: LinkedRepo } | undefined> {
+    if (!/^r\d+$/.test(id)) return undefined;
+    const row = this.o.store.get(Number(id.slice(1)));
+    if (!row?.jobDir) return undefined;
+    const report = await readFile(join(row.jobDir, "report.json"), "utf8").then((t) => JSON.parse(t) as ReviewReport, () => undefined);
+    if (!report) return undefined;
+    return { row: row as typeof row & { jobDir: string }, report, repo: findLinked(await this.repos(), row.repo, row.url) };
+  }
+
+  /**
+   * Exactly what approving a review would post, with the edits applied: the summary, each inline comment, and the
+   * verdict core decides. Rendered by the same code as the real post; nothing is sent to the host. The host can still
+   * turn an approval or a change request into a comment (GitHub does on your own pull request).
+   */
+  async previewPost(id: string, edits?: ReviewEdits): Promise<
+    | { event: Verdict["event"]; verdict: Verdict; trust?: Trust; headSha: string; body: string; comments: { path: string; line: number; body: string; oldPath?: string; oldLine?: number }[]; outside: { id: string; path: string; line: number }[]; findings: Finding[]; repeated: Finding[] }
+    | { error: "not-found" }
+    | { error: "unknown-finding"; ids: string[] }
+  > {
+    const r = await this.reviewOf(id);
+    if (!r?.repo) return { error: "not-found" };
+    const prepared = await preparePost(this.o, r.repo, r.report, edits);
+    if ("error" in prepared) return prepared;
+    const { rendered, report } = prepared;
+    return {
+      event: rendered.event,
+      verdict: report.verdict,
+      ...(report.trust ? { trust: report.trust } : {}),
+      headSha: rendered.headSha,
+      body: rendered.body,
+      comments: rendered.comments,
+      outside: rendered.outside.map((f) => ({ id: f.id, path: f.path, line: f.line })),
+      findings: report.findings,
+      repeated: report.repeated ?? [],
+    };
+  }
+
+  /**
+   * The code around a finding at the commit the review read, from the crew's own mirror of the repository, and a
+   * link to that line on the host. `context` is null when the mirror, the commit or the file isn't there (or the
+   * file is binary or too large); the path is checked before git sees it, so it can't leave the repository.
+   */
+  async findingContext(id: string, findingId: string, radius: number): Promise<{ path: string; line: number; sha: string; url: string | null; context: CodeWindow | null } | undefined> {
+    const r = await this.reviewOf(id);
+    const f = r && [...r.report.findings, ...(r.report.repeated ?? [])].find((x) => x.id === findingId);
+    if (!r || !f) return undefined;
+    const sha = r.report.target.headSha;
+    const path = normalizeRepoPath(f.path);
+    const url = r.repo && path ? blobUrl(r.repo.ref.kind, r.repo.ref.webUrl, sha, path, f.line) : null;
+    const base = { path: path ?? f.path, line: f.line, sha, url };
+    if (!r.repo || !path || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i.test(sha)) return { ...base, context: null };
+    const mirror = mirrorPath(this.o.dirs.data, r.repo.ref);
+    if (!existsSync(join(mirror, "HEAD"))) return { ...base, context: null };
+    const size = await git(["cat-file", "-s", `${sha}:${path}`], mirror);
+    if (size.code !== 0 || Number(size.stdout.trim()) > MAX_CONTEXT_FILE) return { ...base, context: null };
+    const file = await git(["cat-file", "blob", `${sha}:${path}`], mirror);
+    return { ...base, context: file.code === 0 ? codeWindow(file.stdout, f.line, radius) : null };
+  }
+
+  /**
+   * Say a finding of a review was useful or noise (null takes it back). Kept in the local database, never sent
+   * anywhere. False when the review or the finding isn't there.
+   */
+  async setFeedback(id: string, findingId: string, value: FeedbackValue | null): Promise<boolean> {
+    const r = await this.reviewOf(id);
+    const f = r && [...r.report.findings, ...(r.report.repeated ?? [])].find((x) => x.id === findingId);
+    if (!r || !f) return false;
+    const harness = r.report.lenses.find((l) => l.lens === f.lens)?.harness ?? r.report.lenses[0]?.harness ?? "?";
+    this.o.store.setFeedback(r.row.id, f.id, value, { repo: r.row.repo, lens: f.lens, harness, severity: f.severity });
+    this.emit({ type: "changed", what: "history" });
+    return true;
+  }
+
+  /** Feedback over the last `days` calendar days (or "all"), counted per lens and per harness. Reads only. */
+  feedbackSummary(days: number | "all", repo?: string): FeedbackSummary & { days: number | "all" } {
+    const since = periodStart(days, Date.now());
+    return { days, ...summarizeFeedback(this.o.store.feedbackRows({ since, repo }), since) };
   }
 
   async discard(id: string): Promise<boolean> {
@@ -1195,7 +1317,9 @@ export class CrewDaemon {
   }
 
   history(limit = 50) {
-    const reviews = this.o.store.recent(limit).map((r) => ({ id: `r${r.id}`, kind: "review" as const, repo: r.repo, number: r.number, title: r.title, url: r.postedUrl ?? r.url, status: r.status, event: r.event, findings: r.findings, note: r.note, error: r.error, at: r.updatedAt }));
+    const rows = this.o.store.recent(limit);
+    const feedback = this.o.store.feedbackOf(rows.map((r) => r.id));
+    const reviews = rows.map((r) => ({ id: `r${r.id}`, kind: "review" as const, repo: r.repo, number: r.number, title: r.title, url: r.postedUrl ?? r.url, status: r.status, event: r.event, findings: r.findings, note: r.note, error: r.error, at: r.updatedAt, feedback: feedback.get(r.id) ?? {} }));
     const attends = this.o.store.recentAttends(limit).map((a) => ({ id: `f${a.id}`, kind: "fix" as const, repo: a.repo, number: a.number, title: a.title, url: a.url, status: a.status, commit: a.commitSha, note: a.note, error: a.error, at: a.updatedAt }));
     return [...reviews, ...attends].sort((a, b) => b.at - a.at).slice(0, limit);
   }
