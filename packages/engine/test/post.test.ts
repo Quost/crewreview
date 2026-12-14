@@ -23,7 +23,7 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
       findings,
       verifier: { ran: true, ok: true, dropped: [], downgraded: 0 },
       verdict: { event: "comment", reasons: ["approve-disabled"], counts: { blocker: 0, major: 1, minor: 0, nit: 3 } },
-      trust: { level: "partial", reasons: ["major-open"] },
+      trust: { level: "partial", reasons: ["files-unread"], merge: { level: "attention", reasons: ["major-open"], failing: [] } },
       reviewGuide: ".crewreview/REVIEW.md",
       checks: [
         { kind: "claim", text: "Idempotent by deal_id", source: "docs/integration.md", status: "holds", evidence: "scripts/b.mjs:10" },
@@ -35,8 +35,10 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
     const t = createTranslator("en");
     const r = await renderHostReview(report, t, "test", { severityStyle: "signs", maxNits: 1 });
     const lines = r.body.split("\n");
-    expect(lines[2]).toBe("**🟡 Trust: partial** · Reviewed up to `1234567`.");
-    expect(lines[3]).toBe("Because: a major finding is still open.");
+    expect(lines[2]).toBe("**🟡 Review confidence: partial** · Reviewed up to `1234567`.");
+    expect(lines[3]).toBe("Because: some changed files weren't read.");
+    expect(lines[4]).toBe("**🟡 Merge readiness: check first**");
+    expect(lines[5]).toBe("Because: a major finding is still open.");
     expect(r.body).toContain("⚠️ major: 1");
     // One nit inline, the other two listed once in the summary.
     expect(r.comments.map((c) => c.line)).toEqual([1, 2]);
@@ -245,4 +247,32 @@ test("the dashboard preview uses the same text as the posted comment", () => {
   expect(p.findings.map((x) => x.severity)).toEqual(["blocker", "major", "minor", "nit"]);
   expect(p.findings[3]!.heading).toBe("· **capricho** · Documentação e afirmações — **A consulta é montada com entrada do usuário sem escape**");
   expect(p.summary).toBe("🔴 bloqueador: 1 · 🟠 importante: 1 · 🟡 menor: 1 · · capricho: 1");
+});
+
+test("red CI is its own line, naming the failed checks, and a probably unrelated one is no headline", async () => {
+  const jobDir = await mkdtemp(join(tmpdir(), "crewreview-post-"));
+  await mkdir(join(jobDir, "ctx"));
+  await writeFile(join(jobDir, "ctx", "diff.patch"), "");
+  const mk = (merge: object, ci: string) => ({
+    version: "test",
+    promptVersion: "6",
+    target: { branch: "b", base: "main", baseSha: "a".repeat(40), headSha: "1234567890abcdef1234567890abcdef12345678", rulesRef: "x", ci },
+    lenses: [{ lens: "tests", harness: "kiro", status: "ok", findings: [], coverage: "full", uncovered: [], durationMs: 1 }],
+    findings: [],
+    verifier: { ran: true, ok: true, dropped: [], downgraded: 0 },
+    verdict: { event: "comment", reasons: ["ci-not-green"], counts: { blocker: 0, major: 0, minor: 0, nit: 0 } },
+    trust: { level: "trusted", reasons: [], merge },
+    jobDir,
+  }) as unknown as ReviewReport;
+  const t = createTranslator("en");
+  const unrelated = await renderHostReview(mk({ level: "attention", reasons: ["ci-red-unrelated"], failing: ["audit"] }, "red"), t, "test", { severityStyle: "signs", maxNits: 1 });
+  expect(unrelated.body).toContain("**✅ Review confidence: high** · Reviewed up to `1234567`.");
+  expect(unrelated.body).toContain("ℹ️ CI is red, probably unrelated to this change: `audit`.");
+  expect(unrelated.body).not.toContain("⛔");
+  const related = await renderHostReview(mk({ level: "blocked", reasons: ["ci-red"], failing: ["test", "audit"] }, "red"), t, "test", { severityStyle: "signs", maxNits: 1 });
+  expect(related.body).toContain("**⛔ Merge readiness: not ready**");
+  expect(related.body).toContain("Because: CI is red (`test`, `audit`).");
+  const ok = await renderHostReview(mk({ level: "ready", reasons: [], failing: [] }, "green"), t, "test", { severityStyle: "signs", maxNits: 1 });
+  expect(ok.body).not.toContain("Merge readiness");
+  await rm(jobDir, { recursive: true, force: true });
 });
