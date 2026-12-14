@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, connectEvents, takeToken, type LiveAgent, type LogEntry, type PullsRepo, type Repo, type Status, type TaskInfo } from "./api.ts";
 import { createTranslator, I18n, initialLocale, LANGUAGE_NAMES, LOCALES, relative, saveLocale, type Locale } from "./i18n.ts";
+import { errorText } from "./errors.ts";
 import { useRouteGuard } from "./guard.tsx";
 import { AccountPage } from "./pages/account.tsx";
 import { HistoryPage } from "./pages/history.tsx";
@@ -105,10 +106,14 @@ export function App() {
   }, [token, live.version.tasks]);
   // Your open pull requests and what waits on you there: loaded when it changes, and on the pull requests page.
   const [pulls, setPulls] = useState<PullsRepo[] | undefined>();
+  const [pullsError, setPullsError] = useState<unknown>();
   // Only that page asks for each pull request's status: the host is called for it, and the badge doesn't need it.
   const onPulls = page === "pulls";
   const loadPulls = useCallback(() => {
-    api.get<PullsRepo[]>(onPulls ? "/api/pulls?status=1" : "/api/pulls").then(setPulls, () => setPulls((p) => p ?? []));
+    api.get<PullsRepo[]>(onPulls ? "/api/pulls?status=1" : "/api/pulls").then(
+      (p) => (setPulls(p), setPullsError(undefined)),
+      setPullsError,
+    );
   }, [onPulls]);
   useEffect(() => {
     if (token) loadPulls();
@@ -121,7 +126,16 @@ export function App() {
     if (repoCount === 0) location.hash = "#/setup";
   }, [repoCount, firstRun]);
 
-  const checkNow = useCallback(() => api.post("/api/cycle").catch(() => {}), []);
+  // A check that didn't start says so on every page, until the next one starts.
+  const [checkError, setCheckError] = useState<unknown>();
+  const checkNow = useCallback(
+    () =>
+      api.post("/api/cycle").then(
+        () => setCheckError(undefined),
+        (err) => setCheckError(err ?? new Error()),
+      ),
+    [],
+  );
 
   if (!token) {
     return (
@@ -146,13 +160,14 @@ export function App() {
         ? t.t("web.status.next", { when: relative(t, st.nextCycleAt) })
         : t.t("web.status.idle");
 
-  const nav: { id: Page; label: string; badge?: number }[] = [
+  // A number alone says nothing to a screen reader: each badge is read with what it counts.
+  const nav: { id: Page; label: string; badge?: number; badgeKind?: "running" | "waiting" }[] = [
     ...(repoCount === 0 || page === "setup" ? [{ id: "setup" as const, label: t.t("web.nav.setup") }] : []),
-    { id: "now", label: t.t("web.nav.now"), badge: live.agents.filter((a) => a.status === "running").length || undefined },
+    { id: "now", label: t.t("web.nav.now"), badge: live.agents.filter((a) => a.status === "running").length || undefined, badgeKind: "running" },
     { id: "reviews", label: t.t("web.nav.reviews") },
-    { id: "pulls", label: t.t("web.nav.pulls"), badge: pullsWaiting || undefined },
-    { id: "inbox", label: t.t("web.nav.inbox"), badge: st?.inbox || undefined },
-    { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined },
+    { id: "pulls", label: t.t("web.nav.pulls"), badge: pullsWaiting || undefined, badgeKind: "waiting" },
+    { id: "inbox", label: t.t("web.nav.inbox"), badge: st?.inbox || undefined, badgeKind: "waiting" },
+    { id: "tasks", label: t.t("web.nav.tasks"), badge: tasksWaiting || undefined, badgeKind: "waiting" },
     { id: "history", label: t.t("web.nav.history") },
     { id: "stats", label: t.t("web.nav.stats") },
     { id: "repos", label: t.t("web.nav.repos") },
@@ -175,7 +190,14 @@ export function App() {
             {nav.map((n) => (
               <a key={n.id} href={`#/${n.id}`} className={page === n.id ? "active" : ""} aria-current={page === n.id ? "page" : undefined}>
                 <span>{n.label}</span>
-                {n.badge ? <span className="badge">{n.badge}</span> : null}
+                {n.badge ? (
+                  <>
+                    <span className="badge" aria-hidden="true">
+                      {n.badge}
+                    </span>
+                    <span className="sr">{n.badgeKind === "running" ? t.tp("web.nav.running", n.badge) : t.tp("web.pulls.waiting", n.badge)}</span>
+                  </>
+                ) : null}
               </a>
             ))}
           </nav>
@@ -205,10 +227,18 @@ export function App() {
           </div>
         </aside>
         <main className="main">
+          {checkError !== undefined && (
+            <p className="notice bad" role="alert">
+              {t.t("web.checkNowFailed", { error: errorText(t, checkError) })}{" "}
+              <button type="button" className="btn ghost sm" onClick={() => setCheckError(undefined)}>
+                {t.t("web.dismiss")}
+              </button>
+            </p>
+          )}
           {page === "setup" && <SetupPage onCheckNow={checkNow} repos={repoCount} agentsVersion={live.version.harnesses} />}
           {page === "now" && <NowPage live={live} onCheckNow={checkNow} />}
           {page === "reviews" && <ReviewsPage version={live.version.reviews + live.version.repos + live.version.settings + live.version.pulls} />}
-          {page === "pulls" && <PullsPage data={pulls} reload={loadPulls} />}
+          {page === "pulls" && <PullsPage data={pulls} error={pullsError} reload={loadPulls} />}
           {page === "inbox" && <InboxPage version={live.version.inbox} />}
           {page === "history" && <HistoryPage version={live.version.history} />}
           {page === "stats" && <StatsPage version={live.version.history + live.version.repos} />}

@@ -21,7 +21,7 @@ import { REVIEW_PROFILES, resolveReview, type ReviewKnobs } from "@crewreview/co
 import { api, ApiError, getDefaults, unreachable, type Defaults, type Repo } from "../api.ts";
 import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { lensName, useT } from "../i18n.ts";
-import { Card, ResetButton, ResetDialog, Segmented, SectionHead, Toggle, type ResetRow } from "../ui.tsx";
+import { Card, Pill, ResetButton, ResetDialog, Segmented, SectionHead, Toggle, type ResetRow } from "../ui.tsx";
 import type { Translator } from "@crewreview/i18n";
 import type { ResetSignal } from "./settings.tsx";
 
@@ -355,7 +355,7 @@ export function StylePanel({ scope, goals, values, custom, onApply, onSet, error
                   <div className="field">
                     <span>
                       {t.t(`web.goals.knob.${id}` as never)}{" "}
-                      {custom.includes(id) && <span className="pill warn">{t.t("web.goals.byHand")}</span>}
+                      {custom.includes(id) && <Pill tone="warn">{t.t("web.goals.byHand")}</Pill>}
                     </span>
                     {knobInput(id)}
                   </div>

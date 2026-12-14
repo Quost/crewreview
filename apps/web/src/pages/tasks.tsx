@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, unreachable, type Repo, type SkillsCatalog, type TaskInfo } from "../api.ts";
 import { relative, useT } from "../i18n.ts";
-import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
+import { Card, ConfirmDialog, Empty, ErrorState, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
 type Tone = "ok" | "warn" | "bad" | "live" | "accent" | undefined;
 
@@ -23,28 +23,37 @@ export function TasksPage({ version }: { version: number }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string }>();
   const [catalog, setCatalog] = useState<SkillsCatalog>();
+  const [catalogError, setCatalogError] = useState<unknown>();
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [loadError, setLoadError] = useState<unknown>();
+  const [reload, setReload] = useState(0);
+  const [currentError, setCurrentError] = useState<unknown>();
+  const [asking, setAsking] = useState(false);
 
   useEffect(() => {
-    api.get<SkillsCatalog>("/api/skills").then(setCatalog, () => {});
-  }, []);
+    setCatalogError(undefined);
+    api.get<SkillsCatalog>("/api/skills").then(setCatalog, setCatalogError);
+  }, [catalogReload]);
 
   useEffect(() => {
     api.get<TaskInfo[]>("/api/tasks").then(
       (list) => {
         setTasks(list);
+        setLoadError(undefined);
         setSelected((s) => s ?? list[0]?.id);
       },
-      () => setTasks([]),
+      setLoadError,
     );
-  }, [version]);
+  }, [version, reload]);
   useEffect(() => {
+    setCurrentError(undefined);
     if (!selected) return setCurrent(undefined);
-    api.get<TaskInfo>(`/api/tasks/${selected}`).then(setCurrent, () => setCurrent(undefined));
-  }, [selected, version]);
+    api.get<TaskInfo>(`/api/tasks/${selected}`).then(setCurrent, (err) => (setCurrent(undefined), setCurrentError(err)));
+  }, [selected, version, reload]);
 
   const act = async (action: "approve" | "cancel" | "run") => {
     if (!current) return;
-    if (action === "cancel" && !confirm(t.t("web.tasks.confirmCancel"))) return;
+    setAsking(false);
     setBusy(true);
     setMessage(undefined);
     try {
@@ -62,8 +71,25 @@ export function TasksPage({ version }: { version: number }) {
       <SectionHead title={t.t("web.nav.tasks")} />
       <p className="muted lead">{t.t("web.tasks.intro")}</p>
       <NewTask onCreated={(id) => (setSelected(id), setMessage({ tone: "ok", text: t.t("web.tasks.started") }))} />
-      {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
+      <div className="live" role="status" aria-live="polite">
+        {message && <p className={`notice ${message.tone}`}>{message.text}</p>}
+      </div>
       {catalog && <SkillsCard catalog={catalog} />}
+      {catalogError !== undefined && !catalog && (
+        <Card title={t.t("web.skills.title")}>
+          <ErrorState error={catalogError} onRetry={() => setCatalogReload((n) => n + 1)} />
+        </Card>
+      )}
+      {loadError !== undefined && (
+        <Card>
+          <ErrorState error={loadError} onRetry={() => setReload((n) => n + 1)} />
+        </Card>
+      )}
+      {tasks && tasks.length === 0 && loadError === undefined && (
+        <Card>
+          <Empty>{t.t("web.tasks.empty")}</Empty>
+        </Card>
+      )}
       {tasks && tasks.length > 0 && (
         <div className="split">
           <Card className="list">
@@ -96,7 +122,7 @@ export function TasksPage({ version }: { version: number }) {
                 <>
                   {current.pr && <ExternalLink href={current.pr.url}>{t.t("web.tasks.openPr")}</ExternalLink>}
                   {!["done", "cancelled"].includes(current.stage) && (
-                    <button className="btn ghost danger" disabled={busy} onClick={() => act("cancel")}>
+                    <button className="btn ghost danger" disabled={busy} onClick={() => setAsking(true)}>
                       {t.t("web.tasks.cancel")}
                     </button>
                   )}
@@ -114,9 +140,27 @@ export function TasksPage({ version }: { version: number }) {
               )
             }
           >
-            {!current ? <Empty>{t.t("web.loading")}</Empty> : <TaskDetail k={current} catalog={catalog} />}
+            {currentError !== undefined ? (
+              <ErrorState error={currentError} onRetry={() => setReload((n) => n + 1)} />
+            ) : !current ? (
+              <Empty>{t.t("web.loading")}</Empty>
+            ) : (
+              <TaskDetail k={current} catalog={catalog} />
+            )}
           </Card>
         </div>
+      )}
+      {asking && current && (
+        <ConfirmDialog
+          title={t.t("web.tasks.cancelTitle")}
+          confirm={t.t("web.tasks.cancelConfirm")}
+          keep={t.t("web.keep")}
+          danger
+          onConfirm={() => act("cancel")}
+          onCancel={() => setAsking(false)}
+        >
+          {t.t("web.tasks.confirmCancel")}
+        </ConfirmDialog>
       )}
     </>
   );
@@ -244,13 +288,16 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
   const [auto, setAuto] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [reposError, setReposError] = useState<unknown>();
+  const [reposReload, setReposReload] = useState(0);
   useEffect(() => {
+    setReposError(undefined);
     api.get<Repo[]>("/api/repos").then((rs) => {
       const own = rs.filter((r) => r.scope !== "org");
       setRepos(own);
       setRepo((r) => r || own[0]?.id || "");
-    }, () => {});
-  }, []);
+    }, setReposError);
+  }, [reposReload]);
   const chosen = repos.find((r) => r.id === repo);
   useEffect(() => setAs(chosen?.review.account ? "crew" : "you"), [chosen?.review.account]);
   const start = async (e: FormEvent) => {
@@ -269,6 +316,12 @@ function NewTask({ onCreated }: { onCreated: (id: string) => void }) {
       setBusy(false);
     }
   };
+  if (reposError !== undefined)
+    return (
+      <Card title={t.t("web.tasks.new")}>
+        <ErrorState error={reposError} onRetry={() => setReposReload((n) => n + 1)} />
+      </Card>
+    );
   if (repos.length === 0)
     return (
       <Card title={t.t("web.tasks.new")}>

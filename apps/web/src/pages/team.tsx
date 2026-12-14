@@ -283,7 +283,7 @@ export function TeamPage({ agentsVersion }: { agentsVersion: number }) {
   const save = async (e: FormEvent) => {
     e.preventDefault();
     // Enter picks an option in a select, and the browser also submits the form with it: choosing a model or effort
-    // must not save the whole team. Only the Salvar button (or Enter in a text field) saves.
+    // must not save the whole team. Only the Save button (or Enter in a text field) saves.
     if (!(e.nativeEvent as SubmitEvent).submitter && document.activeElement instanceof HTMLSelectElement) return;
     await saveTeam();
   };
