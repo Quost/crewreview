@@ -31,6 +31,18 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   approving, the same commit gets one full review right after, so approval comes from a full read. The cost estimate
   and the delta-first setting say so. A re-review post now lists each earlier blocker, major and minor as fixed,
   still open or no longer applies, decided from the threads, the delta and the new findings, not by the model.
+- **Fewer guesses in a review.** Everything that gets its own comment is now double-checked by the verifier, minors
+  included, in the same run as the majors (`review.verifyScope = "serious"` used to skip minors; only nits past
+  `maxNits` stay unchecked now, and its cost estimate reflects the extra work). A finding the lens marked low
+  confidence that the verifier did not confirm is no longer posted as a question: it is left out and counted in the
+  summary. Set `review.askUnconfirmed = true` to get the old questions back.
+- **Minors are capped.** New `review.maxMinors` (3 to 5 by quality; also a repository setting and a dashboard knob):
+  minors past it are listed in one folded summary line, like extra nits. Blockers and majors are never capped.
+- **A finding that says nothing has a test, a caller or a doc must show the search.** The lens rubrics ask for the
+  pattern, the folder and the result, and the verifier repeats the search and drops the finding when it is missing or
+  finds the thing. A finding that admits it did not look ("I couldn't run grep", "não abri", "no pude abrir") is
+  dropped by code and counted as no evidence. A performance finding must name the input size where it hurts and why
+  the code will meet it, or it is a nit at most.
 
 ### Fixed
 

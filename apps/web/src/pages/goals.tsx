@@ -30,7 +30,7 @@ type Values = Partial<Record<KnobId, unknown>>;
 const GROUPS: { id: "agents" | "checks" | "posting" | "speed"; knobs: KnobId[] }[] = [
   { id: "agents", knobs: ["profile", "lenses"] },
   { id: "checks", knobs: ["verifier", "verifierRaise", "verifyScope", "deltaFirst", "context"] },
-  { id: "posting", knobs: ["maxNits", "threadsTotal", "threadsMajor", "threadsMinor"] },
+  { id: "posting", knobs: ["maxNits", "maxMinors", "threadsTotal", "threadsMajor", "threadsMinor"] },
   { id: "speed", knobs: ["parallelReviews", "maxReviewsPerCycle", "maxConcurrentAgents", "agentTimeout", "stallTimeout"] },
 ];
 
@@ -466,6 +466,7 @@ export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) =>
     severityStyle: "crewreview",
     labels: {},
     maxNits: Number(gv("maxNits")),
+    maxMinors: Number(gv("maxMinors")),
     verifier: !!gv("verifier"),
     verifyScope: gv("verifyScope") as never,
     deltaFirst: !!gv("deltaFirst"),
@@ -476,6 +477,7 @@ export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) =>
     profile: r.profile,
     lenses: r.lenses,
     maxNits: r.maxNits,
+    maxMinors: r.maxMinors,
     verify: r.verify,
     verifierRaise: r.verifierRaise,
     verifyScope: r.verifyScope,
@@ -493,6 +495,7 @@ export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) =>
     deltaFirst: knobs.deltaFirst,
     context: knobs.context,
     maxNits: knobs.maxNits,
+    maxMinors: knobs.maxMinors,
     threadsTotal: knobs.threads.total ?? null,
     threadsMajor: knobs.threads.major ?? null,
     threadsMinor: knobs.threads.minor ?? null,
@@ -500,7 +503,7 @@ export function RepoStyle({ repo, save }: { repo: Repo; save: (body: unknown) =>
   // Only what this repository itself set can differ from its style.
   const explicit = REPO_KNOB_IDS.filter((id) => (id.startsWith("threads") ? r.threads?.[id.slice(7).toLowerCase() as "total"] !== undefined : (r as Record<string, unknown>)[TUNE_OF[id] ?? id] !== undefined));
   const custom = customKnobIds(planFromGoals(r.goals ?? {}), eff, explicit);
-  const clear = Object.fromEntries(["profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "threads"].map((k) => [k, null]));
+  const clear = Object.fromEntries(["profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "maxMinors", "threads"].map((k) => [k, null]));
   const tune = (body: Record<string, unknown>) => save({ review: { tune: body } });
   return (
     <div className="setting">

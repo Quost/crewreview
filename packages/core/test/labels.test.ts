@@ -80,7 +80,7 @@ describe("label resolution", () => {
     expect(cleanLabels({ severity: { blocker: { icon: " ", label: "" } }, category: { ui: {} } })).toEqual({});
   });
   test("resolveReview carries the labels of the repository over the global ones", () => {
-    const global = { profile: "standard" as const, lenses: [], verifierRaise: true, policy: {} as never, severityStyle: "custom" as const, labels: { severity: { nit: { icon: "·" } } }, maxNits: 5, verifier: true, context: "full" as const, threads: {} };
+    const global = { profile: "standard" as const, lenses: [], verifierRaise: true, policy: {} as never, severityStyle: "custom" as const, labels: { severity: { nit: { icon: "·" } } }, maxNits: 5, maxMinors: 3, verifier: true, context: "full" as const, threads: {} };
     const r = resolveReview(global, { labels: { severity: { nit: { label: "tiny" } } }, severityStyle: "signs" });
     expect(r.severityStyle).toBe("signs");
     expect(r.labels.severity?.nit).toEqual({ icon: "·", label: "tiny" });

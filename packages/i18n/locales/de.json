@@ -1481,9 +1481,9 @@
   "web.goals.knob.verifierRaise": "Prüfung darf Schweregrad erhöhen",
   "web.goals.knob.verifierRaise.help": "Der zweite Agent darf einen Befund als ernster einstufen, wenn er die Auswirkung zeigen kann. Aus: Er kann nur bestätigen, herabstufen oder verwerfen.",
   "web.goals.knob.verifyScope": "Was doppelt geprüft wird",
-  "web.goals.knob.verifyScope.help": "Nur Blocker und Major: etwa halb so viele Prüfläufe, aber kleinere Kommentare gehen ungeprüft raus und die Crew genehmigt nicht selbst.",
+  "web.goals.knob.verifyScope.help": "Alles, was einen Kommentar bekommt, wird in einem Lauf doppelt geprüft, auch kleinere Probleme; nur Details über dem Limit gehen ungeprüft raus. Etwas günstiger als alles zu prüfen.",
   "web.goals.scope.all": "Jeden Befund",
-  "web.goals.scope.serious": "Nur Blocker und Major",
+  "web.goals.scope.serious": "Alles, was einen Kommentar bekommt (nicht Details über dem Limit)",
   "web.goals.knob.deltaFirst": "Erneute Reviews beginnen bei den Änderungen",
   "web.goals.knob.deltaFirst.help": "Nach einem Push konzentrieren sich die Agenten auf die neuen Änderungen statt alles erneut zu lesen: ein erneutes Review kostet etwa 60 % weniger, kann aber Probleme übersehen, die nur zusammen mit altem Code auftreten. Ein solches Review gibt nie frei: wo es das täte, bekommt derselbe Commit direkt danach ein vollständiges Review, und nur dieses kann freigeben (etwa ein Viertel Mehrkosten).",
   "web.goals.knob.context": "Kontext pro Agent",
@@ -1545,5 +1545,13 @@
   "stats.quality.droppedUnread": "Verworfen, Datei ungelesen",
   "stats.quality.empty": "Kein Review mit Bericht in diesem Zeitraum.",
   "stats.quality.note": "Die Anteile beziehen sich auf Reviews mit lesbarem Bericht, gepostet oder nicht. Ein Review, das vor dem Bericht abbrach, zählt unter fehlgeschlagenen Reviews, nicht hier. Befunde, die der Autor ablehnte oder unbeantwortet ließ, werden noch nicht erfasst und deshalb nicht gezeigt.",
-  "stats.quality.perRepo": "Pro Repository"
+  "stats.quality.perRepo": "Pro Repository",
+  "post.overMinorCap.one": "{count} kleineres Problem über dem Limit von {cap} pro Review steht unten statt an seiner Zeile.",
+  "post.overMinorCap.other": "{count} kleinere Probleme über dem Limit von {cap} pro Review stehen unten statt an ihren Zeilen.",
+  "post.moreMinors.one": "{count} weiteres kleineres Problem, hier aufgelistet",
+  "post.moreMinors.other": "{count} weitere kleinere Probleme, hier aufgelistet",
+  "post.droppedUnconfirmed.one": "{count} Befund wurde weggelassen: geringe Sicherheit, und der Prüfer hat ihn nicht bestätigt.",
+  "post.droppedUnconfirmed.other": "{count} Befunde wurden weggelassen: geringe Sicherheit, und der Prüfer hat sie nicht bestätigt.",
+  "web.goals.knob.maxMinors": "Kleinere Probleme mit eigenem Kommentar (Limit)",
+  "web.goals.knob.maxMinors.help": "Wie viele kleinere Befunde einen Kommentar an ihrer Zeile bekommen; der Rest steht gemeinsam in der Zusammenfassung. Blocker und Major haben nie ein Limit."
 }

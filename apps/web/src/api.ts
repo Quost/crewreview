@@ -153,6 +153,7 @@ export interface Repo {
     deltaFirst?: boolean;
     context?: "full" | "compact";
     maxNits?: number;
+    maxMinors?: number;
     threads?: { total?: number; major?: number; minor?: number };
     /** How comments look: unset follows the global settings. */
     severityStyle?: SeverityStyle;

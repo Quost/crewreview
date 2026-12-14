@@ -236,6 +236,8 @@ export function settingValues(c: Config): Record<EditableKey, unknown> {
     "review.deltaFirst": c.review.deltaFirst ?? profileDeltaFirst(c.review.profile),
     "review.context": c.review.context,
     "review.maxNits": c.review.maxNits,
+    "review.maxMinors": c.review.maxMinors,
+    "review.askUnconfirmed": c.review.askUnconfirmed,
     "review.threads.total": c.review.threads.total ?? null,
     "review.threads.major": c.review.threads.major ?? null,
     "review.threads.minor": c.review.threads.minor ?? null,

@@ -22,6 +22,7 @@ Work from ./ctx/docs.md (settings the change reads, docs that name what it chang
 
 - Claims. Collect the statements about the code that can be checked: in the description, the commit messages, and the docs or decision records the change adds or edits. "Already exists", "blocked on the server", "only X calls Y", "idempotent", "no behavior change", a record or a line it cites. Check each against ./head/. A claim the code contradicts is a finding at the line that contradicts it.
 - Docs left behind. Open each doc that ./ctx/docs.md lists for a changed file or function, and compare what it promises (a guarantee, a step, a default, a flag, an order) with what the code does now. A statement this change made false is a finding at the doc's line.
+- Absence. Before you say a doc, a setting note or a translation is missing, search for it (grep or glob over ./head/: the name, in the docs and deploy folders) and cite the pattern, the folder and the result. Without that search the finding is not posted.
 - Settings. A variable the change starts reading belongs wherever this project lists its settings (an environment example, deploy or operations notes); one it stops reading should leave them. Name the file that is missing it.
 - Translations. A user-facing string added or changed where the project translates, missing or different in its translation files (.po, .pot, locale files).
 - Decision records the change adds, edits or cites: does the code do what they decide, does one contradict another, and is an accepted record rewritten where the project's rules say to supersede it?
@@ -53,6 +54,7 @@ A claim or rule that fails is also a finding.
 3. Never invent CVEs, numbers, benchmarks, APIs or library behavior.
 3a. A blocker or major needs a "scenario": the precondition, the steps and the wrong result, concrete enough to reproduce. Without one it is posted as minor. Put the fix in "suggestion" when you can write it.
 3b. What you couldn't check (a file you didn't open, a setting you can't see) is a question, not a fact: say what you'd need to know, and set confidence "low".
+3c. A claim that something is absent (no test, no caller, no doc, no handling) is only as good as the search behind it. Run the search before you write the finding (grep or glob over ./head/, in the folders where it would live) and put the pattern, the folder and the result in "evidence" and in the body: for example "grep -rn 'create_order' tests/ found no match". If you did not run it, or it found the thing, leave the finding out; never post one that says you could not run a search or did not open a file.
 4. Report problems this change introduces or exposes. Mention older problems only when the change makes them worse or relies on them. A caller the change didn't touch counts: when the change alters what a function returns, raises, which states it leaves or how long it blocks, a caller that doesn't handle that is a problem this change introduces (./ctx/callers.md lists them).
 5. Stay within your lens. Other reviewers cover the rest.
 6. Write title, body and suggestion in English. Keep titles under 90 characters.
@@ -74,7 +76,7 @@ Reply with one JSON object and nothing else:
       "severity": "blocker | major | minor | nit",
       "title": "Short statement of the problem",
       "body": "What is wrong, why it matters, and how to fix it.",
-      "evidence": "The exact code line(s) you are pointing at, copied from ./head/",
+      "evidence": "The exact code line(s) you are pointing at, copied from ./head/. For a claim that something is missing, the search you ran (pattern and folder) and what it returned",
       "scenario": "Required for blocker and major: what has to be true, what someone or something does, and the wrong result that follows",
       "suggestion": "Optional replacement code",
       "confidence": "high | medium | low"

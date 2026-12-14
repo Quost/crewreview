@@ -33,7 +33,7 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
       jobDir,
     } as unknown as ReviewReport;
     const t = createTranslator("en");
-    const r = await renderHostReview(report, t, "test", { severityStyle: "signs", maxNits: 1 });
+    const r = await renderHostReview(report, t, "test", { severityStyle: "signs", maxNits: 1, askUnconfirmed: true });
     const lines = r.body.split("\n");
     expect(lines[2]).toBe("**🟡 Review confidence: partial** · Reviewed up to `1234567`.");
     expect(lines[3]).toBe("Because: some changed files weren't read.");
@@ -91,6 +91,18 @@ async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, ma
     await rm(jobDir, { recursive: true, force: true });
   }
 }
+
+test("minors past the cap are listed once, and an unconfirmed guess is counted instead of asked", async () => {
+  const guess: Finding = { ...f("F4", "minor", 4), confidence: "low" };
+  const r = await render([f("F1", "major", 1), f("F2", "minor", 2), f("F3", "minor", 3), guess], {}, Number.POSITIVE_INFINITY, { maxMinors: 1 });
+  expect(r.comments.map((c) => c.line)).toEqual([1, 2]);
+  expect(r.body).toContain("<summary>1 more minor, listed here</summary>");
+  expect(r.body).toContain("1 minor past the limit of 1 per review is listed below instead of on its line.");
+  expect(r.body).toContain("1 finding was left out: low confidence, and the verifier did not confirm it.");
+  expect(r.body).not.toContain("questions, not findings");
+  const asked = await render([guess], {}, Number.POSITIVE_INFINITY, { askUnconfirmed: true });
+  expect(asked.body).toContain("#### Not confirmed: questions, not findings");
+});
 
 test("nothing posted carries a secret we recognize, and the markers still parse", async () => {
   const leak = `ghp_${"a1B2".repeat(9)}`;

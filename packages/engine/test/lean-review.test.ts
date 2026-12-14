@@ -51,12 +51,12 @@ function fake(answers: (req: RunRequest) => string): Harness & { prompts: string
 
 const finding = (severity: string, lens?: string) => ({ path: "src/math.ts", line: 1, severity, title: `${lens ?? "x"} ${severity}`, body: "b", scenario: "add(2, 1) returns 1, not 3.", ...(lens ? { lens } : {}) });
 
-async function review(profile: "standard" | "lean" | "solo", answers: (req: RunRequest) => string, extra: { policy?: object; deltaFrom?: string; extraContext?: Record<string, string> } = {}) {
+async function review(profile: "standard" | "lean" | "solo", answers: (req: RunRequest) => string, extra: { policy?: object; deltaFrom?: string; extraContext?: Record<string, string>; maxNits?: number } = {}) {
   const target = await localTarget({ cwd: repo });
   const lenses = await loadLenses(target.root, target.rulesRef);
   const h = fake(answers);
   const events: ReviewEvent[] = [];
-  const config = parseConfig({});
+  const config = parseConfig(extra.maxNits === undefined ? {} : { review: { maxNits: extra.maxNits } });
   const r = await runReview(
     { target, jobDir: join(home, `job-${profile}-${Math.random().toString(36).slice(2)}`), lenses, profile, partial: false, harness: h, config, language: "English", policy: { ...config.review.policy, ...extra.policy }, deltaFrom: extra.deltaFrom, extraContext: extra.extraContext, onEvent: (e) => events.push(e) },
     "test",
@@ -95,14 +95,19 @@ describe("lean review", () => {
     expect(r.findings.every((f) => f.lenses.length === 1)).toBe(true);
   }, 60_000);
 
-  test("the verifier runs only for a blocker or major", async () => {
-    const minors = await review("lean", (req) => (isVerifier(req) ? verifyAll(req) : req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("minor", "correctness"), finding("nit", "tests")] }) : JSON.stringify({ findings: [] })));
-    expect(minors.h.prompts).toHaveLength(2);
-    expect(minors.r.verifier).toMatchObject({ ran: false, skipped: true });
-    expect(minors.r.findings).toHaveLength(2);
-    // Unverified: never an approval, even when the policy would allow one for minors.
-    expect(minors.r.verdict.event).toBe("comment");
-    expect(minors.r.verdict.reasons).toContain("verifier-missing");
+  test("the verifier checks everything that will be posted, minors included, in one run", async () => {
+    const asked: string[] = [];
+    const minors = await review("lean", (req) => {
+      if (isVerifier(req)) {
+        asked.push(req.prompt);
+        return verifyAll(req);
+      }
+      return req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("minor", "correctness"), finding("nit", "tests")] }) : JSON.stringify({ findings: [] });
+    });
+    expect(minors.h.prompts).toHaveLength(3);
+    expect(asked).toHaveLength(1);
+    expect(minors.r.verifier).toMatchObject({ ran: true, ok: true });
+    expect(minors.r.findings.every((f) => f.verification?.action === "confirm")).toBe(true);
 
     const major = await review("lean", (req) => (isVerifier(req) ? verifyAll(req) : req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("blocker", "correctness")] }) : JSON.stringify({ findings: [] })));
     expect(major.h.prompts).toHaveLength(3);
@@ -110,9 +115,26 @@ describe("lean review", () => {
     expect(major.r.verdict.event).toBe("request_changes");
   }, 60_000);
 
+  test("only nits past the cap go out unverified, and then the verifier is skipped on purpose", async () => {
+    const nits = await review("lean", (req) => (isVerifier(req) ? verifyAll(req) : req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("nit", "correctness")] }) : JSON.stringify({ findings: [] })), { maxNits: 0 });
+    expect(nits.h.prompts).toHaveLength(2);
+    expect(nits.r.verifier).toMatchObject({ ran: false, skipped: true });
+    expect(nits.r.findings).toHaveLength(1);
+    // Unverified: never an approval, even when the policy would allow one.
+    expect(nits.r.verdict.event).toBe("comment");
+    expect(nits.r.verdict.reasons).toContain("verifier-missing");
+  }, 60_000);
+
+  test("a finding that says its author didn't look is dropped by code and counted as no evidence", async () => {
+    const guess = { ...finding("minor", "tests"), body: "I couldn't run grep over the tests folder, so this may be untested." };
+    const { r } = await review("lean", (req) => (isVerifier(req) ? verifyAll(req) : req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [guess, finding("minor", "correctness")] }) : JSON.stringify({ findings: [] })));
+    expect(r.findings).toHaveLength(1);
+    expect(r.droppedByEvidence).toBe(1);
+  }, 60_000);
+
   test("an unverified blocker is never an approval, and a request for changes needs the verifier when the policy says so", async () => {
-    const policy = { requestChangesAt: "minor" as const, requireVerifier: true, allowApprove: true };
-    const { r } = await review("lean", (req) => (req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("minor", "correctness")] }) : JSON.stringify({ findings: [] })), { policy });
+    const policy = { requestChangesAt: "nit" as const, requireVerifier: true, allowApprove: true };
+    const { r } = await review("lean", (req) => (req.prompt.includes('Lens "correctness"') ? JSON.stringify({ findings: [finding("nit", "correctness")] }) : JSON.stringify({ findings: [] })), { policy, maxNits: 0 });
     expect(r.verifier.ran).toBe(false);
     expect(r.verdict.event).toBe("comment");
     expect(r.verdict.reasons).toContain("unverified-blockers");

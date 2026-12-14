@@ -24,6 +24,8 @@ export interface ReviewKnobs {
   /** What was changed about the icons and names in posts (see review.labels). */
   labels: LabelOverrides;
   maxNits: number;
+  /** At most this many minors get their own comment; the rest are listed in the summary. */
+  maxMinors: number;
   /** Whether the verifier runs at all. */
   verifier: boolean;
   /** Unset: the profile decides (lean and solo check only serious findings). */
@@ -50,6 +52,7 @@ export interface RepoReviewKnobs {
   severityStyle?: SeverityStyle;
   labels?: LabelOverrides;
   maxNits?: number;
+  maxMinors?: number;
   verify?: boolean;
   verifyScope?: VerifyScope;
   deltaFirst?: boolean;
@@ -63,7 +66,7 @@ export interface RepoReviewKnobs {
 /** What a plan means for one repository's review settings. */
 function planKnobs(goals: GoalSpec): RepoReviewKnobs {
   const p = planFromGoals(goals);
-  return { profile: p.profile, lenses: p.lenses, maxNits: p.maxNits, verify: p.verifier, verifierRaise: p.verifierRaise, verifyScope: p.verifyScope, deltaFirst: p.deltaFirst, context: p.context, threads: p.threads };
+  return { profile: p.profile, lenses: p.lenses, maxNits: p.maxNits, maxMinors: p.maxMinors, verify: p.verifier, verifierRaise: p.verifierRaise, verifyScope: p.verifyScope, deltaFirst: p.deltaFirst, context: p.context, threads: p.threads };
 }
 
 /** The repository's own values over its plan's; thread limits merge one by one. */
@@ -95,6 +98,7 @@ export function resolveReview(global: ReviewKnobs, own: RepoReviewKnobs = {}): R
     severityStyle: repo.severityStyle ?? global.severityStyle,
     labels: mergeLabels(global.labels, repo.labels),
     maxNits: repo.maxNits ?? global.maxNits,
+    maxMinors: repo.maxMinors ?? global.maxMinors,
     verifier: repo.verify ?? global.verifier,
     verifyScope: repo.verifyScope ?? global.verifyScope,
     deltaFirst: repo.deltaFirst ?? global.deltaFirst,

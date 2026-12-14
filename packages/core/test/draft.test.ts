@@ -127,7 +127,7 @@ describe("repo reset", () => {
   test("the request gives every follow-global value back as null and every other as the default", () => {
     const body = repoResetBody(DEFAULTS) as { review: Record<string, unknown>; attend: Record<string, unknown> };
     expect(body.review).toMatchObject({ mode: "inbox", authors: "others", reviewDrafts: false, reviewBots: false, baseBranches: [], trigger: null, askLabel: null, ci: null, conflicts: null, allowApprove: null, requestSelf: null, severityStyle: null, labels: null });
-    expect(body.review.tune).toEqual({ profile: null, lenses: null, verify: null, verifierRaise: null, verifyScope: null, deltaFirst: null, context: null, maxNits: null, threads: null, goals: null });
+    expect(body.review.tune).toEqual({ profile: null, lenses: null, verify: null, verifierRaise: null, verifyScope: null, deltaFirst: null, context: null, maxNits: null, maxMinors: null, threads: null, goals: null });
     expect(body.attend).toMatchObject({ mode: "off", fromCrew: false, protectedFiles: "approve", decide: "own", autonomy: "standard", reReview: true, reReviewWho: "commented", autoMerge: null });
   });
 });
