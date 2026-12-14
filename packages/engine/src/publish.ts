@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   countChecks,
+  guidelinesToMention,
   makeMarker,
   parseMarker,
   parseUnifiedDiff,
@@ -188,7 +189,12 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const uncovered = unreviewedFiles(report.lenses);
   if (uncovered.length) notes.push(t.t("post.notCovered", { files: uncovered.map((f) => `\`${f}\``).join(", ") }));
   if (report.reviewGuide) notes.push(t.t("post.reviewGuide", { file: `\`${report.reviewGuide}\`` }));
-  if (report.guidelinesCut?.length) notes.push(t.t("post.guidelinesCut", { files: report.guidelinesCut.map((f) => `\`${f}\``).join(", ") }));
+  // The full list stays in the local log; the post names only the cut rules that mattered (see guidelinesToMention).
+  const cutThatMatter = guidelinesToMention(report.guidelinesCut ?? [], report.reviewGuide, [
+    ...report.findings.flatMap((f) => [f.title, f.body, f.evidence, f.scenario, f.suggestion]),
+    ...(report.checks ?? []).flatMap((c) => [c.text, c.source, c.evidence]),
+  ].filter((x): x is string => !!x));
+  if (cutThatMatter.length) notes.push(t.t("post.guidelinesCut", { files: cutThatMatter.map((f) => `\`${f}\``).join(", ") }));
   const minified = (report.omitted ?? []).filter((f) => f.reason === "minified");
   const cut = (report.omitted ?? []).filter((f) => f.reason === "cut");
   if (minified.length) notes.push(t.t("post.leftOut", { files: minified.map((f) => `\`${f.path}\``).join(", ") }));

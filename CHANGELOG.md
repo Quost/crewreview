@@ -4,6 +4,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Changed
+
+- **Project rules are fitted by section, and the post says "rules read in part" only when it matters.** A long
+  `AGENTS.md` or steering file used to lose its tail. Now it is split at its headings: the sections that mention the
+  changed paths, file types or words come first, then the rest in order while room lasts. Only whole sections are cut,
+  and `guidelines.md` lists the headings left out so a lens knows what to open in `./head/`. Files without headings are
+  cut as before. The posted review names a cut rules file only when a finding or rule check cites it, or when the
+  review guide itself was cut; the local report still lists every cut.
+
 ## 0.35.0 — 2026-12-09
 
 ### Added

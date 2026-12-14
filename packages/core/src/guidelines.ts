@@ -14,14 +14,126 @@ export interface GuidelineRoom {
 /** Room for a long AGENTS.md and a few more files, still a small part of what a lens reads. */
 export const GUIDELINE_ROOM: GuidelineRoom = { perFile: 60_000, total: 120_000 };
 
+/** Words too common in paths to say anything about what a change is about. */
+const GENERIC_WORDS = new Set(["src", "lib", "libs", "test", "tests", "spec", "specs", "index", "main", "mod", "app", "apps", "packages", "package", "dist", "build", "docs", "doc", "internal", "utils", "util", "common", "shared", "core", "file", "files", "type", "types", "readme", "json", "yaml", "yml", "lock"]);
+
 /**
- * Which rules fit, in the order given (the ones a project names first matter most). A file over its room is cut and
- * the cut is marked; once the total is used up, the rest is left out. Both are named in `cut`, so the review can
- * say it didn't read every rule.
+ * What a change is about, from its paths: the folders and file names (split at dashes, dots, underscores and
+ * camelCase, short and generic words dropped) as words, and the extensions as ".ext". Lowercase, no repeats, in the
+ * order first seen. Pure, so the same diff always ranks the same sections first.
  */
-export function fitGuidelines(docs: readonly GuidelineDoc[], room: GuidelineRoom = GUIDELINE_ROOM): { included: GuidelineDoc[]; cut: string[] } {
+export function guidelineFocus(changedPaths: readonly string[]): { paths: string[]; words: string[]; extensions: string[] } {
+  const paths = [...new Set(changedPaths.map((p) => p.toLowerCase()))];
+  const words = new Set<string>();
+  const extensions = new Set<string>();
+  for (const p of changedPaths) {
+    const base = p.slice(p.lastIndexOf("/") + 1);
+    const dot = base.lastIndexOf(".");
+    if (dot > 0 && dot < base.length - 1) extensions.add(base.slice(dot).toLowerCase());
+    for (const seg of p.split("/")) {
+      const stem = seg.includes(".") && seg === base ? seg.slice(0, seg.lastIndexOf(".")) : seg;
+      for (const w of stem.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/)) {
+        const lw = w.toLowerCase();
+        if (lw.length >= 4 && !GENERIC_WORDS.has(lw) && !/^\d+$/.test(lw)) words.add(lw);
+      }
+    }
+  }
+  return { paths, words: [...words], extensions: [...extensions] };
+}
+
+/**
+ * How much a section of rules is about the change: a named path counts most, then a domain word, then an extension.
+ * Each distinct hit counts once, so a long section doesn't win by repeating itself.
+ */
+export function scoreSection(text: string, focus: ReturnType<typeof guidelineFocus>): number {
+  const t = text.toLowerCase();
+  let score = 0;
+  for (const p of focus.paths) if (t.includes(p)) score += 5;
+  for (const w of focus.words) if (new RegExp(`(^|[^a-z0-9])${w}`).test(t)) score += 2;
+  for (const e of focus.extensions) if (new RegExp(`(^|[^a-z0-9])${e.replace(".", "\\.")}([^a-z0-9]|$)`).test(t)) score += 1;
+  return score;
+}
+
+export interface GuidelineSection {
+  /** The heading line, "" for what comes before the first one. */
+  heading: string;
+  text: string;
+}
+
+/**
+ * Split a markdown file into sections at its headings (never inside a code fence). The level is the shallowest one
+ * with at least two headings, so a file with one title and several `##` parts splits at `##`. What comes before the
+ * first heading of that level is the first section, with an empty heading. No such level: one section, the whole text.
+ */
+export function splitSections(text: string): GuidelineSection[] {
+  const lines = text.split("\n");
+  let fence = "";
+  const heads: { i: number; level: number }[] = [];
+  lines.forEach((line, i) => {
+    const f = /^\s*(```+|~~~+)/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = "";
+      return;
+    }
+    if (fence) return;
+    const m = /^(#{1,6})\s+\S/.exec(line);
+    if (m) heads.push({ i, level: m[1]!.length });
+  });
+  let level = 0;
+  for (let l = 1; l <= 6 && !level; l++) if (heads.filter((h) => h.level === l).length >= 2) level = l;
+  if (!level) return [{ heading: "", text }];
+  const at = heads.filter((h) => h.level === level).map((h) => h.i);
+  const out: GuidelineSection[] = [];
+  if (at[0]! > 0) out.push({ heading: "", text: lines.slice(0, at[0]).join("\n") });
+  at.forEach((from, k) => out.push({ heading: lines[from]!.trim(), text: lines.slice(from, at[k + 1] ?? lines.length).join("\n") }));
+  return out;
+}
+
+/** One file in `room` characters: whole sections, those about the change first, the left-out headings named. Null when it can't be done by section. */
+function fitBySection(text: string, room: number, focus: ReturnType<typeof guidelineFocus>, path: string): string | null {
+  const sections = splitSections(text);
+  if (sections.length < 2) return null;
+  const named = sections.filter((s) => s.heading);
+  // Room for the closing note, however many headings it ends up naming.
+  const reserve = 160 + path.length + named.reduce((n, s) => n + s.heading.length + 4, 0);
+  const budget = room - reserve;
+  const kept = new Set<number>();
+  let used = 0;
+  // What comes before the first heading (the title, the gist) always goes first.
+  sections.forEach((s, i) => {
+    if (!s.heading && s.text.trim() && s.text.length <= budget) {
+      kept.add(i);
+      used += s.text.length + 1;
+    }
+  });
+  const order = sections
+    .map((s, i) => ({ i, score: s.heading ? scoreSection(s.text, focus) : -1 }))
+    .filter((x) => x.score >= 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i);
+  for (const { i } of order) {
+    const len = sections[i]!.text.length + 1;
+    if (used + len <= budget) {
+      kept.add(i);
+      used += len;
+    }
+  }
+  if (![...kept].some((i) => sections[i]!.heading)) return null;
+  const left = sections.filter((s, i) => s.heading && !kept.has(i)).map((s) => s.heading);
+  const body = sections.filter((_, i) => kept.has(i)).map((s) => s.text.trimEnd()).join("\n\n");
+  return `${body}\n\n[… sections left out to fit (read them in ./head/${path}): ${left.join(" | ")}]`;
+}
+
+/**
+ * Which rules fit, in the order given (the ones a project names first matter most). A file over its room keeps whole
+ * sections, those that mention the changed paths, extensions or words first and the rest in order while room lasts,
+ * and names the headings it left out; a file without headings is cut at the room and the cut is marked. Once the
+ * total is used up, the rest of the files are left out. Every cut file is named in `cut`.
+ */
+export function fitGuidelines(docs: readonly GuidelineDoc[], room: GuidelineRoom = GUIDELINE_ROOM, changedPaths: readonly string[] = []): { included: GuidelineDoc[]; cut: string[] } {
   const included: GuidelineDoc[] = [];
   const cut: string[] = [];
+  const focus = guidelineFocus(changedPaths);
   let left = room.total;
   for (const d of docs) {
     const text = d.text.trim();
@@ -32,15 +144,26 @@ export function fitGuidelines(docs: readonly GuidelineDoc[], room: GuidelineRoom
       continue;
     }
     if (text.length > fits) {
-      included.push({ path: d.path, text: `${text.slice(0, fits)}\n\n[… cut at ${fits} of ${text.length} characters]` });
+      const bySection = fitBySection(text, fits, focus, d.path);
+      const out = bySection ?? `${text.slice(0, fits)}\n\n[… cut at ${fits} of ${text.length} characters]`;
+      included.push({ path: d.path, text: out });
       cut.push(d.path);
-      left -= fits;
+      left -= Math.min(fits, out.length);
     } else {
       included.push({ path: d.path, text });
       left -= text.length;
     }
   }
   return { included, cut };
+}
+
+/**
+ * Which cut rules the post should mention: the review guide when it was cut (it steers every lens), and a cut rules
+ * file only when a finding or a rule check cites it by path. A cut that nothing depended on stays in the local log.
+ */
+export function guidelinesToMention(cut: readonly string[], reviewGuide: string | undefined, cited: readonly string[]): string[] {
+  const text = cited.join("\n");
+  return cut.filter((f) => f === reviewGuide || text.includes(f));
 }
 
 /**
