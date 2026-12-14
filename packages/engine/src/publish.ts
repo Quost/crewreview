@@ -31,6 +31,10 @@ export interface PostStyle {
   labels?: LabelOverrides;
   /** At most this many nits go inline; the rest are listed in the summary, in one place. */
   maxNits: number;
+  /** Minors past this many are listed in the summary. Unset: no limit. */
+  maxMinors?: number;
+  /** Ask low-confidence findings nobody confirmed as questions (review.askUnconfirmed). Off: leave them out. */
+  askUnconfirmed?: boolean;
   /** Limits on inline threads beyond the nit cap. Unset: no limit. */
   threads?: ThreadCaps;
 }
@@ -103,6 +107,10 @@ export function leftOutLine(l: LeftOut, t: Translator, L: Labeler = labelerFor(t
       const severities = (l.severities ?? []).map((s) => `${s.count} ${t.t(`severity.${s.severity}`)}`).join(", ");
       return t.tp("post.overThreadCap", l.count, { severities });
     }
+    case "over-minor-cap":
+      return t.tp("post.overMinorCap", l.count, { cap: l.cap ?? 0 });
+    case "unconfirmed":
+      return t.tp("post.droppedUnconfirmed", l.count);
     case "no-evidence":
       return t.tp("post.droppedNoEvidence", l.count);
     case "unread":
@@ -158,10 +166,12 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const lines = new Map(diff.map((f) => [f.path, f.rightLines]));
   const files = new Map(diff.map((f) => [f.path, f]));
   // Decided in core: what gets its own comment, what is asked, what is only listed, and what is left out and why.
-  const { posted, unconfirmed, extraNits, stillOpen, leftOut } = planPost({
+  const { posted, unconfirmed, extraNits, extraMinors, stillOpen, leftOut } = planPost({
     findings: report.findings,
     repeated: report.repeated ?? [],
     maxNits: style.maxNits,
+    maxMinors: style.maxMinors,
+    askUnconfirmed: style.askUnconfirmed,
     caps: style.threads,
     verifierDropped: report.verifier.dropped.length,
     droppedByEvidence: report.droppedByEvidence ?? 0,
@@ -236,6 +246,11 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   if (extraNits.length) {
     body.push("", `<details><summary>${t.tp("post.moreNits", extraNits.length)}</summary>`, "");
     for (const f of extraNits) body.push(`- ${L.severity("nit").icon} \`${f.path}:${f.line}\` ${f.title}`);
+    body.push("", "</details>");
+  }
+  if (extraMinors.length) {
+    body.push("", `<details><summary>${t.tp("post.moreMinors", extraMinors.length)}</summary>`, "");
+    for (const f of extraMinors) body.push(`- ${L.severity("minor").icon} \`${f.path}:${f.line}\` ${f.title}`);
     body.push("", "</details>");
   }
   if (outside.length) {

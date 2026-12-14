@@ -269,6 +269,10 @@ export const ConfigSchema = z
         requestSelf: z.enum(REQUEST_SELF).default("off"),
         /** At most this many nits go inline; the rest are listed in one line of the summary. */
         maxNits: z.number().int().min(0).default(5),
+        /** At most this many minors go inline; the rest are listed in one line of the summary. Blockers and majors are never capped. */
+        maxMinors: z.number().int().min(0).default(5),
+        /** Ask low-confidence findings the verifier didn't confirm as questions in the summary. Off: they are left out and counted. */
+        askUnconfirmed: z.boolean().default(false),
         /** Language the agents write findings in. Unset: the interface language. */
         commentLanguage: z.string().optional(),
         policy: z

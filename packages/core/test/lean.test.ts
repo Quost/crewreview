@@ -82,9 +82,10 @@ describe("planVerifier", () => {
   test("no findings: nothing to verify, counts as verified, in every profile", () => {
     for (const profile of REVIEW_PROFILES) expect(planVerifier({ enabled: true, profile, findings: [] })).toEqual({ run: false, verified: true });
   });
-  test("lean and solo skip it for minors and nits, and leave them unverified", () => {
+  test("lean and solo check what will be posted, minors included, and skip only nits past the cap", () => {
     for (const profile of ["lean", "solo"] as const) {
-      expect(planVerifier({ enabled: true, profile, findings: [f("minor"), f("nit")] })).toEqual({ run: false, verified: false });
+      expect(planVerifier({ enabled: true, profile, findings: [f("minor"), f("nit")] })).toEqual({ run: true, verified: false });
+      expect(planVerifier({ enabled: true, profile, maxNits: 0, findings: [f("nit"), f("nit")] })).toEqual({ run: false, verified: false });
       expect(planVerifier({ enabled: true, profile, findings: [f("nit"), f("major")] }).run).toBe(true);
       expect(planVerifier({ enabled: true, profile, findings: [f("blocker")] }).run).toBe(true);
     }
@@ -95,7 +96,7 @@ describe("planVerifier", () => {
 });
 
 describe("profiles", () => {
-  const global = { profile: "standard" as const, lenses: ALL, verifierRaise: true, policy: { allowApprove: true } as never, severityStyle: "crewreview" as const, labels: {}, maxNits: 5, verifier: true, context: "full" as const, threads: {} };
+  const global = { profile: "standard" as const, lenses: ALL, verifierRaise: true, policy: { allowApprove: true } as never, severityStyle: "crewreview" as const, labels: {}, maxNits: 5, maxMinors: 3, verifier: true, context: "full" as const, threads: {} };
   test("lean and solo are profiles and keep every lens and the verifier's settings", () => {
     for (const profile of ["lean", "solo"] as const) {
       const k = resolveReview(global, { profile });

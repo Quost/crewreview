@@ -78,3 +78,39 @@ export function unreadFindings(findings: readonly Finding[], uncovered: readonly
   const kept = findings.filter((f) => !unread.has(f.path));
   return { kept, dropped: findings.length - kept.length };
 }
+
+/**
+ * First-person admissions that the lens did not look: "I couldn't run grep", "I didn't open the tests folder", "não
+ * consegui rodar", "no pude abrir", "konnte nicht öffnen", "我没有打开". Written as first person on purpose, so a finding
+ * that describes the code ("the handler doesn't open the file") is not mistaken for one. Lowercase text is matched.
+ */
+const NOT_LOOKED: readonly RegExp[] = [
+  // English
+  /\b(?:i|we)\s+(?:could\s?n[o']?t|can\s?n[o']?t|did\s?n[o']?t|do\s?n[o']?t|have\s?n[o']?t|has\s?n[o']?t|never|was\s?n[o']?t able to|was unable to|am unable to|am not able to|were unable to)\s+(?:actually\s+|really\s+|fully\s+)?(?:run|ran|execute|open|opened|read|search|searched|grep|check|checked|look|looked|inspect|inspected|verify|verified|access|browse|find)\b/,
+  /\b(?:could\s?n[o']?t|unable to|not able to|failed to)\s+(?:run|execute)\s+(?:the\s+|a\s+|any\s+)?(?:grep|rg|ripgrep|search|find|glob|tests?|command|shell)\b/,
+  // Portuguese (first-person past: "não consegui rodar", "não abri")
+  /\bn[ãa]o\s+(?:consegui|pude|cheguei a)\s+(?:rodar|executar|abrir|ler|verificar|procurar|buscar|acessar|checar|conferir|pesquisar)/,
+  /\bn[ãa]o\s+(?:abri|li|rodei|executei|verifiquei|procurei|busquei|chequei|conferi|pesquisei|olhei)\b/,
+  // Spanish
+  /\bno\s+(?:pude|logr[ée]|he podido|puedo)\s+(?:ejecutar|correr|abrir|leer|buscar|verificar|comprobar|acceder|revisar)/,
+  /\bno\s+(?:abr[ií]|le[ií]|ejecut[ée]|busqu[ée]|verifiqu[ée]|comprob[ée]|mir[ée]|revis[ée])\b/,
+  // German
+  /\b(?:konnte|kann)\s+(?:\S+\s+){0,3}?nicht\s+(?:ausf[üu]hren|[öo]ffnen|lesen|durchsuchen|pr[üu]fen|suchen|zugreifen|nachsehen)/,
+  /\bhabe\s+(?:\S+\s+){0,3}?nicht\s+(?:ge[öo]ffnet|gelesen|ausgef[üu]hrt|gesucht|gepr[üu]ft|nachgesehen|durchsucht)/,
+  // Chinese: the first person is part of the phrase, so "没有检查返回值" about code does not match
+  /我(?:没有|没|未|无法|不能|没能|未能)(?:能够)?(?:运行|执行|打开|阅读|读取|搜索|检索|检查|查看|查找|核实)/,
+];
+
+/** Whether a finding's own words say its author did not look (and so could not back what it claims). */
+export function selfReportsNotLooking(f: Pick<Finding, "title" | "body">): boolean {
+  const text = `${f.title}\n${f.body}`.toLowerCase().replace(/[‘’ʼ`]/g, "'");
+  return NOT_LOOKED.some((re) => re.test(text));
+}
+
+/** Drops findings that admit they didn't look. They count as no evidence: nothing they say was checked by their author. */
+export function dropSelfReported<T extends Pick<Finding, "title" | "body">>(findings: readonly T[]): { kept: T[]; dropped: T[] } {
+  const kept: T[] = [];
+  const dropped: T[] = [];
+  for (const f of findings) (selfReportsNotLooking(f) ? dropped : kept).push(f);
+  return { kept, dropped };
+}

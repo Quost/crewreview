@@ -5,6 +5,9 @@ import {
   applyVerifier,
   groupLenses,
   planVerifier,
+  profileVerifyScope,
+  findingsToVerify,
+  dropSelfReported,
   splitByLens,
   type LensGroup,
   type ReviewProfile,
@@ -339,9 +342,11 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     return group.lenses.map((id, n): LensResult => {
       const raw: Finding[] = (byLens.get(id) ?? []).map((f, i) => ({ ...f, id: `${id}-${i}`, lens: id, lenses: [id] }));
       const ev = checkEvidence(raw, oracle);
-      droppedByEvidence += ev.dropped.length;
+      // A finding that says its author didn't look (couldn't run grep, didn't open the folder) is dropped by code too.
+      const looked = dropSelfReported(ev.kept);
+      droppedByEvidence += ev.dropped.length + looked.dropped.length;
       // A lens can't speak for a file it says it didn't review: decided here, not left to the model.
-      const unread = unreadFindings(requireScenario(ev.kept), parsed.uncovered);
+      const unread = unreadFindings(requireScenario(looked.kept), parsed.uncovered);
       droppedUnread += unread.dropped;
       return {
         lens: id,
@@ -372,11 +377,13 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
   let findings = sortFindings(dedupeFindings(results.flatMap((r) => r.findings))).map((f, i) => ({ ...f, id: `F${i + 1}` }));
 
   const verifier: VerifierSummary = { ran: false, dropped: [], downgraded: 0 };
-  const plan = planVerifier({ enabled: o.config.review.verifier, profile, scope: o.config.review.verifyScope, findings });
+  const plan = planVerifier({ enabled: o.config.review.verifier, profile, scope: o.config.review.verifyScope, maxNits: o.config.review.maxNits, findings });
   if (plan.run) {
+    // Everything that becomes a thread goes to the verifier in one run; only nits past the cap stay out of it.
+    const toVerify = findingsToVerify(findings, o.config.review.verifyScope ?? profileVerifyScope(profile), o.config.review.maxNits);
     await writeFile(
       join(ctx.ctxDir, "findings.json"),
-      JSON.stringify(findings.map(({ id, path, line, endLine, severity, title, body, evidence, scenario, lenses: l }) => ({ id, path, line, endLine, severity, title, body, evidence, scenario, lenses: l })), null, 2),
+      JSON.stringify(toVerify.map(({ id, path, line, endLine, severity, title, body, evidence, scenario, lenses: l }) => ({ id, path, line, endLine, severity, title, body, evidence, scenario, lenses: l })), null, 2),
     );
     const tried: string[] = [];
     let ran: Awaited<ReturnType<Harness["run"]>> | undefined;
@@ -439,7 +446,7 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     verifier.ran = true;
     verifier.ok = true;
   } else if (o.config.review.verifier) {
-    // Findings were left unverified on purpose (lean and solo check only blocker and major): the verdict treats it
+    // Findings were left unverified on purpose (lean and solo skip nits past the cap): the verdict treats it
     // as a verifier that didn't run, so such a review never approves and never requests changes it can't back.
     verifier.skipped = true;
   }

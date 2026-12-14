@@ -1439,9 +1439,9 @@
   "web.goals.knob.verifierRaise": "允许复核提高严重程度",
   "web.goals.knob.verifierRaise.help": "当第二个代理能指出影响时，可以把发现判定得更严重。关闭后只能确认、降级或剔除。",
   "web.goals.knob.verifyScope": "复核哪些发现",
-  "web.goals.knob.verifyScope.help": "只复核阻断和重要问题：复核次数约减半，但次要评论不经复核发出，团队也不会自动批准。",
+  "web.goals.knob.verifyScope.help": "所有将有评论的发现（含次要问题）在一次运行中复核；只有超出上限的细节不经复核发出。比复核全部略省。",
   "web.goals.scope.all": "所有发现",
-  "web.goals.scope.serious": "仅阻断和重要问题",
+  "web.goals.scope.serious": "所有会有评论的发现（不含超出上限的细节）",
   "web.goals.knob.deltaFirst": "再次审查从变更部分开始",
   "web.goals.knob.deltaFirst.help": "推送后，代理只关注新的变更而不重读全部内容：再次审查约便宜 60%，但可能漏掉只与旧代码一起出现的问题。这样的审查从不批准：本应批准时，同一提交会紧接着再做一次完整审查，只有它才能批准（成本约多四分之一）。",
   "web.goals.knob.context": "每个代理的上下文",
@@ -1502,5 +1502,11 @@
   "stats.quality.droppedUnread": "因文件未读丢弃",
   "stats.quality.empty": "此时间段内没有带报告的审查。",
   "stats.quality.note": "占比的分母是报告可读的审查，无论是否已发布。在写出报告前就中止的审查计入失败的审查，不在此处。作者拒绝或未回复的发现目前尚未记录，因此不显示。",
-  "stats.quality.perRepo": "按仓库"
+  "stats.quality.perRepo": "按仓库",
+  "post.overMinorCap.other": "有 {count} 个次要问题超出每次审查 {cap} 个的上限，列在下面而不是对应的行上。",
+  "post.moreMinors.one": "还有 {count} 个次要问题，列在这里",
+  "post.moreMinors.other": "还有 {count} 个次要问题，列在这里",
+  "post.droppedUnconfirmed.other": "有 {count} 条意见被略去：置信度低，且验证者未予确认。",
+  "web.goals.knob.maxMinors": "有单独评论的次要问题（上限）",
+  "web.goals.knob.maxMinors.help": "有多少个次要问题会在对应行上评论；其余的统一列在摘要中。阻断和重要问题永远不设上限。"
 }

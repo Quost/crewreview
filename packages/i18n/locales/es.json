@@ -1464,9 +1464,9 @@
   "web.goals.knob.verifierRaise": "Dejar que la comprobación suba la gravedad",
   "web.goals.knob.verifierRaise.help": "El segundo agente puede considerar un hallazgo más grave cuando puede señalar el impacto. Desactivado: solo puede confirmar, rebajar o descartar.",
   "web.goals.knob.verifyScope": "Qué se comprueba",
-  "web.goals.knob.verifyScope.help": "Solo bloqueantes y graves: más o menos la mitad de las comprobaciones, pero los comentarios menores salen sin comprobar y el equipo no aprobará por su cuenta.",
+  "web.goals.knob.verifyScope.help": "Todo lo que va a recibir comentario se comprueba, menores incluidos, en una sola pasada; solo los detalles por encima del límite salen sin comprobar. Algo más barato que comprobarlo todo.",
   "web.goals.scope.all": "Todos los hallazgos",
-  "web.goals.scope.serious": "Solo bloqueantes y graves",
+  "web.goals.scope.serious": "Todo lo que recibe comentario (no los detalles sobre el límite)",
   "web.goals.knob.deltaFirst": "Las revisiones nuevas parten de lo que cambió",
   "web.goals.knob.deltaFirst.help": "Tras un push, los agentes se centran en los cambios nuevos en lugar de leerlo todo de nuevo: una re-revisión cuesta un 60% menos, pero puede pasar por alto problemas que solo aparecen junto con código antiguo. Esa revisión nunca aprueba: cuando lo haría, el mismo commit recibe enseguida una revisión completa, y solo esa puede aprobar (aproximadamente un cuarto más de coste).",
   "web.goals.knob.context": "Contexto por agente",
@@ -1528,5 +1528,13 @@
   "stats.quality.droppedUnread": "Descartados, archivo sin leer",
   "stats.quality.empty": "Ninguna revisión con informe en este período.",
   "stats.quality.note": "Los porcentajes son de las revisiones cuyo informe se pudo leer, se hayan publicado o no. Una revisión que se detuvo antes de escribir el informe cuenta en revisiones fallidas, no aquí. Los hallazgos que el autor rechazó o dejó sin respuesta aún no se registran, así que no se muestran.",
-  "stats.quality.perRepo": "Por repositorio"
+  "stats.quality.perRepo": "Por repositorio",
+  "post.overMinorCap.one": "{count} problema menor por encima del límite de {cap} por revisión se lista abajo en lugar de en su línea.",
+  "post.overMinorCap.other": "{count} problemas menores por encima del límite de {cap} por revisión se listan abajo en lugar de en sus líneas.",
+  "post.moreMinors.one": "{count} problema menor más, listado aquí",
+  "post.moreMinors.other": "{count} problemas menores más, listados aquí",
+  "post.droppedUnconfirmed.one": "{count} hallazgo quedó fuera: poca confianza, y el verificador no lo confirmó.",
+  "post.droppedUnconfirmed.other": "{count} hallazgos quedaron fuera: poca confianza, y el verificador no los confirmó.",
+  "web.goals.knob.maxMinors": "Problemas menores con comentario propio (límite)",
+  "web.goals.knob.maxMinors.help": "Cuántos hallazgos menores reciben comentario en su línea; el resto se lista junto en el resumen. Los bloqueantes y graves nunca tienen límite."
 }

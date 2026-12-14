@@ -368,6 +368,8 @@ trigger = "all"               # or "asked": only review requests for the crew's 
 askLabel = "crewreview"       # the label that asks for a review when trigger = "asked"
 lenses = ["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"]
 commentLanguage = "en"        # language the agents write findings in
+maxMinors = 3                 # minors past this many are listed in one summary line (blockers and majors are never capped)
+askUnconfirmed = false        # true: low-confidence findings nobody confirmed are asked as questions; false: left out and counted
 
 [review.policy]
 requestChangesAt = "blocker"

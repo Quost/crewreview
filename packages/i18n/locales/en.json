@@ -1464,9 +1464,9 @@
   "web.goals.knob.verifierRaise": "Let the double-check raise severity",
   "web.goals.knob.verifierRaise.help": "The second agent may call a finding more serious when it can point to the impact. Off: it can only confirm, lower or drop a finding.",
   "web.goals.knob.verifyScope": "What gets double-checked",
-  "web.goals.knob.verifyScope.help": "Only blockers and majors: about half as many double-check runs, but minor comments go out unchecked and the crew will not approve on its own.",
+  "web.goals.knob.verifyScope.help": "Everything that will get a comment is double-checked, minors included, in one run; only nits past the cap go out unchecked. A little cheaper than checking every finding.",
   "web.goals.scope.all": "Every finding",
-  "web.goals.scope.serious": "Only blockers and majors",
+  "web.goals.scope.serious": "Everything that gets a comment (not nits past the cap)",
   "web.goals.knob.deltaFirst": "Re-reviews start from what changed",
   "web.goals.knob.deltaFirst.help": "After a push, agents focus on the new changes instead of reading everything again: a re-review costs about 60% less, but may miss problems that only appear together with old code. Such a review never approves: when it would have, the same commit gets one full review right after, and approval can only come from that one (about a quarter more on top).",
   "web.goals.knob.context": "Context per agent",
@@ -1528,5 +1528,13 @@
   "stats.quality.droppedUnread": "Dropped, file unread",
   "stats.quality.empty": "No review with a report in this period.",
   "stats.quality.note": "Shares are of the reviews whose report could be read, whether or not they were posted. A review that stopped before writing a report is counted under failed reviews, not here. Findings the author declined or left unanswered are not recorded yet, so they are not shown.",
-  "stats.quality.perRepo": "Per repository"
+  "stats.quality.perRepo": "Per repository",
+  "post.overMinorCap.one": "{count} minor past the limit of {cap} per review is listed below instead of on its line.",
+  "post.overMinorCap.other": "{count} minors past the limit of {cap} per review are listed below instead of on their lines.",
+  "post.moreMinors.one": "{count} more minor, listed here",
+  "post.moreMinors.other": "{count} more minors, listed here",
+  "post.droppedUnconfirmed.one": "{count} finding was left out: low confidence, and the verifier did not confirm it.",
+  "post.droppedUnconfirmed.other": "{count} findings were left out: low confidence, and the verifier did not confirm them.",
+  "web.goals.knob.maxMinors": "Minor issues with their own comment (cap)",
+  "web.goals.knob.maxMinors.help": "How many minor findings get a comment on their line; the rest are listed together in the summary. Blockers and majors are never capped."
 }

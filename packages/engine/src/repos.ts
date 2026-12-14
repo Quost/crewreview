@@ -47,6 +47,8 @@ const ReviewSettings = z
     requestSelf: z.enum(REQUEST_SELF).optional(),
     /** At most this many nits inline; the rest listed in the summary. */
     maxNits: z.number().int().min(0).optional(),
+    /** At most this many minors inline; the rest listed in the summary. */
+    maxMinors: z.number().int().min(0).optional(),
     /** Simple mode for this repository: a preset and/or steps 0 to 4. Its own values below win over what these derive. */
     goals: z
       .object({
@@ -76,7 +78,7 @@ const ReviewSettings = z
   .strict();
 
 /** The review knobs a repository may tune (simple and advanced mode): a value sets one, null goes back to the global. */
-export const TUNE_KEYS = ["goals", "profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "threads"] as const;
+export const TUNE_KEYS = ["goals", "profile", "lenses", "verify", "verifierRaise", "verifyScope", "deltaFirst", "context", "maxNits", "maxMinors", "threads"] as const;
 export type TuneKey = (typeof TUNE_KEYS)[number];
 const tuneShape = ReviewSettings.shape;
 export const RepoTuneSchema = z

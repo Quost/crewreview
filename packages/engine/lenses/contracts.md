@@ -12,4 +12,6 @@ Work from ./ctx/callers.md, which lists where each changed function is used:
 - Waiting where someone is waiting: sleeps, retries with backoff or slow synchronous calls on a path a person or a request is blocked on (an HTTP handler, a UI event, a socket callback). Say the worst-case wait and which caller is on that path.
 - Order and repetition: a call that is now retried, reordered or made concurrent, where the callee isn't idempotent or the caller assumes an order.
 
+A claim that nothing calls a function, or that no caller handles a case, cites the search it rests on (pattern, folder, result) beyond what ./ctx/callers.md lists; without it, leave the claim out.
+
 A caller this change didn't touch, that breaks because of what changed, is a problem this change introduces. Don't report uses that only share the name, and don't report what the other lenses cover inside the changed lines themselves.

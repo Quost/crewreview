@@ -141,6 +141,7 @@ export function reviewKnobs(config: Config, repo?: LinkedRepo): ReviewKnobs {
       severityStyle: r.severityStyle,
       labels: r.labels,
       maxNits: r.maxNits,
+      maxMinors: r.maxMinors,
       verifier: r.verifier,
       verifyScope: r.verifyScope,
       deltaFirst: r.deltaFirst,
@@ -158,6 +159,7 @@ export function reviewKnobs(config: Config, repo?: LinkedRepo): ReviewKnobs {
           severityStyle: g.severityStyle,
           labels: g.labels,
           maxNits: g.maxNits,
+          maxMinors: g.maxMinors,
           verify: g.verify,
           verifierRaise: g.verifierRaise,
           verifyScope: g.verifyScope,
@@ -172,8 +174,8 @@ export function reviewKnobs(config: Config, repo?: LinkedRepo): ReviewKnobs {
 
 /** The config a review runs with: the knobs this repository resolved over the global review settings. */
 export function configWithKnobs(config: Config, knobs: ReviewKnobs): Config {
-  const { verifier, verifierRaise, verifyScope, deltaFirst, context } = knobs;
-  return { ...config, review: { ...config.review, verifier: verifier && config.review.verifier, verifierRaise, verifyScope, deltaFirst, context } };
+  const { verifier, verifierRaise, verifyScope, deltaFirst, context, maxNits } = knobs;
+  return { ...config, review: { ...config.review, verifier: verifier && config.review.verifier, verifierRaise, verifyScope, deltaFirst, context, maxNits } };
 }
 
 export function commentTranslator(repo: LinkedRepo, config: Config, ui: Translator): { t: Translator; language: string } {
@@ -360,7 +362,7 @@ async function postClaimed(d: PrDeps, x: PrTarget, row: ReviewRow & { jobDir: st
   }
   const { t } = commentTranslator(x.repo, d.config, d.ui);
   const knobs = reviewKnobs(d.config, x.repo);
-  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, labels: knobs.labels, maxNits: knobs.maxNits, threads: knobs.threads });
+  const rendered = await renderHostReview(report, t, d.version, { severityStyle: knobs.severityStyle, labels: knobs.labels, maxNits: knobs.maxNits, maxMinors: knobs.maxMinors, askUnconfirmed: d.config.review.askUnconfirmed, threads: knobs.threads });
   const poster = x.poster ?? x.host;
   try {
     if ("error" in poster) throw new Error(poster.error);
