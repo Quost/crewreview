@@ -331,7 +331,7 @@ export function editedReport(report: ReviewReport, edits: ReviewEdits | undefine
   // Reviews from the daemon always run every lens; a report says it ran only some through its trust or verdict.
   const partial = Boolean(report.trust?.reasons.includes("some-lenses") || report.verdict.reasons.includes("partial-review"));
   const r = reviseReview(
-    { findings: report.findings, repeated: report.repeated ?? [], lenses: report.lenses, ci: report.target.ci, changedLines: report.changedLines, verifierRan: report.verifier.ran, partial },
+    { findings: report.findings, repeated: report.repeated ?? [], lenses: report.lenses, ci: report.target.ci, ...(report.target.ciFailing ? { ciFailing: report.target.ciFailing } : {}), changedLines: report.changedLines, verifierRan: report.verifier.ran, partial },
     edits,
     knobs.policy,
   );

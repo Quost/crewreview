@@ -122,6 +122,8 @@ export interface ReviseInput {
   repeated: readonly Finding[];
   lenses: readonly LensResult[];
   ci: CiState;
+  /** Names of the checks that failed, when CI is red (they decide merge readiness). */
+  ciFailing?: readonly string[];
   changedLines: number;
   verifierRan: boolean;
   partial: boolean;
@@ -143,7 +145,7 @@ export function reviseReview(i: ReviseInput, edits: ReviewEdits, policy: Verdict
   const applied = applyFindingEdits(i.findings, i.repeated, edits);
   if ("error" in applied) return applied;
   const all = [...applied.findings, ...applied.repeated];
-  const trust = trustLevel({ findings: all, lenses: i.lenses, ci: i.ci, changedLines: i.changedLines, maxChangedLines: policy.approveMaxChangedLines, verifierRan: i.verifierRan, partial: i.partial });
+  const trust = trustLevel({ findings: all, lenses: i.lenses, ci: i.ci, ...(i.ciFailing ? { ciFailing: i.ciFailing } : {}), changedLines: i.changedLines, maxChangedLines: policy.approveMaxChangedLines, verifierRan: i.verifierRan, partial: i.partial });
   const verdict = decideVerdict({ findings: all, lenses: i.lenses, ci: i.ci, changedLines: i.changedLines, verifierRan: i.verifierRan, partial: i.partial, trust }, policy);
   return { ...applied, trust, verdict };
 }

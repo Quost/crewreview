@@ -72,13 +72,17 @@ describe("edits before posting", () => {
     const dropped = reviseReview(base([blocker, nit]), { drop: ["F1"], edit: [] }, approving);
     if ("error" in dropped) throw new Error("unexpected");
     expect(dropped.verdict.event).toBe("approve");
-    expect(dropped.trust.level).toBe("trusted");
+    expect([dropped.trust.level, dropped.trust.merge.level]).toEqual(["trusted", "ready"]);
     expect(dropped.verdict.counts).toEqual({ blocker: 0, major: 0, minor: 0, nit: 1 });
     const noApprove = reviseReview(base([blocker, nit]), { drop: ["F1"], edit: [] }, DEFAULT_POLICY);
     expect("verdict" in noApprove && noApprove.verdict).toMatchObject({ event: "comment", reasons: ["approve-disabled"] });
-    // Raising a nit to blocker requests changes, and the trust says a blocker is open.
+    // Raising a nit to blocker requests changes, and merge readiness says a blocker is open; the review's own
+    // confidence doesn't move.
     const raised = reviseReview(base([nit]), { drop: [], edit: [{ id: "F2", severity: "blocker" }] }, DEFAULT_POLICY);
-    expect("verdict" in raised && [raised.verdict.event, raised.trust.level]).toEqual(["request_changes", "untrusted"]);
+    expect("verdict" in raised && [raised.verdict.event, raised.trust.level, raised.trust.merge]).toEqual(["request_changes", "trusted", { level: "blocked", reasons: ["blocker-open"], failing: [] }]);
+    // A red CI's failing checks reach merge readiness.
+    const red = reviseReview({ ...base([nit]), ci: "red", ciFailing: ["unit tests"] }, { drop: ["F2"], edit: [] }, approving);
+    expect("trust" in red && red.trust.merge).toEqual({ level: "blocked", reasons: ["ci-red"], failing: ["unit tests"] });
     // An already-raised blocker still blocks unless it's dropped too.
     const still = reviseReview(base([nit], [blocker]), { drop: ["F2"], edit: [] }, approving);
     expect("verdict" in still && still.verdict.event).toBe("request_changes");
