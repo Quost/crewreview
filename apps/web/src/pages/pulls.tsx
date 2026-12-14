@@ -1,42 +1,52 @@
-import { Fragment, useState, type ReactNode } from "react";
-import { api, type BlockedItem, type PullItem, type PullsRepo } from "../api.ts";
-import { relative, useT } from "../i18n.ts";
+import { Fragment, type ReactNode } from "react";
+import { ApiError, api, type BlockedItem, type PullItem, type PullsRepo } from "../api.ts";
+import { Card, SectionHead } from "../components/card.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { Pill } from "../components/pill.tsx";
+import { RelativeTime } from "../components/relative-time.tsx";
+import { Empty, ErrorState, Skeleton } from "../components/states.tsx";
+import { useAction, type Action } from "../data/action.ts";
+import { useResource } from "../data/resource.ts";
+import { errorText } from "../errors.ts";
+import { useT } from "../i18n.ts";
 import { statusChips } from "../pull-status.ts";
-import { Card, Empty, ErrorState, ExternalLink, Pill, SectionHead } from "../ui.tsx";
+
+type Act = Action<[id: string, path: string, body?: unknown], unknown>;
+
+/** What the daemon answers when it refuses an action here, each said in words. */
+const PULL_ERRORS = ["busy", "off", "no-token", "not-found", "bad-key", "hands-off", "host"];
 
 /** Your open pull requests the attendant works on: what's waiting on you, and a way to send the crew again. */
-export function PullsPage({ data, error, reload }: { data: PullsRepo[] | undefined; error?: unknown; reload: () => void }) {
+export function PullsPage() {
   const t = useT();
-  const [busy, setBusy] = useState<string | undefined>();
-  const [note, setNote] = useState<string | undefined>();
-
-  const act = async (id: string, path: string, body?: unknown) => {
-    setBusy(id);
-    setNote(undefined);
-    try {
-      await api.post(path, body);
-    } catch (e: any) {
-      setNote(t.t(`web.pulls.error.${e?.body?.error ?? "other"}` as never));
-    } finally {
-      setBusy(undefined);
-      reload();
-    }
-  };
+  // The same key as the nav badge on this page, so it is read once.
+  const pulls = useResource<PullsRepo[]>("/api/pulls?status=1");
+  const { data, error } = pulls;
+  const reload = () => void pulls.reload();
+  const act: Act = useAction((_id: string, path: string, body?: unknown) => api.post(path, body), {
+    key: (id) => id,
+    error: (err) => {
+      const code = err instanceof ApiError ? String(err.body?.error ?? "") : "";
+      return PULL_ERRORS.includes(code) ? t.t(`web.pulls.error.${code}` as never) : `${t.t("web.pulls.error.other" as never)} ${errorText(t, err)}`;
+    },
+    invalidate: ["/api/pulls"],
+  });
 
   const total = (data ?? []).reduce((n, r) => n + r.pulls.length, 0);
   return (
     <>
       <SectionHead title={t.t("web.nav.pulls")} actions={<button className="btn ghost" onClick={reload} title={t.t("web.pulls.refreshHint")}>{t.t("web.pulls.refresh")}</button>} />
       <p className="muted lead">{t.t("web.pulls.intro")}</p>
-      <div className="live" role="status" aria-live="polite">
-        {note && <p className="notice bad">{note}</p>}
-      </div>
       {error !== undefined && (
         <Card>
           <ErrorState error={error} onRetry={reload} />
         </Card>
       )}
-      {data === undefined && error === undefined && <Empty>{t.t("web.pulls.loading")}</Empty>}
+      {data === undefined && error === undefined && (
+        <Card>
+          <Skeleton rows={3} />
+        </Card>
+      )}
       {data && error === undefined && total === 0 && !data.some((r) => r.error) && <Empty>{t.t("web.pulls.empty")}</Empty>}
       {(data ?? []).map((r) =>
         r.error ? (
@@ -48,7 +58,7 @@ export function PullsPage({ data, error, reload }: { data: PullsRepo[] | undefin
             {r.paused && <p className="muted small">{t.t("web.pulls.pausedHint")}</p>}
             <div className="pulls">
               {groups(r.pulls).map((g) => {
-                const row = (p: PullItem) => <Pull key={p.number} repo={r} p={p} busy={busy} act={act} />;
+                const row = (p: PullItem) => <Pull key={p.number} repo={r} p={p} act={act} />;
                 return g.length > 1 ? <Stack key={`stack-${g[0]!.number}`} repo={r.repo} prs={g} row={row} /> : row(g[0]!);
               })}
             </div>
@@ -107,9 +117,11 @@ function Stack({ repo, prs, row }: { repo: string; prs: PullItem[]; row: (p: Pul
   );
 }
 
-function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: string | undefined; act: (id: string, path: string, body?: unknown) => void }) {
+function Pull({ repo: r, p, act }: { repo: PullsRepo; p: PullItem; act: Act }) {
   const t = useT();
   const id = `${r.repo}#${p.number}`;
+  const busy = act.isBusy(id) || !!act.blocked;
+  const off = act.blocked;
   const waiting = p.blocked.filter((b) => b.status !== "trying");
   return (
     <div id={anchor(r.repo, p.number)} className={`pull${p.stack ? " in-stack" : ""}`}>
@@ -130,25 +142,25 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
           )}
           {p.busy && <Pill tone="live">{t.t("web.pulls.busy")}</Pill>}
           {waiting.length > 0 && <Pill tone="bad">{t.tp("web.pulls.waiting", waiting.length)}</Pill>}
-          {p.last && <span className="muted small">{t.t("web.pulls.last", { when: relative(t, p.last.at), status: t.t(`web.status.${p.last.status}` as never) })}</span>}
+          {p.last && <RelativeTime className="muted small" at={p.last.at} format={(when) => t.t("web.pulls.last", { when, status: t.t(`web.status.${p.last!.status}` as never) })} />}
         </div>
         <div className="pull-actions">
           {waiting.length > 1 && (
-            <button className="btn ghost" disabled={busy === id} title={t.t("web.pulls.retryAllHint")} onClick={() => act(id, `/api/repos/${r.repo}/attend/${p.number}/reset-items`)}>
+            <button className="btn ghost" disabled={busy} title={off ?? t.t("web.pulls.retryAllHint")} onClick={() => act.run(id, `/api/repos/${r.repo}/attend/${p.number}/reset-items`)}>
               {t.t("web.pulls.retryAll")}
             </button>
           )}
           {p.handsOff !== "label" && (
             <button
               className="btn ghost"
-              disabled={busy === id}
-              title={t.t(p.handsOff ? "web.pulls.resumeActingHint" : "web.pulls.stopActingHint")}
-              onClick={() => act(id, `/api/pulls/${r.repo}/${p.number}/hands-off`, { on: !p.handsOff })}
+              disabled={busy}
+              title={off ?? t.t(p.handsOff ? "web.pulls.resumeActingHint" : "web.pulls.stopActingHint")}
+              onClick={() => act.run(id, `/api/pulls/${r.repo}/${p.number}/hands-off`, { on: !p.handsOff })}
             >
               {t.t(p.handsOff ? "web.pulls.resumeActing" : "web.pulls.stopActing")}
             </button>
           )}
-          <button className="btn primary" disabled={busy === id || p.busy || p.draft || r.paused} title={r.paused ? t.t("web.pulls.pausedHint") : p.draft ? t.t("web.pulls.draftHint") : p.busy ? t.t("web.pulls.busy") : t.t("web.pulls.attendNowHint")} onClick={() => act(id, `/api/pulls/${r.repo}/${p.number}/attend`)}>
+          <button className="btn primary" disabled={busy || p.busy || p.draft || r.paused} title={off ?? (r.paused ? t.t("web.pulls.pausedHint") : p.draft ? t.t("web.pulls.draftHint") : p.busy ? t.t("web.pulls.busy") : t.t("web.pulls.attendNowHint"))} onClick={() => act.run(id, `/api/pulls/${r.repo}/${p.number}/attend`)}>
             {t.t("web.pulls.attendNow")}
           </button>
         </div>
@@ -158,7 +170,7 @@ function Pull({ repo: r, p, busy, act }: { repo: PullsRepo; p: PullItem; busy: s
       {waiting.length > 0 && (
         <ul className="blocked">
           {waiting.map((b) => (
-            <BlockedRow key={b.key} b={b} disabled={busy === `${id}:${b.key}`} onRetry={() => act(`${id}:${b.key}`, `/api/pulls/${r.repo}/${p.number}/retry`, { key: b.key })} onDismiss={() => act(`${id}:${b.key}`, `/api/pulls/${r.repo}/${p.number}/dismiss`, { key: b.key })} />
+            <BlockedRow key={b.key} b={b} disabled={act.isBusy(`${id}:${b.key}`) || !!off} onRetry={() => act.run(`${id}:${b.key}`, `/api/pulls/${r.repo}/${p.number}/retry`, { key: b.key })} onDismiss={() => act.run(`${id}:${b.key}`, `/api/pulls/${r.repo}/${p.number}/dismiss`, { key: b.key })} />
           ))}
         </ul>
       )}
@@ -182,7 +194,11 @@ function StatusStrip({ p }: { p: PullItem }) {
         </li>
       ))}
       <li className="muted small mono">{t.t("web.pulls.status.into", { base: p.baseRef })}</li>
-      {p.updatedAt !== undefined && <li className="muted small">{t.t("web.pulls.status.updated", { when: relative(t, p.updatedAt) })}</li>}
+      {p.updatedAt !== undefined && (
+        <li className="muted small">
+          <RelativeTime at={p.updatedAt} format={(when) => t.t("web.pulls.status.updated", { when })} />
+        </li>
+      )}
     </ul>
   );
 }
@@ -198,7 +214,10 @@ function BlockedRow({ b, disabled, onRetry, onDismiss }: { b: BlockedItem; disab
         <div>
           <Pill tone={STATUS_TONE[b.status] ?? "neutral"}>{b.status === "gave-up" ? t.tp("web.pulls.status.gave-up", b.attempts) : t.t(`web.pulls.status.${b.status}` as never)}</Pill> <span className={b.path ? "mono small" : "small"}>{where}</span>
           {b.author && <span className="muted small"> · @{b.author}</span>}
-          <span className="muted small"> · {relative(t, b.at)}</span>
+          <span className="muted small">
+            {" · "}
+            <RelativeTime at={b.at} />
+          </span>
         </div>
         {b.text && <p className="small quote">{b.text.replace(/^[^:\n]{1,60}: /, "").slice(0, 280)}</p>}
         <p className="small muted">{b.reason ? t.t("web.pulls.reason", { reason: b.reason }) : b.ciCapped !== undefined ? t.tp("web.pulls.why.ciCapped", b.ciCapped) : t.t(`web.pulls.why.${b.status}` as never)}</p>

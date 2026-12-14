@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useT } from "./i18n.ts";
-import { Dialog, Pill } from "./ui.tsx";
+import { Dialog } from "./components/dialog.tsx";
+import { Pill } from "./components/pill.tsx";
 
 /** What a form tells the guard: whether it has unsaved changes, what to call it, and how to save or drop them. */
 export interface GuardOptions {

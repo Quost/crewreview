@@ -1,8 +1,15 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { api, ApiError, unreachable, type HarnessInfo, type HostAccess, type Limits, type Preview } from "../api.ts";
+import { SectionHead } from "../components/card.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { Badge } from "../components/pill.tsx";
+import { PreviewBox } from "../components/preview-box.tsx";
+import { ProveButton } from "../components/prove-button.tsx";
+import { ErrorState, Skeleton } from "../components/states.tsx";
+import { Step } from "../components/step.tsx";
+import { invalidate, useResource } from "../data/resource.ts";
 import { useT } from "../i18n.ts";
-import { Card, Empty, ErrorState, ExternalLink, ProveButton, Badge, SectionHead } from "../ui.tsx";
-import { PreviewBox } from "./repos.tsx";
+import { Link, navigate } from "../router.tsx";
 
 type Readiness = "ready" | "signin" | "missing" | "unknown";
 
@@ -20,58 +27,24 @@ function hostLogin(h: HostAccess): string {
   return `${cli} auth login${usual ? "" : ` --hostname ${h.host}`}`;
 }
 
-function Step({ n, title, done, children, actions }: { n: number; title: string; done?: boolean; children: ReactNode; actions?: ReactNode }) {
-  const t = useT();
-  return (
-    <Card
-      className="step"
-      title={
-        <>
-          <span className={`step-n ${done ? "done" : ""}`} aria-hidden="true">
-            {done ? "✓" : n}
-          </span>
-          {title}
-          {done !== undefined && <Badge tone={done ? "ok" : "warn"}>{done ? t.t("web.setup.done") : t.t("web.setup.todo")}</Badge>}
-        </>
-      }
-      actions={actions}
-    >
-      {children}
-    </Card>
-  );
-}
-
 /** First run: the agents, access to the host, one link, and what happens next. */
-export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: () => void; repos?: number; agentsVersion?: number }) {
+export function SetupPage({ onCheckNow, repos }: { onCheckNow: () => void; repos?: number }) {
   const t = useT();
-  const [harnesses, setHarnesses] = useState<HarnessInfo[] | undefined>();
-  const [hosts, setHosts] = useState<HostAccess[] | undefined>();
-  const [limits, setLimits] = useState<Limits | undefined>();
+  const agents = useResource<HarnessInfo[]>("/api/harnesses");
+  const harnesses = agents.data;
+  const hostList = useResource<HostAccess[]>("/api/hosts");
+  const hosts = hostList.data;
+  const limits = useResource<Limits>("/api/limits").data;
   const [url, setUrl] = useState("");
   const [preview, setPreview] = useState<Preview | "loading" | { failed: string } | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [linked, setLinked] = useState<string | undefined>();
 
-  const [agentsError, setAgentsError] = useState<unknown>();
-  const [hostsError, setHostsError] = useState<unknown>();
-  const loadAgents = () => {
-    setHarnesses(undefined);
-    setAgentsError(undefined);
-    api.get<HarnessInfo[]>("/api/harnesses").then(setHarnesses, setAgentsError);
-  };
-  const loadHosts = () => {
-    setHostsError(undefined);
-    api.get<HostAccess[]>("/api/hosts").then(setHosts, setHostsError);
-  };
-  useEffect(() => {
-    loadAgents();
-    loadHosts();
-    api.get<Limits>("/api/limits").then(setLimits, () => {});
-  }, []);
-  useEffect(() => {
-    if (agentsVersion) api.get<HarnessInfo[]>("/api/harnesses").then(setHarnesses, () => {});
-  }, [agentsVersion]);
+  const agentsError = harnesses ? undefined : agents.error;
+  const hostsError = hosts ? undefined : hostList.error;
+  const loadAgents = () => void agents.reload();
+  const loadHosts = () => void hostList.reload();
 
   const failure = (err: unknown, what: "preview" | "link") => {
     if (unreachable(err)) return t.t("web.setup.unreachable");
@@ -102,7 +75,7 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
       setLinked(r.id);
       setUrl("");
       setPreview(undefined);
-      loadHosts();
+      invalidate("/api/repos", "/api/hosts");
     } catch (err) {
       setError(failure(err, "link"));
     } finally {
@@ -115,7 +88,7 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
     setBusy(true);
     try {
       await api.patch("/api/settings", { values: { "harness.default": id } });
-      loadAgents();
+      invalidate("/api/harnesses", "/api/limits");
     } catch (err) {
       setError(failure(err, "link"));
     } finally {
@@ -124,8 +97,9 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
   };
   const agentsDone = harnesses ? usable(chosenInfo) : undefined;
   const hostsDone = hosts ? hosts.some((h) => h.user) : undefined;
-  const recheck = (onClick: () => void) => (
-    <button className="btn ghost sm" onClick={onClick}>
+  // A check again keeps the last answer on screen; the button says it is busy until the new one is in.
+  const recheck = (onClick: () => void, loading: boolean) => (
+    <button className="btn ghost sm" onClick={onClick} disabled={loading} aria-busy={loading}>
       {t.t("web.setup.recheck")}
     </button>
   );
@@ -150,12 +124,12 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
       <SectionHead title={t.t("web.nav.setup")} />
       <p className="muted lead">{t.t("web.setup.intro")}</p>
 
-      <Step n={1} title={t.t("web.setup.agents")} done={agentsDone} actions={recheck(loadAgents)}>
+      <Step n={1} title={t.t("web.setup.agents")} done={agentsDone} badge actions={recheck(loadAgents, agents.loading)}>
         <p className="muted small">{t.t("web.setup.agentsHint")}</p>
         {agentsError !== undefined ? (
           <ErrorState error={agentsError} onRetry={loadAgents} />
         ) : !harnesses ? (
-          <Empty>{t.t("web.loading")}</Empty>
+          <Skeleton rows={3} />
         ) : (
           <ul className="checklist">
             {harnesses.map((h) => {
@@ -191,12 +165,12 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
           ))}
       </Step>
 
-      <Step n={2} title={t.t("web.setup.hosts")} done={hostsDone} actions={recheck(loadHosts)}>
+      <Step n={2} title={t.t("web.setup.hosts")} done={hostsDone} badge actions={recheck(loadHosts, hostList.loading)}>
         <p className="muted small">{t.t("web.setup.hostsHint")}</p>
         {hostsError !== undefined ? (
           <ErrorState error={hostsError} onRetry={loadHosts} />
         ) : !hosts ? (
-          <Empty>{t.t("web.loading")}</Empty>
+          <Skeleton rows={3} />
         ) : hosts.length === 0 ? (
           <div className="notice warn">
             <p>{t.t("web.setup.hostsEmpty")}</p>
@@ -233,7 +207,7 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
         <p className="muted small">{t.t("web.setup.hostsOk")}</p>
       </Step>
 
-      <Step n={3} title={t.t("web.repos.add")} done={linked ? true : undefined}>
+      <Step n={3} title={t.t("web.repos.add")} done={linked ? true : undefined} badge>
         <p className="muted small">{t.t("web.setup.linkHint")}</p>
         <form className="add" onSubmit={link}>
           <input
@@ -265,7 +239,7 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
           <li>{t.t("web.setup.next2")}</li>
           <li>{t.t("web.setup.next3")}</li>
           <li>
-            {t.t("web.setup.next4")} <a href="#/account">{t.t("web.account.setupLink")}</a>
+            {t.t("web.setup.next4")} <Link to={{ page: "account" }}>{t.t("web.account.setupLink")}</Link>
           </li>
         </ul>
         <div className="row">
@@ -273,15 +247,15 @@ export function SetupPage({ onCheckNow, repos, agentsVersion }: { onCheckNow: ()
             className="btn primary"
             onClick={() => {
               onCheckNow();
-              location.hash = "#/now";
+              navigate({ page: "now" });
             }}
             disabled={!linked && !repos}
           >
             {t.t("web.checkNow")}
           </button>
-          <a className="btn ghost" href="#/repos">
+          <Link className="btn ghost" to={{ page: "repos" }}>
             {t.t("web.setup.openRepos")}
-          </a>
+          </Link>
         </div>
       </Step>
     </>

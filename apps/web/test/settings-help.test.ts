@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 
 const root = new URL("../../../", import.meta.url);
-const page = readFileSync(new URL("apps/web/src/pages/settings.tsx", root), "utf8");
+const page = readFileSync(new URL("apps/web/src/components/settings-card.tsx", root), "utf8");
 const locales = readdirSync(new URL("packages/i18n/locales/", root)).filter((f) => f.endsWith(".json"));
 
 test("every field of the settings form has a help text in every language", () => {

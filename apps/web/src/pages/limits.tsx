@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
-import { api, type HarnessInfo, type Limits } from "../api.ts";
-import { duration, useT } from "../i18n.ts";
-import { Card, Empty, ExternalLink, Pill, ProveButton, SectionHead, StatCard } from "../ui.tsx";
-import { GlobalStyle } from "./goals.tsx";
-import { SettingsCard, type ResetSignal } from "./settings.tsx";
+import { useState } from "react";
+import type { HarnessInfo, Limits } from "../api.ts";
+import { Card, SectionHead } from "../components/card.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { Pill } from "../components/pill.tsx";
+import { ProveButton } from "../components/prove-button.tsx";
+import { GlobalStyle } from "../components/review-style.tsx";
+import { SettingsCard, type ResetSignal } from "../components/settings-card.tsx";
+import { ErrorState, Skeleton } from "../components/states.tsx";
+import { useResource } from "../data/resource.ts";
+import { useT } from "../i18n.ts";
 
 function Check({ value }: { value?: string }) {
   const t = useT();
@@ -12,14 +17,11 @@ function Check({ value }: { value?: string }) {
   return <Pill>{t.t("doctor.untested")}</Pill>;
 }
 
-export function LimitsPage({ version, agentsVersion }: { version: number; agentsVersion?: number }) {
+export function LimitsPage() {
   const t = useT();
-  const [harnesses, setHarnesses] = useState<HarnessInfo[] | undefined>();
-  const [limits, setLimits] = useState<Limits | undefined>();
-  useEffect(() => {
-    api.get<HarnessInfo[]>("/api/harnesses").then(setHarnesses, () => setHarnesses([]));
-    api.get<Limits>("/api/limits").then(setLimits, () => {});
-  }, [agentsVersion]);
+  const agents = useResource<HarnessInfo[]>("/api/harnesses");
+  const harnesses = agents.data;
+  const limits = useResource<Limits>("/api/limits").data;
   // "Reset everything to recommended" on the settings below: each form fills its draft when this changes.
   const [resetAll, setResetAll] = useState<ResetSignal | undefined>();
   const u = limits?.usageToday;
@@ -52,8 +54,10 @@ export function LimitsPage({ version, agentsVersion }: { version: number; agents
         </div>
       )}
       <Card title={t.t("doctor.harnesses")}>
-        {!harnesses ? (
-          <Empty>{t.t("web.loading")}</Empty>
+        {agents.error !== undefined && !harnesses ? (
+          <ErrorState error={agents.error} onRetry={() => void agents.reload()} />
+        ) : !harnesses ? (
+          <Skeleton rows={4} />
         ) : (
           <div className="table-wrap">
             <table>
@@ -108,8 +112,8 @@ export function LimitsPage({ version, agentsVersion }: { version: number; agents
         )}
         <p className="muted small">{t.t("web.limits.proveHint")}</p>
       </Card>
-      <GlobalStyle version={version} resetAll={resetAll} />
-      <SettingsCard version={version} resetAll={resetAll} onResetAll={(defaults) => setResetAll((r) => ({ n: (r?.n ?? 0) + 1, defaults }))} />
+      <GlobalStyle resetAll={resetAll} />
+      <SettingsCard resetAll={resetAll} onResetAll={(defaults) => setResetAll((r) => ({ n: (r?.n ?? 0) + 1, defaults }))} />
     </>
   );
 }

@@ -1,9 +1,13 @@
-import { useState } from "react";
-import { api, type LiveAgent } from "../api.ts";
-import type { Live } from "../app.tsx";
+import { ApiError, api, type LiveAgent } from "../api.ts";
+import { Card, SectionHead } from "../components/card.tsx";
+import { Pill } from "../components/pill.tsx";
+import { Elapsed } from "../components/relative-time.tsx";
+import { Empty } from "../components/states.tsx";
+import { useAction } from "../data/action.ts";
+import { useLive } from "../data/live.ts";
 import { describeEntry, foldQuiet } from "../describe.ts";
-import { clock, duration, lensName, useT } from "../i18n.ts";
-import { Card, Empty, Pill, SectionHead } from "../ui.tsx";
+import { errorText } from "../errors.ts";
+import { clock, lensName, useT } from "../i18n.ts";
 
 function roleLabel(t: ReturnType<typeof useT>, role: string): string {
   if (role === "verifier") return t.t("local.verifier");
@@ -13,34 +17,30 @@ function roleLabel(t: ReturnType<typeof useT>, role: string): string {
   return lensName(t, role);
 }
 
-export function NowPage({ live, onCheckNow }: { live: Live; onCheckNow: () => void }) {
+export function NowPage({ onCheckNow }: { onCheckNow: () => void }) {
   const t = useT();
+  const agents = useLive((s) => s.agents);
+  const entries = useLive((s) => s.log);
+  const connected = useLive((s) => s.connection === "open");
+  const cycleRunning = useLive((s) => s.status?.cycleRunning);
   const jobs = new Map<string, LiveAgent[]>();
-  for (const a of live.agents) {
+  for (const a of agents) {
     const k = a.job.task ? `${a.job.repo} · ${a.job.task}` : `${a.job.repo}#${a.job.number}`;
     jobs.set(k, [...(jobs.get(k) ?? []), a]);
   }
-  const [cancelling, setCancelling] = useState<string | undefined>();
-  const [note, setNote] = useState<string | undefined>();
-  const cancel = async (repo: string, number: number) => {
-    const id = `${repo}#${number}`;
-    setCancelling(id);
-    setNote(undefined);
-    try {
-      await api.post(`/api/jobs/${repo}/${number}/cancel`);
-    } catch (e: any) {
-      if (e?.body?.error === "not-running") setNote(t.t("web.now.cancelGone"));
-      else if (e?.body?.error === "publishing") setNote(t.t("web.now.cancelPublishing"));
-    } finally {
-      setCancelling(undefined);
-    }
-  };
-  const log = foldQuiet(live.log).reverse().slice(0, 60);
+  // A job that ended meanwhile, or is already posting, can't be stopped: said in words, like any other failure.
+  const cancel = useAction((repo: string, number: number) => api.post(`/api/jobs/${repo}/${number}/cancel`), {
+    key: (repo, number) => `${repo}#${number}`,
+    error: (err) => {
+      const code = err instanceof ApiError ? err.body?.error : undefined;
+      return code === "not-running" ? t.t("web.now.cancelGone") : code === "publishing" ? t.t("web.now.cancelPublishing") : t.t("web.action.failed", { error: errorText(t, err) });
+    },
+  });
+  const log = foldQuiet(entries).reverse().slice(0, 60);
   return (
     <>
-      <SectionHead title={t.t("web.nav.now")} actions={<button className="btn primary" onClick={onCheckNow} disabled={!live.connected || live.status?.cycleRunning}>{t.t("web.checkNow")}</button>} />
+      <SectionHead title={t.t("web.nav.now")} actions={<button className="btn primary" onClick={onCheckNow} disabled={!connected || cycleRunning} title={!connected ? t.t("web.offline.action") : undefined}>{t.t("web.checkNow")}</button>} />
       <Card title={t.t("web.now.agents")}>
-        {note && <p className="muted small">{note}</p>}
         {jobs.size === 0 ? (
           <Empty>{t.t("web.now.noAgents")}</Empty>
         ) : (
@@ -53,7 +53,7 @@ export function NowPage({ live, onCheckNow }: { live: Live; onCheckNow: () => vo
                     <strong>{k}</strong>
                     <span className="muted">{job.title}</span>
                     {(job.kind === "review" || job.kind === "attend") && agents.some((a) => a.status === "running") && (
-                      <button className="btn ghost" disabled={cancelling === `${job.repo}#${job.number}`} title={t.t("web.now.cancelHint")} onClick={() => cancel(job.repo, job.number)}>
+                      <button className="btn ghost" disabled={cancel.isBusy(`${job.repo}#${job.number}`) || !!cancel.blocked} title={cancel.blocked ?? t.t("web.now.cancelHint")} onClick={() => cancel.run(job.repo, job.number)}>
                         {t.t("web.now.cancel")}
                       </button>
                     )}
@@ -67,7 +67,7 @@ export function NowPage({ live, onCheckNow }: { live: Live; onCheckNow: () => vo
                         </span>
                         <span className="role">{roleLabel(t, a.role)}</span>
                         <span className="muted">{a.seat && a.seat !== a.harness ? `${a.seat} (${a.harness})` : a.harness}</span>
-                        <span className="mono time">{duration((a.endedAt ?? Date.now()) - a.startedAt)}</span>
+                        <Elapsed className="mono time" from={a.startedAt} to={a.endedAt} />
                         <span className="mono tool" title={a.lastTool}>
                           {a.status === "running" ? (a.lastTool ?? t.t("web.now.thinking")) : a.detail && a.role !== "attendant" && /^\d+$/.test(a.detail) ? t.tp("local.findingsCount", Number(a.detail)) : (a.detail ?? "")}
                         </span>

@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SEVERITIES, type Severity } from "@crewreview/core/model";
 import { SEVERITY_STYLES, cleanLabels, iconProblem, labelProblem, mergeLabels, type LabelEntry, type LabelOverrides, type SeverityStyle } from "@crewreview/core/labels";
 import { flatten, sameDraft } from "@crewreview/core/draft";
 import type { Translator } from "@crewreview/i18n";
-import { api, ApiError, getDefaults, unreachable } from "../api.ts";
+import { api, ApiError, getDefaults, unreachable, type Repo } from "../api.ts";
+import { useResource } from "../data/resource.ts";
+import { errorText } from "../errors.ts";
 import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { lensName, useT } from "../i18n.ts";
-import { Card, ResetButton, ResetDialog, type ResetRow } from "../ui.tsx";
-import type { ResetSignal } from "./settings.tsx";
+import { Card } from "./card.tsx";
+import { ResetButton, ResetDialog, type ResetRow } from "./reset.tsx";
+import type { ResetSignal } from "./settings-card.tsx";
+import { ErrorState, Skeleton } from "./states.tsx";
 
 /** The lenses a finding can be filed under (a repository's own lens can be added by its id). */
 export const CATEGORIES = ["correctness", "contracts", "security", "architecture", "tests", "ui", "docs"] as const;
@@ -56,41 +60,41 @@ function Bold({ text }: { text: string }) {
  * "How comments look": the icon and name of each severity and category, with a live preview of what is posted.
  * Global (config.toml) or one repository's own, which follows the global ones where it says nothing.
  */
-export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; version: number; resetAll?: ResetSignal }) {
+export function LabelsSettings({ scope, resetAll }: { scope: Scope; resetAll?: ResetSignal }) {
   const t = useT();
   const repo = scope.kind === "repo";
+  // What is saved, to know whether there is anything to save, and (for a repository) what the global settings say.
+  const settings = useResource<{ values: Record<string, unknown>; labels: LabelOverrides }>("/api/settings");
+  const repos = useResource<Repo[]>(repo ? "/api/repos" : null);
+  const global = useMemo(() => ({ style: String(settings.data?.values["review.severityStyle"] ?? "crewreview") as SeverityStyle, labels: settings.data?.labels ?? {} }), [settings.data]);
+  const mine = scope.kind === "repo" ? repos.data?.find((x) => x.id === scope.id) : undefined;
+  const saved = useMemo<{ style: SeverityStyle | "follow"; labels: LabelOverrides } | undefined>(
+    () => (!settings.data ? undefined : scope.kind === "global" ? global : !repos.data ? undefined : { style: (mine?.review.severityStyle ?? "follow") as SeverityStyle | "follow", labels: mine?.review.labels ?? {} }),
+    [settings.data, repos.data, global, mine, scope.kind],
+  );
+  const savedKey = JSON.stringify(saved ?? null);
   const [style, setStyle] = useState<SeverityStyle | "follow">(repo ? "follow" : "crewreview");
   const [draft, setDraft] = useState<LabelOverrides>({});
-  // What is saved, to know whether there is anything to save, and (for a repository) what the global settings say.
-  const [saved, setSaved] = useState<{ style: SeverityStyle | "follow"; labels: LabelOverrides }>({ style: repo ? "follow" : "crewreview", labels: {} });
-  const [global, setGlobal] = useState<{ style: SeverityStyle; labels: LabelOverrides }>({ style: "crewreview", labels: {} });
-  const [preview, setPreview] = useState<Preview | undefined>();
+  const [preview, setPreview] = useState<Preview | { failed: unknown } | undefined>();
   const [state, setState] = useState<{ ok?: string; bad?: string }>({});
   const [busy, setBusy] = useState(false);
   const [extra, setExtra] = useState("");
   const [asking, setAsking] = useState<{ rows: ResetRow[]; to: LabelState } | undefined>();
 
-  const load = async () => {
-    try {
-      const s = await api.get<{ values: Record<string, unknown>; labels: LabelOverrides }>("/api/settings");
-      const g = { style: String(s.values["review.severityStyle"] ?? "crewreview") as SeverityStyle, labels: s.labels ?? {} };
-      setGlobal(g);
-      if (scope.kind === "global") {
-        setStyle(g.style);
-        setDraft(g.labels);
-        setSaved({ style: g.style, labels: g.labels });
-      } else {
-        const r = (await api.get<{ id: string; review: { severityStyle?: SeverityStyle; labels?: LabelOverrides } }[]>("/api/repos")).find((x) => x.id === scope.id);
-        const own = { style: (r?.review.severityStyle ?? "follow") as SeverityStyle | "follow", labels: r?.review.labels ?? {} };
-        setStyle(own.style);
-        setDraft(own.labels);
-        setSaved(own);
-      }
-    } catch {}
+  /** Puts the form back to what is saved. */
+  const load = () => {
+    if (!saved) return;
+    setStyle(saved.style);
+    setDraft(saved.labels);
   };
+  // The form follows what is saved (a change made elsewhere shows here) unless you are editing it.
+  const base = useRef<typeof saved>(undefined);
   useEffect(() => {
-    load();
-  }, [version, scope.kind === "repo" ? scope.id : ""]);
+    if (!saved) return;
+    const was = base.current;
+    base.current = saved;
+    if (!was || sameDraft({ style, labels: cleanLabels(draft) }, { style: was.style, labels: cleanLabels(was.labels) })) load();
+  }, [savedKey]);
 
   const effectiveStyle: SeverityStyle = style === "follow" ? global.style : style;
   const effective = useMemo(() => (repo ? mergeLabels(global.labels, cleanLabels(draft)) : cleanLabels(draft)), [repo, global, draft]);
@@ -111,7 +115,7 @@ export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; ver
   useEffect(() => {
     if (invalid) return;
     const handle = setTimeout(() => {
-      api.post<Preview>("/api/labels/preview", { style: effectiveStyle, labels: effective, language: scope.kind === "repo" ? scope.language : undefined }).then(setPreview, () => {});
+      api.post<Preview>("/api/labels/preview", { style: effectiveStyle, labels: effective, language: scope.kind === "repo" ? scope.language : undefined }).then(setPreview, (failed: unknown) => setPreview({ failed }));
     }, 200);
     return () => clearTimeout(handle);
   }, [effectiveStyle, JSON.stringify(effective), invalid]);
@@ -123,7 +127,7 @@ export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; ver
       return { ...d, [kind]: bucket } as LabelOverrides;
     });
 
-  const changed = !sameDraft({ style, labels: cleanLabels(draft) }, { style: saved.style, labels: cleanLabels(saved.labels) });
+  const changed = !!saved && !sameDraft({ style, labels: cleanLabels(draft) }, { style: saved.style, labels: cleanLabels(saved.labels) });
   const save = async (): Promise<boolean> => {
     setBusy(true);
     setState({});
@@ -134,13 +138,13 @@ export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; ver
       } else {
         // One line per icon and name; the ones left empty (or reset) go back to their default.
         const values: Record<string, string | null> = { "review.severityStyle": style };
-        const cats = new Set<string>([...CATEGORIES, ...Object.keys(saved.labels.category ?? {}), ...Object.keys(draft.category ?? {})]);
+        const cats = new Set<string>([...CATEGORIES, ...Object.keys(saved?.labels.category ?? {}), ...Object.keys(draft.category ?? {})]);
         for (const s of SEVERITIES) for (const f of ["icon", "label"] as const) values[`review.labels.severity.${s}.${f}`] = clean.severity?.[s]?.[f] ?? null;
         for (const c of cats) for (const f of ["icon", "label"] as const) values[`review.labels.category.${c}.${f}`] = clean.category?.[c]?.[f] ?? null;
         await api.patch("/api/settings", { values });
       }
       setState({ ok: t.t("web.labels.saved") });
-      await load();
+      await Promise.all([settings.reload(), repo ? repos.reload() : undefined]);
       return true;
     } catch (err) {
       const b = err instanceof ApiError ? err.body : undefined;
@@ -150,7 +154,7 @@ export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; ver
       setBusy(false);
     }
   };
-  useUnsavedGuard(changed, { label: repo ? `${t.t("web.labels.title")} (${scope.id})` : t.t("web.labels.title"), save, discard: () => void load() });
+  useUnsavedGuard(changed, { label: repo ? `${t.t("web.labels.title")} (${scope.id})` : t.t("web.labels.title"), save, discard: load });
   /** What the recommended defaults are here: the style and labels the settings start with, or (for a repository) following the global ones. */
   const target = (d: { values: Record<string, unknown>; labels: LabelOverrides }): LabelState => (repo ? { style: "follow", labels: {} } : { style: String(d.values["review.severityStyle"]), labels: d.labels });
   const fill = (to: LabelState) => {
@@ -199,6 +203,15 @@ export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; ver
   const styleLabel = (x: SeverityStyle | "follow") => (x === "follow" ? t.t("web.criteria.follow", { value: t.t(`web.labels.style.${global.style}`) }) : t.t(`web.labels.style.${x}`));
   const icons = (s: Severity) => ({ crewreview: { blocker: "🔴", major: "🟠", minor: "🟡", nit: "⚪" }, signs: { blocker: "⛔", major: "⚠", minor: "⚠", nit: "💅" } })[effectiveStyle === "custom" ? "crewreview" : effectiveStyle][s];
   const custom = effectiveStyle === "custom";
+
+  const loadError = settings.error ?? repos.error;
+  if (!saved) {
+    return (
+      <Card title={t.t("web.labels.title")}>
+        {loadError !== undefined ? <ErrorState error={loadError} onRetry={() => void Promise.all([settings.reload(), repo ? repos.reload() : undefined])} /> : <Skeleton lines={4} />}
+      </Card>
+    );
+  }
 
   return (
     <Card title={t.t("web.labels.title")}>
@@ -259,6 +272,8 @@ export function LabelsSettings({ scope, version, resetAll }: { scope: Scope; ver
           <legend>{t.t("web.labels.preview")}</legend>
           {invalid ? (
             <p className="notice warn">{t.t("web.labels.fix")}</p>
+          ) : preview && "failed" in preview ? (
+            <p className="notice warn">{t.t("web.labels.previewFailed", { error: errorText(t, preview.failed) })}</p>
           ) : preview ? (
             <>
               <p className="muted small">{t.t("web.labels.previewFinding")}</p>

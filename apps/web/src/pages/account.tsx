@@ -1,7 +1,14 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, unreachable, type Repo } from "../api.ts";
+import { SectionHead } from "../components/card.tsx";
+import { ExternalLink } from "../components/external-link.tsx";
+import { Pill } from "../components/pill.tsx";
+import { ErrorState, Skeleton } from "../components/states.tsx";
+import { Step } from "../components/step.tsx";
+import { useResource } from "../data/resource.ts";
+import { toast } from "../data/toasts.ts";
+import { errorText } from "../errors.ts";
 import { useT } from "../i18n.ts";
-import { Card, Empty, ExternalLink, Pill, SectionHead } from "../ui.tsx";
 
 type SignIn =
   | { state: "idle" }
@@ -25,24 +32,6 @@ export function tokenPages(r: Repo): { place?: string; personal: string } {
     place: r.scope === "org" ? `${base}/groups/${path}/-/settings/access_tokens` : `${base}/${path}/-/settings/access_tokens`,
     personal: `${base}/-/user_settings/personal_access_tokens?name=Crewreview&scopes=api`,
   };
-}
-
-function Step({ n, title, done, children }: { n: number; title: string; done?: boolean; children: ReactNode }) {
-  return (
-    <Card
-      className="step"
-      title={
-        <>
-          <span className={`step-n ${done ? "done" : ""}`} aria-hidden="true">
-            {done ? "✓" : n}
-          </span>
-          {title}
-        </>
-      }
-    >
-      {children}
-    </Card>
-  );
 }
 
 function LinkForm({ onLinked, compact }: { onLinked: (id: string) => void; compact?: boolean }) {
@@ -167,26 +156,29 @@ function SavedNotice({ saved, repos }: { saved: Saved; repos: Repo[] }) {
 
 export function AccountPage() {
   const t = useT();
-  const [repos, setRepos] = useState<Repo[] | undefined>();
+  const list = useResource<Repo[]>("/api/repos");
+  const repos = list.data;
   const [host, setHost] = useState<string>();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [saved, setSaved] = useState<Saved>();
 
-  const load = (pick?: string) =>
-    api.get<Repo[]>("/api/repos").then(
-      (rs) => {
-        setRepos(rs);
-        const just = pick ? rs.find((r) => r.id === pick) : undefined;
-        const h = just ? hostKey(just) : (host ?? (rs[0] ? hostKey(rs[0]) : undefined));
-        setHost(h);
-        setChosen((prev) => {
-          if (just) return new Set([...[...prev].filter((id) => rs.find((r) => r.id === id && hostKey(r) === h)), just.id]);
-          return prev.size ? prev : new Set(rs.filter((r) => hostKey(r) === h).map((r) => r.id));
-        });
-      },
-      () => setRepos([]),
-    );
-  useEffect(() => void load(), []);
+  /** Picks the host and the repositories to set up: the one just linked, else what was picked, else all on the first host. */
+  const choose = (rs: Repo[], pick?: string) => {
+    const just = pick ? rs.find((r) => r.id === pick) : undefined;
+    const h = just ? hostKey(just) : (host ?? (rs[0] ? hostKey(rs[0]) : undefined));
+    setHost(h);
+    setChosen((prev) => {
+      if (just) return new Set([...[...prev].filter((id) => rs.find((r) => r.id === id && hostKey(r) === h)), just.id]);
+      return prev.size ? prev : new Set(rs.filter((r) => hostKey(r) === h).map((r) => r.id));
+    });
+  };
+  useEffect(() => {
+    if (repos && host === undefined) choose(repos);
+  }, [repos]);
+  const load = async (pick?: string) => {
+    const rs = await list.reload();
+    if (rs) choose(rs, pick);
+  };
 
   const hosts = [...new Set((repos ?? []).map(hostKey))];
   const here = (repos ?? []).filter((r) => hostKey(r) === host);
@@ -204,8 +196,10 @@ export function AccountPage() {
       <p className="muted lead">{t.t("web.account.intro")}</p>
 
       <Step n={1} title={t.t("web.account.where")} done={selected.length > 0}>
-        {!repos ? (
-          <Empty>{t.t("web.loading")}</Empty>
+        {list.error !== undefined && !repos ? (
+          <ErrorState error={list.error} onRetry={() => void load()} />
+        ) : !repos ? (
+          <Skeleton rows={2} />
         ) : repos.length === 0 ? (
           <>
             <p className="muted small">{t.t("web.account.nothingLinked")}</p>
@@ -308,13 +302,27 @@ function GitHubSteps({ selected, repos, saved, onSaved, onChanged }: { selected:
   const [finished, setFinished] = useState<{ ok?: string[]; bad?: string[] }>({});
   const [reviewOwn, setReviewOwn] = useState(true);
   const [busy, setBusy] = useState(false);
+  // A sign-in that couldn't be checked: said, and checked again on the next round.
+  const [pollError, setPollError] = useState<unknown>();
 
   useEffect(() => {
-    api.get<SignIn>("/api/account/signin").then((s) => (setSignIn(s), s.state !== "idle" && setHow("gh")), () => {});
+    api.get<SignIn>("/api/account/signin").then(
+      (s) => (setSignIn(s), setPollError(undefined), s.state !== "idle" && setHow("gh")),
+      setPollError,
+    );
   }, []);
+  // The daemon sends no event while it waits for the host's device sign-in, so this one thing is polled: every 2 seconds,
+  // only while a code is on screen, and it stops once the sign-in ends.
   useEffect(() => {
     if (signIn.state !== "waiting") return;
-    const id = setInterval(() => api.get<SignIn>("/api/account/signin").then(setSignIn, () => {}), 2000);
+    const id = setInterval(
+      () =>
+        api.get<SignIn>("/api/account/signin").then(
+          (s) => (setSignIn(s), setPollError(undefined)),
+          setPollError,
+        ),
+      2000,
+    );
     return () => clearInterval(id);
   }, [signIn.state]);
 
@@ -360,7 +368,11 @@ function GitHubSteps({ selected, repos, saved, onSaved, onChanged }: { selected:
       setBusy(false);
     }
   };
-  const cancel = () => api.del("/api/account/signin").then(() => setSignIn({ state: "idle" }), () => {});
+  const cancel = () =>
+    api.del("/api/account/signin").then(
+      () => setSignIn({ state: "idle" }),
+      (err) => toast.bad(t.t("web.action.failed", { error: errorText(t, err) })),
+    );
   const finish = async () => {
     const who = signIn.state === "done" ? signIn.login : name;
     setBusy(true);
@@ -479,6 +491,7 @@ function GitHubSteps({ selected, repos, saved, onSaved, onChanged }: { selected:
                   <ExternalLink href={signIn.url}>{signIn.url.replace(/^https:\/\//, "")}</ExternalLink>
                 </div>
                 <p className="muted small">{t.t("web.account.waiting")}</p>
+                {pollError !== undefined && <p className="notice warn">{t.t("web.account.pollFailed", { error: errorText(t, pollError) })}</p>}
                 <div className="row">
                   <button className="btn ghost danger" onClick={cancel}>
                     {t.t("web.account.cancel")}
