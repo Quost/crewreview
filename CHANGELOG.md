@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.37.0 — 2026-12-14
+
 ### Added
 
 - **The local API can approve a review with edits, preview the post, show the code around a finding and keep
@@ -26,7 +28,6 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   author). Before, whoever posted first covered the commit for everyone, so a crew with approving off could leave the
   pull request with no approval. A teammate's approval or change request still covers the commit, and so does any
   review when your crew can't approve.
-
 
 ### Changed
 
