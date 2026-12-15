@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BUILTIN_LENS_IDS, loadLenses, localTarget, LocalTargetError, configWithKnobs, renderMarkdown, reviewKnobs, renderTerminal, ReviewError, runReview, type ReviewReport } from "@crewreview/engine";
+import { BUILTIN_LENS_IDS, loadLenses, userLensDir, localTarget, LocalTargetError, configWithKnobs, renderMarkdown, reviewKnobs, renderTerminal, ReviewError, runReview, type ReviewReport } from "@crewreview/engine";
 import { languageName } from "@crewreview/i18n";
 import { pickHarness, progress, type Ctx } from "../ctx.ts";
 
@@ -43,7 +43,7 @@ export async function localReview(c: Ctx, a: LocalOptions): Promise<{ report: Re
   const verifier = verifierId ? await pickHarness(c, verifierId) : harness;
   if (typeof verifier === "string") return { error: verifier };
 
-  const all = await loadLenses(target.root, target.rulesRef);
+  const all = await loadLenses(target.root, target.rulesRef, userLensDir(c.dirs));
   const known = all.map((l) => l.id);
   const knobs = reviewKnobs(config);
   const wanted = a.lens ? a.lens.split(",").map((s) => s.trim()).filter(Boolean) : knobs.lenses;

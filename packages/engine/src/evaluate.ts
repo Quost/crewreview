@@ -4,7 +4,7 @@ import { parseEvalCase, scoreEval, type EvalCase, type EvalScore } from "@crewre
 import { gitAuthEnv } from "@crewreview/hosts";
 import { git, resolveRef } from "./git.ts";
 import { isPickError, pickReviewer } from "./harnesses.ts";
-import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
+import { BUILTIN_LENS_IDS, loadLenses, userLensDir } from "./lenses.ts";
 import { fetchPull } from "./mirror.ts";
 import { configWithKnobs, prMarkdown, reviewKnobs, type PrDeps, type PrTarget } from "./pr.ts";
 import { pickLimits } from "./quota.ts";
@@ -66,7 +66,7 @@ export async function runEvalCase(d: PrDeps, x: PrTarget, c: EvalCase): Promise<
   const verifier = verifierId ? await pickReviewer(d.registry, verifierId, d.conformance, { ...limits, budget: undefined }) : harness;
   if (isPickError(verifier)) return { error: `verifier: ${verifier.error}` };
 
-  const all = await loadLenses(fetched.mirror, baseSha);
+  const all = await loadLenses(fetched.mirror, baseSha, userLensDir(d.dirs));
   const knobs = reviewKnobs(d.config, repo);
   const wanted = c.lenses ?? knobs.lenses;
   const lenses = all.filter((l) => wanted.includes(l.id) || (!c.lenses && l.source === "repo" && !BUILTIN_LENS_IDS.includes(l.id)));

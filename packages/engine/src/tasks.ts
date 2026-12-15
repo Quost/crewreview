@@ -22,7 +22,7 @@ import { createTranslator, languageName, matchLocale, type MessageKey, type Tran
 import { runChecks, shorten } from "./attend.ts";
 import { git, gitOk } from "./git.ts";
 import { isPickError, pickReviewer, pickWriter, type PickError } from "./harnesses.ts";
-import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
+import { BUILTIN_LENS_IDS, loadLenses, userLensDir } from "./lenses.ts";
 import { ensureMirror } from "./mirror.ts";
 import { commentTranslator, type PrDeps, type PrTarget } from "./pr.ts";
 import { buildPrompt, planPrompt } from "./prompts.ts";
@@ -462,7 +462,7 @@ async function review(d: TaskDeps, x: PrTarget, rec0: TaskRecord, round: number)
   const routed = await d.seats?.available("review");
   const harness = routed ?? (await pickReviewer(d.registry, d.config.harness.default, d.conformance, limits));
   if (isPickError(harness)) return noSeat({ ...rec, stage: "reviewing" }, harness);
-  const all = await loadLenses(mirror, rec.baseSha!);
+  const all = await loadLenses(mirror, rec.baseSha!, userLensDir(d.dirs));
   const lenses = all.filter((l) => d.config.review.lenses.includes(l.id) || (l.source === "repo" && !BUILTIN_LENS_IDS.includes(l.id)));
   d.onTask?.({ type: "agent-start", task: rec.id, role: "review", seat: "crew", harness: harness.id });
   const report = await runReview(
