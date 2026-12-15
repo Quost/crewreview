@@ -9,6 +9,7 @@ import docs from "../lenses/docs.md" with { type: "text" };
 import security from "../lenses/security.md" with { type: "text" };
 import tests from "../lenses/tests.md" with { type: "text" };
 import ui from "../lenses/ui.md" with { type: "text" };
+import uxHeuristics from "../lenses/ux-heuristics.md" with { type: "text" };
 import { listDir, showFile } from "./git.ts";
 
 export interface Lens {
@@ -37,6 +38,8 @@ const BUILTIN: Lens[] = [
   { id: "architecture", title: "Architecture", rubric: architecture, source: "builtin", overrides: [], applies: (f) => !onlyDocs(f) },
   { id: "tests", title: "Tests", rubric: tests, source: "builtin", overrides: [], applies: (f) => !onlyDocs(f) },
   { id: "ui", title: "Interface", rubric: ui, source: "builtin", overrides: [], applies: (f) => f.some((x) => UI.test(x.path)) },
+  // A deeper design review, off unless asked for (review.lenses): it costs one more reading of the interface.
+  { id: "ux-heuristics", title: "UX heuristics", rubric: uxHeuristics, source: "builtin", overrides: [], applies: (f) => f.some((x) => UI.test(x.path)) },
   // Claims in a description and docs left behind matter for any change, a docs-only one included.
   { id: "docs", title: "Docs and claims", rubric: docs, source: "builtin", overrides: [], applies: () => true, checks: true },
 ];
@@ -51,6 +54,7 @@ export const BUILTIN_SCOPE: Record<string, "always" | "code" | "ui"> = {
   architecture: "code",
   tests: "code",
   ui: "ui",
+  "ux-heuristics": "ui",
   docs: "always",
 };
 

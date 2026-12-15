@@ -22,6 +22,10 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   (shows what it would create or replace; `--yes` saves), `export <id>`, `edit <id>` (opens `$VISUAL` or `$EDITOR` on a
   copy and saves through the same checks, keeping your text if it is refused), `copy <from> <to>` and `reset <id>`.
   They work on files, so the daemon doesn't need to run.
+- **A deeper design lens, `ux-heuristics`.** It reads interface changes through Norman's *The Design of Everyday
+  Things*, Krug's *Don't Make Me Think*, Nielsen's ten heuristics and WCAG 2.2, and names the principle in each finding.
+  It is off by default: turn it on in `review.lenses` (`crewreview lens on ux-heuristics`). Its sources are named, a
+  quotation in it is attributed and checked by a test, and it runs in the design agent of the lean profile.
 
 ### Fixed
 
