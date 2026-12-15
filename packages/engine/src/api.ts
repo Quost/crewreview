@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
+import { LENS_MAX_CHARS, CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { RepoTuneSchema, REVIEW_MODES, type RepoTune } from "./repos.ts";
 
@@ -342,7 +342,44 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const r = await crew.updateTeam(await body());
       return "error" in r ? json(r, 400) : json(r);
     }
-    if (p === "/api/skills" && m === "GET") return json(crew.skills());
+    if (p === "/api/skills" && m === "GET") return json(await crew.skills());
+    // Lenses: the ones that come with Crewreview and the person's own. Text is capped before it is read.
+    const lensStatus = (error: string) => (error === "not-found" ? 404 : error === "exists" || error === "builtin-unchanged" ? 409 : 400);
+    const tooBig = (v: unknown) => typeof v === "string" && v.length > LENS_MAX_CHARS + 2_000;
+    if (p === "/api/lenses" && m === "GET") return json(await crew.lenses());
+    if (p === "/api/lenses/import" && m === "POST") {
+      const b = await body();
+      if (typeof b.text !== "string") return json({ error: "bad-request" }, 400);
+      if (tooBig(b.text)) return json({ error: "too-long" }, 413);
+      const r = await crew.importLens({ text: b.text, ...(typeof b.fileName === "string" ? { fileName: b.fileName.slice(0, 200) } : {}), ...(typeof b.id === "string" && b.id ? { id: b.id } : {}), confirm: b.confirm === true });
+      return "error" in r ? json(r, lensStatus(r.error)) : json(r);
+    }
+    const lensMatch = /^\/api\/lenses\/([^/]+)(?:\/(export|duplicate))?$/.exec(p);
+    if (lensMatch) {
+      const id = decodeURIComponent(lensMatch[1]!);
+      const action = lensMatch[2];
+      if (!action && m === "PUT") {
+        const b = await body();
+        if (typeof b.rubric !== "string") return json({ error: "bad-request" }, 400);
+        if (tooBig(b.rubric)) return json({ error: "too-long" }, 413);
+        const r = await crew.saveLens({ id, rubric: b.rubric, ...(typeof b.title === "string" ? { title: b.title } : {}), ...(typeof b.applies === "string" ? { applies: b.applies } : {}), ...(typeof b.basedOn === "string" && b.basedOn ? { basedOn: b.basedOn } : {}) });
+        return "error" in r ? json(r, lensStatus(r.error)) : json(r);
+      }
+      if (!action && m === "DELETE") {
+        const r = await crew.removeLens(id);
+        return "error" in r ? json(r, lensStatus(r.error)) : json(r);
+      }
+      if (action === "export" && m === "GET") {
+        const r = await crew.exportLens(id);
+        return "error" in r ? json(r, lensStatus(r.error)) : json(r);
+      }
+      if (action === "duplicate" && m === "POST") {
+        const b = await body();
+        if (typeof b.to !== "string") return json({ error: "bad-request" }, 400);
+        const r = await crew.duplicateLens(id, b.to, typeof b.title === "string" ? b.title.slice(0, 120) : undefined);
+        return "error" in r ? json(r, lensStatus(r.error)) : json(r);
+      }
+    }
     // Crew mode tasks: list, one with its ledger, a new one, and your approvals.
     if (p === "/api/stats" && m === "GET") {
       const days = parseStatsDays(url.searchParams.get("days") ?? "7");

@@ -167,6 +167,43 @@ describe("local API", () => {
     expect((await fetch(`${server.url}api/tasks/..%2Fetc/approve`, { method: "POST", headers: h })).status).toBe(404);
   });
 
+  test("lenses: list, change a built-in one, upload with a preview, copy, export and go back", async () => {
+    const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
+    const call = (path: string, init: RequestInit = {}) => fetch(`${server.url}api/${path}`, { ...init, headers: { ...h, ...(init.headers ?? {}) } });
+    expect((await fetch(`${server.url}api/lenses`)).status).toBe(401);
+    const list = async () => (await (await call("lenses")).json()) as { lenses: { id: string; source: string; rubric: string; modified: boolean }[]; enabled: string[]; skipped: unknown[] };
+    const first = await list();
+    expect(first.lenses.map((l) => l.id)).toEqual(expect.arrayContaining(["correctness", "ui"]));
+    expect(first.enabled).toContain("ui");
+
+    expect((await call("lenses/ui", { method: "PUT", body: JSON.stringify({ rubric: "# Mine\n\nContrast only." }) })).status).toBe(200);
+    expect((await list()).lenses.find((l) => l.id === "ui")).toMatchObject({ source: "user", modified: true, rubric: "# Mine\n\nContrast only." });
+    // The catalog of skills shows the text in use.
+    const cat = (await (await call("skills")).json()) as { skills: { id: string; body: string; source: string }[] };
+    expect(cat.skills.find((s) => s.id === "lens-ui")).toMatchObject({ body: "# Mine\n\nContrast only.", source: "user" });
+
+    expect((await call("lenses/ui", { method: "DELETE" })).status).toBe(200);
+    expect((await list()).lenses.find((l) => l.id === "ui")!.source).toBe("builtin");
+    expect((await call("lenses/ui", { method: "DELETE" })).status).toBe(409);
+    expect((await call("lenses/nope", { method: "DELETE" })).status).toBe(404);
+
+    const text = "---\nname: my-ux\n---\n# My UX\n\nStates.";
+    const preview = await call("lenses/import", { method: "POST", body: JSON.stringify({ text }) });
+    expect(await preview.json()).toMatchObject({ id: "my-ux", replaces: null });
+    expect((await list()).lenses.some((l) => l.id === "my-ux")).toBe(false);
+    expect((await call("lenses/import", { method: "POST", body: JSON.stringify({ text, confirm: true }) })).status).toBe(200);
+    expect((await list()).lenses.some((l) => l.id === "my-ux")).toBe(true);
+    expect((await call("lenses/import", { method: "POST", body: JSON.stringify({ text: "x".repeat(30_000) }) })).status).toBe(413);
+    expect((await call("lenses/import", { method: "POST", body: JSON.stringify({ text: "---\nbroken" }) })).status).toBe(400);
+
+    expect((await call("lenses/my-ux/duplicate", { method: "POST", body: JSON.stringify({ to: "my-ux-2" }) })).status).toBe(200);
+    expect((await call("lenses/my-ux/duplicate", { method: "POST", body: JSON.stringify({ to: "my-ux-2" }) })).status).toBe(409);
+    const exported = (await (await call("lenses/my-ux/export")).json()) as { fileName: string; text: string };
+    expect(exported).toMatchObject({ fileName: "my-ux.md" });
+    expect(exported.text).toContain("title: My UX");
+    expect((await call("lenses/..%2Fx", { method: "PUT", body: JSON.stringify({ rubric: "x" }) })).status).toBe(400);
+  });
+
   test("the team: read it, save it, and refuse what config.toml can't hold", async () => {
     const h = { ...auth(), "x-crewreview": "1", "content-type": "application/json" };
     const config = configFile(dirs);

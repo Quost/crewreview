@@ -32,12 +32,12 @@ function describeRubric(rubric: string): string {
   return "";
 }
 
-/** Every built-in skill: the five from `skills/`, then one per built-in lens. */
-export function builtinSkills(): Skill[] {
+/** Every built-in skill: the five from `skills/`, then one per lens (the built-in ones unless `lenses` says what is in use). */
+export function builtinSkills(lenses: readonly { id: string; title: string; rubric: string; source?: "builtin" | "user" }[] = builtinLenses()): Skill[] {
   return [
     ...SKILLS.values(),
-    ...builtinLenses().map(
-      (l): Skill => ({ id: `lens-${l.id}`, title: l.title, description: describeRubric(l.rubric), kind: "lens", roles: ["review"], source: "builtin", body: l.rubric.trim() }),
+    ...lenses.map(
+      (l): Skill => ({ id: `lens-${l.id}`, title: l.title, description: describeRubric(l.rubric), kind: "lens", roles: ["review"], source: l.source ?? "builtin", body: l.rubric.trim() }),
     ),
   ];
 }

@@ -9,7 +9,8 @@ export interface Skill {
   description: string;
   kind: SkillKind;
   roles: SkillRole[];
-  source: "builtin";
+  /** Where the text comes from: Crewreview, or a lens a person wrote or changed. */
+  source: "builtin" | "user";
   body: string;
 }
 

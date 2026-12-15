@@ -12,6 +12,12 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   for `title`, `applies` and `based-on`) replaces the built-in one of the same name or adds a new one, behind a
   repository's own. It is fenced in the prompt as criteria only, like a repository's, and a file that doesn't parse is
   skipped and reported instead of half-used.
+- **A local API for lenses.** `GET /api/lenses` lists every lens in use and which of them the review runs. `PUT
+  /api/lenses/:id` keeps a lens, or your version of a built-in one; saving a built-in lens with its own text goes back
+  to Crewreview's version. `DELETE` removes yours. `POST /api/lenses/import` shows what an uploaded `.md` would create
+  or replace and writes it only when you confirm. `GET /api/lenses/:id/export` and `POST /api/lenses/:id/duplicate`
+  hand a lens out or copy it. Text is checked as it is read back and capped at 20,000 characters; files are written
+  atomically. The skills catalog shows the text in use.
 
 ### Fixed
 
