@@ -29,6 +29,7 @@ const RawFinding = z.object({
   evidence: z.string().optional().catch(undefined),
   scenario: z.string().optional().catch(undefined),
   suggestion: z.string().optional().catch(undefined),
+  cause: z.string().optional().catch(undefined).transform((s) => s?.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || undefined),
   confidence: z.unknown().optional().transform(coerceConfidence),
   /** Set by an agent that covers several lenses: the id of the one the finding belongs to. */
   lens: z.string().optional().catch(undefined),

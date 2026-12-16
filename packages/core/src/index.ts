@@ -49,3 +49,4 @@ export * from "./coverage.ts";
 export * from "./earlier.ts";
 export * from "./lens-store.ts";
 export * from "./factory-reset.ts";
+export * from "./post-shape.ts";
