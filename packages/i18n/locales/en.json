@@ -1718,5 +1718,10 @@
   "post.alsoAt": "Same cause also at {places}.",
   "post.more": "More",
   "web.labels.style.plain": "Plain (text, no emoji)",
-  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)"
+  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)",
+  "web.inbox.discardTitle": "Discard this one?",
+  "web.inbox.discardBody": "What the crew prepared is thrown away and nothing is posted. Preparing it again starts the agents again.",
+  "web.inbox.keep": "Keep it",
+  "web.inbox.loadingDetail": "Wait until it shows what will be posted.",
+  "web.team.removeSeat": "Remove the seat {seat}"
 }

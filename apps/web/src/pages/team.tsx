@@ -399,7 +399,7 @@ export function TeamPage() {
                       />
                     </label>
                     <span className="seat-cell">
-                      <button type="button" className="btn ghost sm" onClick={() => removeSeat(s.key)}>
+                      <button type="button" className="btn ghost sm" aria-label={t.t("web.team.removeSeat", { seat: s.id || s.harness || "?" })} onClick={() => removeSeat(s.key)}>
                         {t.t("web.remove")}
                       </button>
                     </span>

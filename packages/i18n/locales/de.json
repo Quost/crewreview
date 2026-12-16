@@ -1718,5 +1718,10 @@
   "post.alsoAt": "Dieselbe Ursache auch bei {places}.",
   "post.more": "Mehr",
   "web.labels.style.plain": "Schlicht (Text, ohne Emoji)",
-  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)"
+  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)",
+  "web.inbox.discardTitle": "Diesen Eintrag verwerfen?",
+  "web.inbox.discardBody": "Was die Crew vorbereitet hat, wird verworfen und nichts wird gepostet. Erneutes Vorbereiten startet die Agenten noch einmal.",
+  "web.inbox.keep": "Behalten",
+  "web.inbox.loadingDetail": "Warte, bis zu sehen ist, was gepostet wird.",
+  "web.team.removeSeat": "Platz {seat} entfernen"
 }
