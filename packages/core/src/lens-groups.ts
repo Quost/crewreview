@@ -13,7 +13,7 @@ export interface LensGroup {
 /** The lean profile's groups: what is read as code, and what is read as design and words. */
 export const LEAN_GROUPS: readonly { id: string; lenses: readonly string[] }[] = [
   { id: "code", lenses: ["correctness", "contracts", "security", "tests"] },
-  { id: "design", lenses: ["architecture", "ui", "docs"] },
+  { id: "design", lenses: ["architecture", "ui", "ux-heuristics", "docs"] },
 ];
 
 /**

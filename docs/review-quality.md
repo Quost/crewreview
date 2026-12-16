@@ -33,3 +33,19 @@ false positives and underrated findings must not get worse, and the shares above
 ```bash
 crewreview eval            # cases from the eval/ folder in your config directory
 ```
+
+## Is a lens worth running?
+
+A lens that is off by default has to earn its place. `ux-heuristics` goes deeper than `ui` on screens, flows and
+messages, and costs one more reading of the interface. To compare them on your own cases, run the cases that touch
+interface files twice, with `--lens` naming one and then the other, and keep both outputs next to the baseline:
+
+```bash
+crewreview eval --case ui-missing-error-state,ui-unlabeled-icon-button --lens ui
+crewreview eval --case ui-missing-error-state,ui-unlabeled-icon-button --lens ux-heuristics
+```
+
+Read recall (what it found that you planted), false positives (what it claimed that is not there) and the number of
+findings per case. If the deep lens finds no more than `ui` does, or finds it with more noise, leave it off. Cases worth
+having for this: a screen with no error state, an icon button with no label, a destructive action with no undo, a layout
+that overflows a small window, and a form that loses its text on an error.
