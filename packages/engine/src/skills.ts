@@ -25,11 +25,22 @@ export function skillBody(id: SkillId): string {
 
 /** The first paragraph of a rubric that isn't a heading, on one line. */
 function describeRubric(rubric: string): string {
-  for (const para of rubric.split(/\r?\n\s*\r?\n/)) {
-    const t = para.trim();
-    if (t && !t.startsWith("#")) return t.replace(/\s*\r?\n\s*/g, " ");
+  // Paragraphs are runs of non-blank lines, read line by line so a long run of spaces can't make it slow.
+  let para: string[] = [];
+  const done = () => {
+    const text = para.join(" ");
+    para = [];
+    return text && !text.startsWith("#") ? text : "";
+  };
+  for (const raw of rubric.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.trim();
+    if (line) para.push(line);
+    else {
+      const text = done();
+      if (text) return text;
+    }
   }
-  return "";
+  return done();
 }
 
 /** Every built-in skill: the five from `skills/`, then one per lens (the built-in ones unless `lenses` says what is in use). */

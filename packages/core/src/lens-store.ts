@@ -33,8 +33,23 @@ const clean = (text: string) => text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\
 
 /** The title a rubric gives itself: its first `# heading`, else the id. */
 export function lensTitle(rubric: string, id: string): string {
-  const h = /^#\s+(.+)$/m.exec(rubric);
-  return h?.[1]?.trim() || id;
+  // Line by line: one regular expression over the whole text could be slowed down by a crafted upload.
+  for (const line of rubric.split("\n")) {
+    if (line.startsWith("#") && /\s/.test(line[1] ?? "")) {
+      const title = line.slice(1).trim();
+      if (title) return title;
+    }
+  }
+  return id;
+}
+
+/** Takes the dashes off both ends, without a regular expression that a long run of dashes would slow down. */
+function trimDashes(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && s[a] === "-") a++;
+  while (b > a && s[b - 1] === "-") b--;
+  return s.slice(a, b);
 }
 
 /**
@@ -83,7 +98,7 @@ export function serializeLensFile(f: LensFile): string {
  * anything else turned into one dash. Undefined when nothing usable is left.
  */
 export function suggestLensId(text: string, fileName?: string): string | undefined {
-  const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/, "");
+  const slug = (s: string) => trimDashes(trimDashes(s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-")).slice(0, 64));
   const lines = clean(text).split("\n");
   let name = "";
   let body = lines;

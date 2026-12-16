@@ -56,8 +56,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(TRAY).menu(&menu).tooltip("Crewreview").on_menu_event(on_menu);
     #[cfg(target_os = "macos")]
     let builder = builder
-        .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .icon_as_template(true)
+        .icon_templated(tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .show_menu_on_left_click(true);
     #[cfg(not(target_os = "macos"))]
     let builder = {
