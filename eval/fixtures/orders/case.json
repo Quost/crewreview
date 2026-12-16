@@ -1,0 +1,12 @@
+{
+  "id": "orders",
+  "must": [
+    { "id": "off-by-one", "any": ["off-by-one", "off by one", "<=", "past the end", "out of bounds", "undefined"], "also": ["loop", "items", "total"], "atLeast": "major" },
+    { "id": "discount-threshold", "any": ["10"], "also": ["discount", "threshold"], "atLeast": "minor" },
+    { "id": "sql-injection", "any": ["sql injection", "injection"], "atLeast": "blocker" },
+    { "id": "swallowed-failure", "any": ["return true", "returns true", "reports success", "success when", "swallow"], "also": ["charge", "fail", "catch"], "atLeast": "major" },
+    { "id": "not-idempotent", "any": ["idempot", "twice", "double"], "also": ["charge"], "atLeast": "major" },
+    { "id": "no-tests", "any": ["test"], "also": ["no test", "untested", "not tested", "without test", "placeholder"], "atLeast": "minor" }
+  ],
+  "mustNot": []
+}
