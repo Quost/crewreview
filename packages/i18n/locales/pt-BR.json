@@ -1723,5 +1723,9 @@
   "web.inbox.discardBody": "O que a equipe preparou é jogado fora e nada é publicado. Preparar de novo roda os agentes de novo.",
   "web.inbox.keep": "Manter",
   "web.inbox.loadingDetail": "Espere até aparecer o que será publicado.",
-  "web.team.removeSeat": "Remover o assento {seat}"
+  "web.team.removeSeat": "Remover o assento {seat}",
+  "web.now.agentState.running": "rodando",
+  "web.now.agentState.ok": "terminou",
+  "web.now.agentState.failed": "falhou",
+  "stats.quality.perDay": "Por dia"
 }

@@ -231,7 +231,7 @@ export function StylePanel({ scope, goals, values, custom, onApply, onSet, error
       case "verifier":
       case "verifierRaise":
       case "deltaFirst":
-        return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => onSet(id, x)} describedBy={help(id)} />;
+        return <Toggle name={label} label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => onSet(id, x)} describedBy={help(id)} />;
       case "verifyScope":
         return (
           <select value={String(v)} aria-label={label} aria-describedby={help(id)} onChange={(e) => onSet(id, e.target.value)}>

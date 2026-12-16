@@ -1723,5 +1723,9 @@
   "web.inbox.discardBody": "Lo que preparó el equipo se desecha y no se publica nada. Prepararlo de nuevo vuelve a ejecutar los agentes.",
   "web.inbox.keep": "Conservar",
   "web.inbox.loadingDetail": "Espera a que se vea lo que se va a publicar.",
-  "web.team.removeSeat": "Quitar el puesto {seat}"
+  "web.team.removeSeat": "Quitar el puesto {seat}",
+  "web.now.agentState.running": "en marcha",
+  "web.now.agentState.ok": "terminó",
+  "web.now.agentState.failed": "falló",
+  "stats.quality.perDay": "Por día"
 }

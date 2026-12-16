@@ -93,7 +93,7 @@ function FixDetail({ d }: { d: Extract<InboxDetail, { kind: "fix" }> }) {
       </ul>
       {p.changed.length > 0 && (
         <p>
-          <strong>{t.t("inbox.changed", { files: "" })}</strong> <span className="mono">{p.changed.join(", ")}</span>
+          {t.t("inbox.changed", { files: p.changed.join(", ") })}
         </p>
       )}
       {p.validation.map((v) => (

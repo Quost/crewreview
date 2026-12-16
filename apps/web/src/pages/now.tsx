@@ -62,7 +62,7 @@ export function NowPage({ onCheckNow }: { onCheckNow: () => void }) {
                   <ul className="agents">
                     {agents.map((a) => (
                       <li key={a.id} className={`agent ${a.status}`}>
-                        <span className="state" aria-label={a.status}>
+                        <span className="state" role="img" aria-label={t.t(`web.now.agentState.${a.status}`)}>
                           {a.status === "running" ? <span className="spinner" /> : a.status === "ok" ? "✓" : "✗"}
                         </span>
                         <span className="role">{roleLabel(t, a.role)}</span>

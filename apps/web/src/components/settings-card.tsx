@@ -257,7 +257,7 @@ export function SettingsCard({ resetAll, onResetAll }: { resetAll?: ResetSignal;
         </select>
       );
     }
-    if (f.kind === "flag") return <Toggle label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
+    if (f.kind === "flag") return <Toggle name={f.label} label={v ? t.t("web.on") : t.t("web.off")} checked={!!v} onChange={(x) => set(f.key, x)} describedBy={hintId(f)} />;
     if (f.kind === "order")
       return (
         <select value={(v as string) ?? "oldest"} onChange={(e) => set(f.key, e.target.value)} aria-label={f.label} aria-describedby={hintId(f)}>
@@ -373,21 +373,21 @@ export function SettingsCard({ resetAll, onResetAll }: { resetAll?: ResetSignal;
               <strong>{t.t("web.settings.autostart")}</strong>
               <p className="muted small">{s.desktop ? t.t("web.settings.autostartHint") : t.t("web.settings.autostartOnlyApp")}</p>
             </div>
-            {s.desktop && <Toggle label={s.desktop.autostart ? t.t("web.on") : t.t("web.off")} checked={!!s.desktop.autostart} onChange={(on) => setApp({ autostart: on })} />}
+            {s.desktop && <Toggle name={t.t("web.settings.autostart")} label={s.desktop.autostart ? t.t("web.on") : t.t("web.off")} checked={!!s.desktop.autostart} onChange={(on) => setApp({ autostart: on })} />}
           </div>
           <div className="setting">
             <div>
               <strong>{t.t("web.settings.updates")}</strong>
               <p className="muted small">{t.t("web.settings.updatesHint")}</p>
             </div>
-            <Toggle label={s.values["updates.check"] ? t.t("web.on") : t.t("web.off")} checked={!!s.values["updates.check"]} onChange={(on) => setApp({ values: { "updates.check": on } })} />
+            <Toggle name={t.t("web.settings.updates")} label={s.values["updates.check"] ? t.t("web.on") : t.t("web.off")} checked={!!s.values["updates.check"]} onChange={(on) => setApp({ values: { "updates.check": on } })} />
           </div>
           <div className="setting">
             <div>
               <strong>{t.t("web.settings.updatesAuto")}</strong>
               <p className="muted small">{t.t("web.settings.updatesAutoHint")}</p>
             </div>
-            <Toggle label={s.values["updates.auto"] ? t.t("web.on") : t.t("web.off")} checked={!!s.values["updates.auto"]} onChange={(on) => setApp({ values: { "updates.auto": on } })} />
+            <Toggle name={t.t("web.settings.updatesAuto")} label={s.values["updates.auto"] ? t.t("web.on") : t.t("web.off")} checked={!!s.values["updates.auto"]} onChange={(on) => setApp({ values: { "updates.auto": on } })} />
           </div>
         </div>
       </Card>
