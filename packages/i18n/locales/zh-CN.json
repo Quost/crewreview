@@ -1685,5 +1685,6 @@
   "web.settings.taskRounds": "打开拉取请求前的自我审查轮数",
   "web.settings.help.taskRounds": "任务在打开拉取请求前，审查自己的工作并修复所发现问题的次数。0 表示构建完成后立即打开。",
   "web.settings.updatesAuto": "自动安装更新",
-  "web.settings.updatesAutoHint": "有新版本时，在没有任务运行时安装并重启。关闭：只会提醒你。"
+  "web.settings.updatesAutoHint": "有新版本时，在没有任务运行时安装并重启。关闭：只会提醒你。",
+  "post.howReviewed": "这次审查是如何进行的"
 }
