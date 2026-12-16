@@ -15,18 +15,10 @@ const FILE_ONLY: Record<string, string> = {
 // Settings that have no screen yet. The list can only shrink: a setting taken off it needs a place on a screen, and a
 // setting added to it needs a review that says so. Each one is listed so it can't stay hidden by accident.
 const NO_SCREEN_YET: readonly string[] = [
-  "review.askUnconfirmed",
-  "task.maxTurns",
-  "task.maxReviewRounds",
   "task.branchPrefix",
-  "updates.auto",
   "updates.channel",
-  "attend.validateTimeout",
   "review.policy.requestChangesAt",
   "review.policy.approveBlockedAt",
-  "review.policy.approveMaxChangedLines",
-  "review.policy.requireVerifier",
-  "review.policy.requireTrusted",
 ];
 
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => {
