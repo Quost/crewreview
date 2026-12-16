@@ -1718,5 +1718,14 @@
   "post.alsoAt": "La misma causa también en {places}.",
   "post.more": "Más",
   "web.labels.style.plain": "Simple (texto, sin emoji)",
-  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)"
+  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)",
+  "web.inbox.discardTitle": "¿Descartar este elemento?",
+  "web.inbox.discardBody": "Lo que preparó el equipo se desecha y no se publica nada. Prepararlo de nuevo vuelve a ejecutar los agentes.",
+  "web.inbox.keep": "Conservar",
+  "web.inbox.loadingDetail": "Espera a que se vea lo que se va a publicar.",
+  "web.team.removeSeat": "Quitar el puesto {seat}",
+  "web.now.agentState.running": "en marcha",
+  "web.now.agentState.ok": "terminó",
+  "web.now.agentState.failed": "falló",
+  "stats.quality.perDay": "Por día"
 }

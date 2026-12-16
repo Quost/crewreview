@@ -188,7 +188,17 @@ function Editor({ lens, taken, onDone }: { lens: LensInfo; taken: string[]; onDo
           {t.t("web.lenses.duplicate")}
         </button>
         {lens.source === "user" && <button onClick={() => void exportFile()}>{t.t("web.lenses.export")}</button>}
-        {dirty && <button onClick={onDone}>{t.t("web.lenses.cancel")}</button>}
+        {dirty && (
+          <button
+            onClick={() => {
+              setText(lens.rubric);
+              setTitle(lens.title);
+              onDone();
+            }}
+          >
+            {t.t("web.lenses.cancel")}
+          </button>
+        )}
       </div>
       {confirmReset && (
         <ConfirmDialog

@@ -173,7 +173,7 @@ export function ReposPage() {
                 <strong>{t.t("web.repos.active")}</strong>
                 <p className="muted small">{t.t("web.repos.activeHint")}</p>
               </div>
-              <Toggle label={r.paused ? t.t("web.off") : t.t("web.on")} checked={!r.paused} onChange={(on) => patch(r.id, { paused: !on })} />
+              <Toggle name={t.t("web.repos.active")} label={r.paused ? t.t("web.off") : t.t("web.on")} checked={!r.paused} onChange={(on) => patch(r.id, { paused: !on })} />
             </div>
             <div className="setting">
               <div>
@@ -259,14 +259,14 @@ export function ReposPage() {
                 <strong>{t.t("web.repos.polish")}</strong>
                 <p className="muted small">{t.t("web.repos.polishHint", { rounds: r.attend.maxPolishRounds })}</p>
               </div>
-              <Toggle label={r.attend.fromCrew ? t.t("web.on") : t.t("web.off")} checked={r.attend.fromCrew} onChange={(fromCrew) => patch(r.id, { attend: { fromCrew } })} />
+              <Toggle name={t.t("web.repos.polish")} label={r.attend.fromCrew ? t.t("web.on") : t.t("web.off")} checked={r.attend.fromCrew} onChange={(fromCrew) => patch(r.id, { attend: { fromCrew } })} />
             </div>
             <div className="setting">
               <div>
                 <strong>{t.t("web.repos.conflicts")}</strong>
                 <p className="muted small">{t.t("web.repos.conflictsHint")}</p>
               </div>
-              <Toggle label={r.attend.conflicts ? t.t("web.on") : t.t("web.off")} checked={r.attend.conflicts} onChange={(conflicts) => patch(r.id, { attend: { conflicts } })} />
+              <Toggle name={t.t("web.repos.conflicts")} label={r.attend.conflicts ? t.t("web.on") : t.t("web.off")} checked={r.attend.conflicts} onChange={(conflicts) => patch(r.id, { attend: { conflicts } })} />
             </div>
             <div className="setting">
               <div>
@@ -275,7 +275,7 @@ export function ReposPage() {
                   {t.t("web.repos.ciHint")} {t.tp("web.repos.ciRoundsHint", r.attend.maxCiRounds)}
                 </p>
               </div>
-              <Toggle label={r.attend.ci ? t.t("web.on") : t.t("web.off")} checked={r.attend.ci} onChange={(ci) => patch(r.id, { attend: { ci } })} />
+              <Toggle name={t.t("web.repos.ci")} label={r.attend.ci ? t.t("web.on") : t.t("web.off")} checked={r.attend.ci} onChange={(ci) => patch(r.id, { attend: { ci } })} />
             </div>
             <div className="setting">
               <div>
@@ -294,7 +294,7 @@ export function ReposPage() {
                 <strong>{t.t("web.repos.protected")}</strong>
                 <p className="muted small">{t.t("web.repos.protectedHint")}</p>
               </div>
-              <Toggle
+              <Toggle name={t.t("web.repos.protected")}
                 label={r.attend.protectedFiles === "auto" ? t.t("web.on") : t.t("web.off")}
                 checked={r.attend.protectedFiles === "auto"}
                 onChange={(on) => patch(r.id, { attend: { protectedFiles: on ? "auto" : "approve" } })}
@@ -305,7 +305,7 @@ export function ReposPage() {
                 <strong>{t.t("web.repos.decide")}</strong>
                 <p className="muted small">{t.t("web.repos.decideHint")}</p>
               </div>
-              <Toggle
+              <Toggle name={t.t("web.repos.decide")}
                 label={r.attend.decide === "own" ? t.t("web.on") : t.t("web.off")}
                 checked={r.attend.decide === "own"}
                 onChange={(on) => patch(r.id, { attend: { decide: on ? "own" : "ask" } })}
@@ -316,7 +316,7 @@ export function ReposPage() {
                 <strong>{t.t("web.repos.autonomy")}</strong>
                 <p className="muted small">{t.t("web.repos.autonomyHint")}</p>
               </div>
-              <Toggle
+              <Toggle name={t.t("web.repos.autonomy")}
                 label={r.attend.autonomy === "full" ? t.t("web.on") : t.t("web.off")}
                 checked={r.attend.autonomy === "full"}
                 onChange={(on) => patch(r.id, { attend: { autonomy: on ? "full" : "standard" } })}
@@ -415,8 +415,8 @@ function CriteriaSettings({ repo: r, globals, user, patch }: { repo: Repo; globa
         t.t("web.criteria.conflicts.hint"),
         <Segmented label={t.t("web.criteria.conflicts")} value={(rv.conflicts ?? "follow") as Follow<"review" | "skip">} options={options(["review", "skip"] as const, "conflicts", gConflicts)} onChange={(v) => patch({ review: { conflicts: v === "follow" ? null : v } })} />,
       )}
-      {row(t.t("web.criteria.drafts"), t.t("web.criteria.drafts.hint"), <Toggle label={rv.reviewDrafts ? t.t("web.on") : t.t("web.off")} checked={!!rv.reviewDrafts} onChange={(reviewDrafts) => patch({ review: { reviewDrafts } })} />)}
-      {row(t.t("web.criteria.bots"), t.t("web.criteria.bots.hint"), <Toggle label={rv.reviewBots ? t.t("web.on") : t.t("web.off")} checked={!!rv.reviewBots} onChange={(reviewBots) => patch({ review: { reviewBots } })} />)}
+      {row(t.t("web.criteria.drafts"), t.t("web.criteria.drafts.hint"), <Toggle name={t.t("web.criteria.drafts")} label={rv.reviewDrafts ? t.t("web.on") : t.t("web.off")} checked={!!rv.reviewDrafts} onChange={(reviewDrafts) => patch({ review: { reviewDrafts } })} />)}
+      {row(t.t("web.criteria.bots"), t.t("web.criteria.bots.hint"), <Toggle name={t.t("web.criteria.bots")} label={rv.reviewBots ? t.t("web.on") : t.t("web.off")} checked={!!rv.reviewBots} onChange={(reviewBots) => patch({ review: { reviewBots } })} />)}
       {row(
         t.t("web.criteria.bases"),
         t.t("web.criteria.bases.hint"),

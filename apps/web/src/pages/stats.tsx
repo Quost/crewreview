@@ -172,7 +172,7 @@ export function StatsPage() {
               {(
                 [
                   [t.t("stats.quality.perRepo"), t.t("stats.quality.col.repo"), s.quality.byRepo.map((r) => ({ key: r.repo, ...r }))],
-                  [t.t("stats.col.day"), t.t("stats.col.day"), [...s.quality.daily].reverse().map((d) => ({ key: d.day, ...d }))],
+                  [t.t("stats.quality.perDay"), t.t("stats.col.day"), [...s.quality.daily].reverse().map((d) => ({ key: d.day, ...d }))],
                 ] as const
               ).map(([title, first, rows]) =>
                 rows.length === 0 || (title === t.t("stats.quality.perRepo") && repo) ? null : (

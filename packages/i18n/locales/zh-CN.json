@@ -1690,5 +1690,14 @@
   "post.alsoAt": "同一原因还出现在 {places}。",
   "post.more": "更多",
   "web.labels.style.plain": "纯文本（无表情符号）",
-  "web.labels.style.conventional": "Conventional Comments（issue、suggestion、nitpick）"
+  "web.labels.style.conventional": "Conventional Comments（issue、suggestion、nitpick）",
+  "web.inbox.discardTitle": "丢弃这一项？",
+  "web.inbox.discardBody": "团队准备的内容会被丢弃，不会发布任何东西。重新准备会再次启动代理。",
+  "web.inbox.keep": "保留",
+  "web.inbox.loadingDetail": "请等到显示将要发布的内容。",
+  "web.team.removeSeat": "移除席位 {seat}",
+  "web.now.agentState.running": "运行中",
+  "web.now.agentState.ok": "已完成",
+  "web.now.agentState.failed": "失败",
+  "stats.quality.perDay": "按天"
 }

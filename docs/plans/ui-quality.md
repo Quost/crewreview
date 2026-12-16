@@ -99,3 +99,8 @@ The inbox is where the product earns its keep, so it gets the most care:
 | Contrast | WCAG AA in both themes |
 | Font sizes | 7 or fewer |
 | Unexplained jargon on the main screens | none |
+
+## The dashboard through `ux-heuristics`
+
+The first pass of the deep design lens on the dashboard, page by page, with what was fixed and what is still open:
+[docs/reviews/dashboard-2026-12.md](../reviews/dashboard-2026-12.md).
