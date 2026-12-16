@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SEVERITIES, type Severity } from "@crewreview/core/model";
-import { SEVERITY_STYLES, cleanLabels, iconProblem, labelProblem, mergeLabels, type LabelEntry, type LabelOverrides, type SeverityStyle } from "@crewreview/core/labels";
+import { SEVERITY_STYLES, cleanLabels, defaultSeverityIcons, iconProblem, labelProblem, mergeLabels, type LabelEntry, type LabelOverrides, type SeverityStyle } from "@crewreview/core/labels";
 import { flatten, sameDraft } from "@crewreview/core/draft";
 import type { Translator } from "@crewreview/i18n";
 import { api, ApiError, getDefaults, unreachable, type Repo } from "../api.ts";
@@ -201,7 +201,7 @@ export function LabelsSettings({ scope, resetAll }: { scope: Scope; resetAll?: R
     );
   };
   const styleLabel = (x: SeverityStyle | "follow") => (x === "follow" ? t.t("web.criteria.follow", { value: t.t(`web.labels.style.${global.style}`) }) : t.t(`web.labels.style.${x}`));
-  const icons = (s: Severity) => ({ crewreview: { blocker: "🔴", major: "🟠", minor: "🟡", nit: "⚪" }, signs: { blocker: "⛔", major: "⚠", minor: "⚠", nit: "💅" } })[effectiveStyle === "custom" ? "crewreview" : effectiveStyle][s];
+  const icons = (s: Severity) => defaultSeverityIcons(effectiveStyle)[s];
   const custom = effectiveStyle === "custom";
 
   const loadError = settings.error ?? repos.error;

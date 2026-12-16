@@ -1713,5 +1713,10 @@
   "web.settings.taskRounds": "Self-review rounds before a task opens its pull request",
   "web.settings.help.taskRounds": "How many times a task reviews its own work and fixes what it found before it opens the pull request. 0 opens it right after building.",
   "web.settings.updatesAuto": "Install updates by itself",
-  "web.settings.updatesAutoHint": "When a new version is out, install it while nothing is running, then restart. Off: it only tells you."
+  "web.settings.updatesAutoHint": "When a new version is out, install it while nothing is running, then restart. Off: it only tells you.",
+  "post.howReviewed": "How this was reviewed",
+  "post.alsoAt": "Same cause also at {places}.",
+  "post.more": "More",
+  "web.labels.style.plain": "Plain (text, no emoji)",
+  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)"
 }

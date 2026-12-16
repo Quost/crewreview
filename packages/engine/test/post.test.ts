@@ -35,10 +35,11 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
     const t = createTranslator("en");
     const r = await renderHostReview(report, t, "test", { severityStyle: "signs", maxNits: 1, askUnconfirmed: true });
     const lines = r.body.split("\n");
-    expect(lines[2]).toBe("**🟡 Review confidence: partial** · Reviewed up to `1234567`.");
-    expect(lines[3]).toBe("Because: some changed files weren't read.");
-    expect(lines[4]).toBe("**🟡 Merge readiness: check first**");
-    expect(lines[5]).toBe("Because: a major finding is still open.");
+    // One block: merge readiness and why, then the head and how far to trust it, then the counts.
+    expect(lines[2]).toBe("**🟡 Merge readiness: check first**");
+    expect(lines[3]).toBe("Because: a major finding is still open.");
+    expect(lines[4]).toBe("**🟡 Review confidence: partial** · Reviewed up to `1234567`.");
+    expect(lines[5]).toBe("Because: some changed files weren't read.");
     expect(r.body).toContain("⚠️ major: 1");
     // One nit inline, the other two listed once in the summary.
     expect(r.comments.map((c) => c.line)).toEqual([1, 2]);
@@ -66,7 +67,7 @@ test("the post opens with the trust seal and what it rests on, in the chosen sty
   }
 });
 
-async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, maxNits = Number.POSITIVE_INFINITY, style: Partial<PostStyle> = {}, locale: "en" | "pt-BR" = "en") {
+async function render(findings: Finding[], extra: Partial<ReviewReport> = {}, maxNits = Number.POSITIVE_INFINITY, style: Partial<PostStyle> = {}, locale: "en" | "pt-BR" | "es" | "de" | "zh-CN" = "en") {
   const jobDir = await mkdtemp(join(tmpdir(), "crewreview-post-"));
   try {
     await mkdir(join(jobDir, "ctx"));
@@ -278,12 +279,16 @@ test("red CI is its own line, naming the failed checks, and a probably unrelated
   }) as unknown as ReviewReport;
   const t = createTranslator("en");
   const unrelated = await renderHostReview(mk({ level: "attention", reasons: ["ci-red-unrelated"], failing: ["audit"] }, "red"), t, "test", { severityStyle: "signs", maxNits: 1 });
-  expect(unrelated.body).toContain("**✅ Review confidence: high** · Reviewed up to `1234567`.");
+  // Full confidence is not said in bold: only the head reviewed.
+  expect(unrelated.body).toContain("Reviewed up to `1234567`.");
+  expect(unrelated.body).not.toContain("Review confidence");
   expect(unrelated.body).toContain("ℹ️ CI is red, probably unrelated to this change: `audit`.");
   expect(unrelated.body).not.toContain("⛔");
   const related = await renderHostReview(mk({ level: "blocked", reasons: ["ci-red"], failing: ["test", "audit"] }, "red"), t, "test", { severityStyle: "signs", maxNits: 1 });
   expect(related.body).toContain("**⛔ Merge readiness: not ready**");
   expect(related.body).toContain("Because: CI is red (`test`, `audit`).");
+  // The red CI is said once: the verdict line doesn't repeat it.
+  expect(related.body).not.toContain("CI isn't green");
   const ok = await renderHostReview(mk({ level: "ready", reasons: [], failing: [] }, "green"), t, "test", { severityStyle: "signs", maxNits: 1 });
   expect(ok.body).not.toContain("Merge readiness");
   await rm(jobDir, { recursive: true, force: true });
@@ -302,3 +307,87 @@ test("a re-review lists each earlier finding as fixed, still open or no longer a
     "",
   ]);
 });
+
+test("how the review was made folds away, and what changes trust stays visible", async () => {
+  const r = await render([f("F1", "major", 1)], { reviewGuide: ".crewreview/REVIEW.md", lenses: [{ lens: "tests", harness: "kiro", status: "failed", findings: [], coverage: "full", uncovered: [], durationMs: 1 }] as never });
+  const lines = r.body.split("\n");
+  const open = lines.findIndex((l) => l.startsWith("<details><summary>How this was reviewed"));
+  expect(open).toBeGreaterThan(-1);
+  const close = lines.indexOf("</details>", open);
+  const guide = lines.findIndex((l) => l.includes("review guidance"));
+  expect(guide).toBeGreaterThan(open);
+  expect(guide).toBeLessThan(close);
+  const failed = lines.findIndex((l) => l.includes("didn't finish"));
+  expect(failed).toBeGreaterThan(-1);
+  expect(failed < open || failed > close).toBe(true);
+});
+
+test("a review with no provenance to show has no folded section", async () => {
+  const r = await render([f("F1", "major", 1)]);
+  expect(r.body).not.toContain("How this was reviewed");
+});
+
+/** The lines a reader sees without opening anything: outside folds, not blank, not the hidden marker. */
+const visibleLines = (body: string) => {
+  let depth = 0;
+  return body.split("\n").filter((l) => {
+    if (l.startsWith("<details")) depth++;
+    const shown = depth === 0 && l.trim() !== "" && !l.startsWith("<!--");
+    if (l.startsWith("</details>")) depth--;
+    return shown;
+  });
+};
+
+test("plain and conventional styles carry no emoji", async () => {
+  const plain = await render([f("F1", "major", 1)], { verdict: { event: "comment", reasons: ["approve-disabled"], counts: { blocker: 0, major: 1, minor: 0, nit: 0 } } } as never, Number.POSITIVE_INFINITY, { severityStyle: "plain" });
+  expect(plain.comments[0]!.body.startsWith("**major** · ")).toBe(true);
+  expect(plain.body).toContain("major: 1");
+  expect(/\p{Extended_Pictographic}/u.test(plain.body.replace(/<sub>.*<\/sub>/g, ""))).toBe(false);
+  const conv = await render([f("F1", "major", 1), f("F2", "nit", 2)], {}, Number.POSITIVE_INFINITY, { severityStyle: "conventional" });
+  expect(conv.comments[0]!.body.startsWith("**issue (blocking)** · ")).toBe(true);
+  expect(conv.comments[1]!.body.startsWith("**nitpick (non-blocking)** · ")).toBe(true);
+});
+
+test("a fix for exactly the commented line is a one-click suggestion; anything else stays folded", async () => {
+  const r = await render([{ ...f("F1", "minor", 2), suggestion: "const b = 2;" }, { ...f("F2", "minor", 3), endLine: 5, suggestion: "a\nb\nc" }]);
+  expect(r.comments[0]!.body).toContain("```suggestion\nconst b = 2;\n```");
+  expect(r.comments[1]!.body).not.toContain("```suggestion");
+  expect(r.comments[1]!.body).toContain("<summary>Suggested change</summary>");
+});
+
+test("findings with one cause in one file are one comment that names every place", async () => {
+  const r = await render([{ ...f("F1", "minor", 2), cause: "stale-doc" }, { ...f("F2", "minor", 4), cause: "stale-doc" }, f("F3", "minor", 5)]);
+  expect(r.comments.map((c) => c.line)).toEqual([2, 5]);
+  expect(r.comments[0]!.body).toContain("Same cause also at `src/a.ts:4`.");
+});
+
+test("a long finding shows its first sentences and folds the rest, word for word", async () => {
+  const body = "It drops the error. The caller retries forever. Return the error instead. Here is a lot more detail that the reader can open.";
+  const r = await render([{ ...f("F1", "minor", 2), body }]);
+  const c = r.comments[0]!.body;
+  expect(c).toContain("It drops the error. The caller retries forever. Return the error instead.");
+  expect(c).toContain("<details><summary>More</summary>\n\nHere is a lot more detail that the reader can open.");
+});
+
+const busy = (): Partial<ReviewReport> =>
+  ({
+    reviewGuide: ".crewreview/REVIEW.md",
+    verdict: { event: "request_changes", reasons: ["blocking-findings", "ci-not-green"], counts: { blocker: 1, major: 1, minor: 2, nit: 1 } },
+    trust: { level: "partial", reasons: ["files-unread"], merge: { level: "blocked", reasons: ["blocker-open", "ci-red"], failing: ["tests", "lint"] } },
+    checks: [{ kind: "claim", text: "Idempotent", status: "holds", evidence: "src/a.ts:1" }],
+  }) as never;
+const four = () => [f("F1", "blocker", 1), f("F2", "major", 2), f("F3", "minor", 3), f("F4", "nit", 4)].map((x) => ({ ...x, scenario: "A retry after a 5xx sends the command twice." }));
+
+test("a typical review shows at most 12 lines before the first finding", async () => {
+  const r = await render(four(), busy());
+  expect(visibleLines(r.body).length).toBeLessThanOrEqual(12);
+});
+
+for (const locale of ["en", "pt-BR", "es", "de", "zh-CN"] as const) {
+  test(`the whole post, in ${locale}: clean, with a blocker and red CI, and a re-review`, async () => {
+    const clean = await render([], { verdict: { event: "approve", reasons: ["clean"], counts: { blocker: 0, major: 0, minor: 0, nit: 0 } }, trust: { level: "trusted", reasons: [], merge: { level: "ready", reasons: [], failing: [] } } } as never, Number.POSITIVE_INFINITY, {}, locale as never);
+    const blocked = await render(four(), busy(), Number.POSITIVE_INFINITY, {}, locale as never);
+    const again = await render([f("F1", "minor", 2)], { delta: "abcdef1234567", earlier: [{ status: "fixed", severity: "major", path: "src/a.ts", line: 3, title: "earlier", resolved: true, refound: false }] } as never, Number.POSITIVE_INFINITY, {}, locale as never);
+    expect({ clean: clean.body, blocked: blocked.body, blockedComments: blocked.comments.map((c) => c.body), again: again.body }).toMatchSnapshot();
+  });
+}

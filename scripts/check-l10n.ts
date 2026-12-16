@@ -70,7 +70,7 @@ const SAME_AS_ENGLISH = new Set([
   "inbox.col.pr", "lens.tests", "local.commits.one", "local.commits.other", "post.footer", "pr.title", "run.span.min", "service.logs",
   "stats.chart.count", "stats.chart.reviews", "stats.quality.col.repo", "stats.quality.col.reviews", "stats.col.resolved", "stats.col.reviews", "stats.dur.col.median", "stats.duration.hours",
   "stats.duration.minutes", "stats.formulaLine", "stats.repo", "stats.section.reviews", "task.pr.plan", "web.account.code", "web.account.gl.fName",
-  "web.account.tokenLabel", "web.criteria.bots", "web.labels.style.crewreview", "web.mode.auto", "web.mode.inbox", "web.mode.off", "web.nav.inbox",
+  "web.account.tokenLabel", "web.criteria.bots", "web.labels.style.crewreview", "web.labels.style.conventional", "web.mode.auto", "web.mode.inbox", "web.mode.off", "web.nav.inbox",
   "web.nav.pulls", "web.nav.repos", "web.nav.reviews", "web.nav.team", "web.profile.gate", "web.profile.standard", "web.pulls.status.strip",
   "web.repos.autoMerge", "web.repos.autoMerge.merge", "web.repos.autoMerge.rebase", "web.repos.autoMerge.squash", "web.settings.git",
   "web.settings.limits", "web.skills.title", "web.tasks.mode.auto", "web.tasks.plan", "web.tasks.repo", "web.tasks.skills",

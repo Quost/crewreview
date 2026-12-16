@@ -2,7 +2,7 @@ import { z } from "zod";
 import { SEVERITIES, type Severity } from "./model.ts";
 
 /** How severities look in posts: crewreview (🔴 🟠 🟡 ⚪), signs (⛔ ⚠ 💅), or custom (your own, from review.labels). */
-export const SEVERITY_STYLES = ["crewreview", "signs", "custom"] as const;
+export const SEVERITY_STYLES = ["crewreview", "signs", "plain", "conventional", "custom"] as const;
 export type SeverityStyle = (typeof SEVERITY_STYLES)[number];
 
 /** An icon or a name set by hand. Either may be left out: it then keeps its default. */
@@ -28,6 +28,20 @@ const ICONS: Record<Exclude<SeverityStyle, "custom">, Record<Severity, string>> 
   crewreview: { blocker: "🔴", major: "🟠", minor: "🟡", nit: "⚪" },
   // ⛔ blocks, ⚠ is worth fixing, 💅 is polish.
   signs: { blocker: "⛔", major: "⚠\uFE0F", minor: "⚠\uFE0F", nit: "💅" },
+  // Text only: the severity's name, no emoji.
+  plain: { blocker: "", major: "", minor: "", nit: "" },
+  conventional: { blocker: "", major: "", minor: "", nit: "" },
+};
+
+/**
+ * The labels of Conventional Comments (conventionalcomments.org): a label and whether it blocks. They are the
+ * convention's own words, so they are the same in every language, like a keyword.
+ */
+export const CONVENTIONAL_LABELS: Record<Severity, string> = {
+  blocker: "issue (blocking)",
+  major: "issue (blocking)",
+  minor: "suggestion (non-blocking)",
+  nit: "nitpick (non-blocking)",
 };
 
 /** The icons a built-in style uses; `custom` starts from crewreview's. */
@@ -135,6 +149,7 @@ export function makeLabeler(src: LabelSource): Labeler {
   const custom = src.style === "custom";
   const severity = (s: Severity) => {
     const o = custom ? src.overrides?.severity?.[s] : undefined;
+    if (src.style === "conventional") return { icon: "", label: CONVENTIONAL_LABELS[s] };
     return { icon: o?.icon?.trim() || base[s], label: o?.label?.trim() || src.severityName(s) };
   };
   const category = (id: string) => {

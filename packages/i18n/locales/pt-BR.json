@@ -1713,5 +1713,10 @@
   "web.settings.taskRounds": "Rodadas de autorrevisão antes de abrir o pull request",
   "web.settings.help.taskRounds": "Quantas vezes uma tarefa revisa o próprio trabalho e corrige o que achou antes de abrir o pull request. 0 abre logo depois de construir.",
   "web.settings.updatesAuto": "Instalar atualizações sozinho",
-  "web.settings.updatesAutoHint": "Quando sair uma versão nova, instala enquanto nada está rodando e reinicia. Desligado: só avisa."
+  "web.settings.updatesAutoHint": "Quando sair uma versão nova, instala enquanto nada está rodando e reinicia. Desligado: só avisa.",
+  "post.howReviewed": "Como esta revisão foi feita",
+  "post.alsoAt": "Mesma causa também em {places}.",
+  "post.more": "Mais",
+  "web.labels.style.plain": "Simples (texto, sem emoji)",
+  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)"
 }

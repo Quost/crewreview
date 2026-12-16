@@ -1,0 +1,561 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the whole post, in en: clean, with a blocker and red CI, and a re-review 1`] = `
+{
+  "again": 
+"### Crewreview · comment
+
+No findings.
+Why: approving is turned off.
+
+Focused on what changed since abcdef1, the last commit reviewed.
+
+#### Earlier findings
+
+- fixed: 🟠 \`src/a.ts:3\` earlier
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blocked": 
+"### Crewreview · request changes
+
+**⛔ Merge readiness: not ready**
+Because: a blocker is still open; CI is red (\`tests\`, \`lint\`).
+**🟡 Review confidence: partial** · Reviewed up to \`1234567\`.
+Because: some changed files weren't read.
+🔴 blocker: 1 · 🟠 major: 1 · 🟡 minor: 2 · ⚪ nit: 1
+
+<details><summary>How this was reviewed</summary>
+
+- Followed the team's review guidance in \`.crewreview/REVIEW.md\`
+
+</details>
+
+<details><summary>Claims and rules checked against the code: ✅ 1 · ❌ 0 · ❔ 0</summary>
+
+- ✅ Idempotent (claim) · \`src/a.ts:1\`
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blockedComments": [
+    
+"🔴 **blocker** · Tests — **title F1**
+
+body
+
+<details><summary>Why this was flagged</summary>
+
+**Scenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · high confidence</sub>
+<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab;sev=blocker -->"
+,
+    
+"🟠 **major** · Tests — **title F2**
+
+body
+
+<details><summary>Why this was flagged</summary>
+
+**Scenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · high confidence</sub>
+<!-- crewreview:kind=finding;v=test;ref=F2%401234567890ab;sev=major -->"
+,
+    
+"🟡 **minor** · Tests — **title F3**
+
+body
+
+<details><summary>Why this was flagged</summary>
+
+**Scenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · high confidence</sub>
+<!-- crewreview:kind=finding;v=test;ref=F3%401234567890ab;sev=minor -->"
+,
+    
+"⚪ **nit** · Tests — **title F4**
+
+body
+
+<details><summary>Why this was flagged</summary>
+
+**Scenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · high confidence</sub>
+<!-- crewreview:kind=finding;v=test;ref=F4%401234567890ab;sev=nit -->"
+,
+  ],
+  "clean": 
+"### Crewreview · approve
+
+Reviewed up to \`1234567\`.
+No findings.
+Why: nothing to fix.
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+}
+`;
+
+exports[`the whole post, in pt-BR: clean, with a blocker and red CI, and a re-review 1`] = `
+{
+  "again": 
+"### Crewreview · comentar
+
+Nenhum achado.
+Por quê: aprovar está desligado.
+
+Focou no que mudou desde abcdef1, o último commit revisado.
+
+#### Achados anteriores
+
+- corrigido: 🟠 \`src/a.ts:3\` earlier
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blocked": 
+"### Crewreview · pedir mudanças
+
+**⛔ Pronto para merge: não**
+Porque: há um bloqueante em aberto; o CI está vermelho (\`tests\`, \`lint\`).
+**🟡 Confiança na revisão: parcial** · Revisado até \`1234567\`.
+Porque: alguns arquivos alterados não foram lidos.
+🔴 bloqueador: 1 · 🟠 importante: 1 · 🟡 menor: 2 · ⚪ detalhe: 1
+
+<details><summary>Como esta revisão foi feita</summary>
+
+- Seguiu as orientações de revisão do time em \`.crewreview/REVIEW.md\`
+
+</details>
+
+<details><summary>Afirmações e regras conferidas no código: ✅ 1 · ❌ 0 · ❔ 0</summary>
+
+- ✅ Idempotent (afirmação) · \`src/a.ts:1\`
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blockedComments": [
+    
+"🔴 **bloqueador** · Testes — **title F1**
+
+body
+
+<details><summary>Por que isto foi apontado</summary>
+
+**Cenário:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confiança alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab;sev=blocker -->"
+,
+    
+"🟠 **importante** · Testes — **title F2**
+
+body
+
+<details><summary>Por que isto foi apontado</summary>
+
+**Cenário:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confiança alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F2%401234567890ab;sev=major -->"
+,
+    
+"🟡 **menor** · Testes — **title F3**
+
+body
+
+<details><summary>Por que isto foi apontado</summary>
+
+**Cenário:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confiança alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F3%401234567890ab;sev=minor -->"
+,
+    
+"⚪ **detalhe** · Testes — **title F4**
+
+body
+
+<details><summary>Por que isto foi apontado</summary>
+
+**Cenário:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confiança alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F4%401234567890ab;sev=nit -->"
+,
+  ],
+  "clean": 
+"### Crewreview · aprovar
+
+Revisado até \`1234567\`.
+Nenhum achado.
+Por quê: nada a corrigir.
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+}
+`;
+
+exports[`the whole post, in es: clean, with a blocker and red CI, and a re-review 1`] = `
+{
+  "again": 
+"### Crewreview · comentar
+
+Sin hallazgos.
+Por qué: aprobar está desactivado.
+
+Se centró en lo que cambió desde abcdef1, el último commit revisado.
+
+#### Hallazgos anteriores
+
+- corregido: 🟠 \`src/a.ts:3\` earlier
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blocked": 
+"### Crewreview · pedir cambios
+
+**⛔ Listo para merge: no**
+Porque: hay un bloqueante abierto; el CI está en rojo (\`tests\`, \`lint\`).
+**🟡 Confianza en la revisión: parcial** · Revisado hasta \`1234567\`.
+Porque: algunos archivos cambiados no se leyeron.
+🔴 bloqueante: 1 · 🟠 importante: 1 · 🟡 menor: 2 · ⚪ detalle: 1
+
+<details><summary>Cómo se hizo esta revisión</summary>
+
+- Siguió las pautas de revisión del equipo en \`.crewreview/REVIEW.md\`
+
+</details>
+
+<details><summary>Afirmaciones y reglas comprobadas en el código: ✅ 1 · ❌ 0 · ❔ 0</summary>
+
+- ✅ Idempotent (afirmación) · \`src/a.ts:1\`
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blockedComments": [
+    
+"🔴 **bloqueante** · Pruebas — **title F1**
+
+body
+
+<details><summary>Por qué se señaló</summary>
+
+**Escenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confianza alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab;sev=blocker -->"
+,
+    
+"🟠 **importante** · Pruebas — **title F2**
+
+body
+
+<details><summary>Por qué se señaló</summary>
+
+**Escenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confianza alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F2%401234567890ab;sev=major -->"
+,
+    
+"🟡 **menor** · Pruebas — **title F3**
+
+body
+
+<details><summary>Por qué se señaló</summary>
+
+**Escenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confianza alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F3%401234567890ab;sev=minor -->"
+,
+    
+"⚪ **detalle** · Pruebas — **title F4**
+
+body
+
+<details><summary>Por qué se señaló</summary>
+
+**Escenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · confianza alta</sub>
+<!-- crewreview:kind=finding;v=test;ref=F4%401234567890ab;sev=nit -->"
+,
+  ],
+  "clean": 
+"### Crewreview · aprobar
+
+Revisado hasta \`1234567\`.
+Sin hallazgos.
+Por qué: nada que corregir.
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+}
+`;
+
+exports[`the whole post, in de: clean, with a blocker and red CI, and a re-review 1`] = `
+{
+  "again": 
+"### Crewreview · kommentieren
+
+Keine Befunde.
+Grund: Genehmigen ist ausgeschaltet.
+
+Fokus auf die Änderungen seit abcdef1, dem zuletzt geprüften Commit.
+
+#### Frühere Befunde
+
+- behoben: 🟠 \`src/a.ts:3\` earlier
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · Prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blocked": 
+"### Crewreview · Änderungen anfordern
+
+**⛔ Merge-Bereitschaft: nicht bereit**
+Weil: ein Blocker ist noch offen; das CI ist rot (\`tests\`, \`lint\`).
+**🟡 Vertrauen in das Review: teilweise** · Geprüft bis \`1234567\`.
+Weil: einige geänderte Dateien wurden nicht gelesen.
+🔴 Blocker: 1 · 🟠 wichtig: 1 · 🟡 gering: 2 · ⚪ Kleinigkeit: 1
+
+<details><summary>Wie dieses Review entstanden ist</summary>
+
+- Hat die Review-Richtlinien des Teams in \`.crewreview/REVIEW.md\` befolgt
+
+</details>
+
+<details><summary>Aussagen und Regeln am Code geprüft: ✅ 1 · ❌ 0 · ❔ 0</summary>
+
+- ✅ Idempotent (Aussage) · \`src/a.ts:1\`
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · Prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blockedComments": [
+    
+"🔴 **Blocker** · Tests — **title F1**
+
+body
+
+<details><summary>Warum das angemerkt wurde</summary>
+
+**Szenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · hohe Sicherheit</sub>
+<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab;sev=blocker -->"
+,
+    
+"🟠 **wichtig** · Tests — **title F2**
+
+body
+
+<details><summary>Warum das angemerkt wurde</summary>
+
+**Szenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · hohe Sicherheit</sub>
+<!-- crewreview:kind=finding;v=test;ref=F2%401234567890ab;sev=major -->"
+,
+    
+"🟡 **gering** · Tests — **title F3**
+
+body
+
+<details><summary>Warum das angemerkt wurde</summary>
+
+**Szenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · hohe Sicherheit</sub>
+<!-- crewreview:kind=finding;v=test;ref=F3%401234567890ab;sev=minor -->"
+,
+    
+"⚪ **Kleinigkeit** · Tests — **title F4**
+
+body
+
+<details><summary>Warum das angemerkt wurde</summary>
+
+**Szenario:** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · hohe Sicherheit</sub>
+<!-- crewreview:kind=finding;v=test;ref=F4%401234567890ab;sev=nit -->"
+,
+  ],
+  "clean": 
+"### Crewreview · genehmigen
+
+Geprüft bis \`1234567\`.
+Keine Befunde.
+Grund: nichts zu beheben.
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · Prompt v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+}
+`;
+
+exports[`the whole post, in zh-CN: clean, with a blocker and red CI, and a re-review 1`] = `
+{
+  "again": 
+"### Crewreview · 评论
+
+没有审查意见。
+原因：已关闭批准。
+
+重点审查自 abcdef1（上次审查的提交）以来的改动。
+
+#### 之前的发现
+
+- 已修复: 🟠 \`src/a.ts:3\` earlier
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · 提示词 v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blocked": 
+"### Crewreview · 要求修改
+
+**⛔ 合并就绪度：未就绪**
+原因：仍有阻断问题未解决; CI 为红色（\`tests\`, \`lint\`）。
+**🟡 评审可信度：部分** · 审查至 \`1234567\`。
+原因：部分改动的文件未被阅读。
+🔴 阻断: 1 · 🟠 重要: 1 · 🟡 次要: 2 · ⚪ 细节: 1
+
+<details><summary>这次审查是如何进行的</summary>
+
+- 已遵循团队在 \`.crewreview/REVIEW.md\` 中的评审指引
+
+</details>
+
+<details><summary>对照代码核查的说法和规则：✅ 1 · ❌ 0 · ❔ 0</summary>
+
+- ✅ Idempotent (说法) · \`src/a.ts:1\`
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · 提示词 v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+  "blockedComments": [
+    
+"🔴 **阻断** · 测试 — **title F1**
+
+body
+
+<details><summary>为什么提出这条意见</summary>
+
+**场景：** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · 高置信度</sub>
+<!-- crewreview:kind=finding;v=test;ref=F1%401234567890ab;sev=blocker -->"
+,
+    
+"🟠 **重要** · 测试 — **title F2**
+
+body
+
+<details><summary>为什么提出这条意见</summary>
+
+**场景：** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · 高置信度</sub>
+<!-- crewreview:kind=finding;v=test;ref=F2%401234567890ab;sev=major -->"
+,
+    
+"🟡 **次要** · 测试 — **title F3**
+
+body
+
+<details><summary>为什么提出这条意见</summary>
+
+**场景：** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · 高置信度</sub>
+<!-- crewreview:kind=finding;v=test;ref=F3%401234567890ab;sev=minor -->"
+,
+    
+"⚪ **细节** · 测试 — **title F4**
+
+body
+
+<details><summary>为什么提出这条意见</summary>
+
+**场景：** A retry after a 5xx sends the command twice.
+
+</details>
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) · 高置信度</sub>
+<!-- crewreview:kind=finding;v=test;ref=F4%401234567890ab;sev=nit -->"
+,
+  ],
+  "clean": 
+"### Crewreview · 批准
+
+审查至 \`1234567\`。
+没有审查意见。
+原因：无需修改。
+
+<sub>[Crewreview](https://crewreview.pururucos.com.br/?ref=github) test · kiro · 提示词 v6 · 1234567</sub>
+<!-- crewreview:kind=review;v=test;ref=1234567890abcdef1234567890abcdef12345678 -->"
+,
+}
+`;

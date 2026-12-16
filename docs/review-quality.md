@@ -49,3 +49,20 @@ Read recall (what it found that you planted), false positives (what it claimed t
 findings per case. If the deep lens finds no more than `ui` does, or finds it with more noise, leave it off. Cases worth
 having for this: a screen with no error state, an icon button with no label, a destructive action with no undo, a layout
 that overflows a small window, and a form that loses its text on an error.
+
+## The shorter review post (prompt v13)
+
+Measured in December 2026 by rendering the saved `report.json` of the last 81 reviews on one machine (all it had) with
+the 0.38.0 renderer and with the new one, same reports, same style (`crewreview`, 3 nits, 5 minors):
+
+| | 0.38.0 | new | change |
+|---|---|---|---|
+| Visible words (outside folds), summary and comments | 40,266 | 26,030 | −35% |
+| Visible characters | 275,961 | 188,875 | −32% |
+| All words, folds included | 57,993 | 58,941 | +2% (fold titles; nothing is dropped) |
+| Visible lines | 1,631 | 1,648 | +1% (a "More" fold under long findings) |
+| Visible lines of the summary, median | 8 | 7 | −1 |
+| Inline comments | 247 | 247 | 0 |
+
+The comment count did not move because those reports were made with prompt v12, which had no `cause` field; merging
+by cause only starts with reviews made with v13. The script is in the pull request description.
