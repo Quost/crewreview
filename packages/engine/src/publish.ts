@@ -198,16 +198,18 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
     t.t("post.why", { reasons: report.verdict.reasons.map((r) => t.t(`reason.${r}`)).join("; ") }),
   );
   if (report.delta) body.push("", t.t("post.delta", { sha: report.delta.slice(0, 7) }));
+  // What changes how far to trust the review stays visible; how it was made folds away.
   const notes: string[] = [];
+  const provenance: string[] = [];
   const uncovered = unreviewedFiles(report.lenses);
   if (uncovered.length) notes.push(t.t("post.notCovered", { files: uncovered.map((f) => `\`${f}\``).join(", ") }));
-  if (report.reviewGuide) notes.push(t.t("post.reviewGuide", { file: `\`${report.reviewGuide}\`` }));
+  if (report.reviewGuide) provenance.push(t.t("post.reviewGuide", { file: `\`${report.reviewGuide}\`` }));
   // The full list stays in the local log; the post names only the cut rules that mattered (see guidelinesToMention).
   const cutThatMatter = guidelinesToMention(report.guidelinesCut ?? [], report.reviewGuide, [
     ...report.findings.flatMap((f) => [f.title, f.body, f.evidence, f.scenario, f.suggestion]),
     ...(report.checks ?? []).flatMap((c) => [c.text, c.source, c.evidence]),
   ].filter((x): x is string => !!x));
-  if (cutThatMatter.length) notes.push(t.t("post.guidelinesCut", { files: cutThatMatter.map((f) => `\`${f}\``).join(", ") }));
+  if (cutThatMatter.length) provenance.push(t.t("post.guidelinesCut", { files: cutThatMatter.map((f) => `\`${f}\``).join(", ") }));
   const minified = (report.omitted ?? []).filter((f) => f.reason === "minified");
   const cut = (report.omitted ?? []).filter((f) => f.reason === "cut");
   if (minified.length) notes.push(t.t("post.leftOut", { files: minified.map((f) => `\`${f.path}\``).join(", ") }));
@@ -217,6 +219,7 @@ export async function renderHostReview(report: ReviewReport, t: Translator, fall
   const failed = report.lenses.filter((l) => l.status !== "ok").map((l) => l.lens);
   if (failed.length) notes.push(t.t("post.lensesFailed", { lenses: failed.join(", ") }));
   if (notes.length) body.push("", ...notes.map((n) => `- ${n}`));
+  if (provenance.length) body.push("", `<details><summary>${t.t("post.howReviewed")}</summary>`, "", ...provenance.map((n) => `- ${n}`), "", "</details>");
   // What became of earlier findings, decided by code from the threads and the delta; without it (older comments carry
   // no severity), the findings this review raised again are listed as still open.
   if (report.earlier?.length) {

@@ -302,3 +302,22 @@ test("a re-review lists each earlier finding as fixed, still open or no longer a
     "",
   ]);
 });
+
+test("how the review was made folds away, and what changes trust stays visible", async () => {
+  const r = await render([f("F1", "major", 1)], { reviewGuide: ".crewreview/REVIEW.md", lenses: [{ lens: "tests", harness: "kiro", status: "failed", findings: [], coverage: "full", uncovered: [], durationMs: 1 }] as never });
+  const lines = r.body.split("\n");
+  const open = lines.findIndex((l) => l.startsWith("<details><summary>How this was reviewed"));
+  expect(open).toBeGreaterThan(-1);
+  const close = lines.indexOf("</details>", open);
+  const guide = lines.findIndex((l) => l.includes("review guidance"));
+  expect(guide).toBeGreaterThan(open);
+  expect(guide).toBeLessThan(close);
+  const failed = lines.findIndex((l) => l.includes("didn't finish"));
+  expect(failed).toBeGreaterThan(-1);
+  expect(failed < open || failed > close).toBe(true);
+});
+
+test("a review with no provenance to show has no folded section", async () => {
+  const r = await render([f("F1", "major", 1)]);
+  expect(r.body).not.toContain("How this was reviewed");
+});

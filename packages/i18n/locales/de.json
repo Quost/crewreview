@@ -1713,5 +1713,6 @@
   "web.settings.taskRounds": "Selbst-Review-Runden vor dem Pull Request",
   "web.settings.help.taskRounds": "Wie oft eine Aufgabe ihre eigene Arbeit prüft und das Gefundene behebt, bevor sie den Pull Request öffnet. 0 öffnet ihn direkt nach dem Bauen.",
   "web.settings.updatesAuto": "Updates selbst installieren",
-  "web.settings.updatesAutoHint": "Wenn eine neue Version erscheint, wird sie installiert, sobald nichts läuft, dann startet Crewreview neu. Aus: es wird nur Bescheid gegeben."
+  "web.settings.updatesAutoHint": "Wenn eine neue Version erscheint, wird sie installiert, sobald nichts läuft, dann startet Crewreview neu. Aus: es wird nur Bescheid gegeben.",
+  "post.howReviewed": "Wie dieses Review entstanden ist"
 }
