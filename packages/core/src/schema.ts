@@ -19,6 +19,15 @@ function coerceConfidence(v: unknown): Confidence {
   return (CONFIDENCES as readonly string[]).includes(s) ? (s as Confidence) : "medium";
 }
 
+/** Takes the dashes off both ends, without a regular expression that a long run of dashes would slow down. */
+function trimDashes(s: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && s[a] === "-") a++;
+  while (b > a && s[b - 1] === "-") b--;
+  return s.slice(a, b);
+}
+
 const RawFinding = z.object({
   path: z.string().min(1),
   line: z.coerce.number().int(),
@@ -29,7 +38,7 @@ const RawFinding = z.object({
   evidence: z.string().optional().catch(undefined),
   scenario: z.string().optional().catch(undefined),
   suggestion: z.string().optional().catch(undefined),
-  cause: z.string().optional().catch(undefined).transform((s) => s?.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || undefined),
+  cause: z.string().optional().catch(undefined).transform((s) => trimDashes((s ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")).slice(0, 40) || undefined),
   confidence: z.unknown().optional().transform(coerceConfidence),
   /** Set by an agent that covers several lenses: the id of the one the finding belongs to. */
   lens: z.string().optional().catch(undefined),

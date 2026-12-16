@@ -70,11 +70,20 @@ export function shapeFinding(f: Pick<Finding, "title" | "body">): ShapedFinding 
     longTitle = rawTitle;
   }
   const body = f.body.trim();
-  // The first paragraph is prose; anything after a blank line, a fence or a list starts the fold as it is.
-  const split = body.search(/\n\s*\n|\n```|\n\s*[-*] /);
-  const lead = split === -1 ? body : body.slice(0, split);
-  const tail = split === -1 ? "" : body.slice(split).trim();
-  const parts = sentences(lead.replace(/\s*\n\s*/g, " "));
+  // The first paragraph is prose; anything after a blank line, a fence or a list starts the fold as it is. Read line
+  // by line rather than with one regular expression, so a long run of blank lines can't make it slow.
+  const all = body.split("\n");
+  let cut = all.length;
+  for (let i = 1; i < all.length; i++) {
+    const l = all[i]!.trimStart();
+    if (l === "" || l.startsWith("```") || l.startsWith("- ") || l.startsWith("* ")) {
+      cut = i;
+      break;
+    }
+  }
+  const lead = all.slice(0, cut).map((l) => l.trim()).filter(Boolean).join(" ");
+  const tail = all.slice(cut).join("\n").trim();
+  const parts = sentences(lead);
   const shown: string[] = [];
   for (const s of parts) {
     if (shown.length >= MAX_VISIBLE_SENTENCES) break;
