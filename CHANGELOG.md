@@ -18,6 +18,10 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   or replace and writes it only when you confirm. `GET /api/lenses/:id/export` and `POST /api/lenses/:id/duplicate`
   hand a lens out or copy it. Text is checked as it is read back and capped at 20,000 characters; files are written
   atomically. The skills catalog shows the text in use.
+- **`crewreview lens`.** `list`, `show <id>`, `on <id>` and `off <id>` (which lenses the review runs), `import <file>`
+  (shows what it would create or replace; `--yes` saves), `export <id>`, `edit <id>` (opens `$VISUAL` or `$EDITOR` on a
+  copy and saves through the same checks, keeping your text if it is refused), `copy <from> <to>` and `reset <id>`.
+  They work on files, so the daemon doesn't need to run.
 
 ### Fixed
 
