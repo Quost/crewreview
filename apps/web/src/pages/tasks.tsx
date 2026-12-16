@@ -245,7 +245,9 @@ function SkillsCard({ catalog }: { catalog: SkillsCatalog }) {
   const ordered = [...catalog.skills.filter((s) => s.kind !== "lens"), ...catalog.skills.filter((s) => s.kind === "lens")];
   return (
     <Card title={t.t("web.skills.title")}>
-      <p className="muted small">{t.t("web.skills.intro")}</p>
+      <p className="muted small">
+        {t.t("web.skills.intro")} <Link to={{ page: "lenses" }}>{t.t("web.lenses.openStudio")}</Link>
+      </p>
       <div className="skills">
         {ordered.map((s) => {
           const used = catalog.tasks.includes(s.id) || (s.kind === "lens" && catalog.tasks.includes("review"));

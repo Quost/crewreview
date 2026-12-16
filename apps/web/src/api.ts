@@ -52,6 +52,7 @@ export const api = {
   get: <T,>(path: string) => call<T>("GET", path),
   post: <T,>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),
   patch: <T,>(path: string, body: unknown) => call<T>("PATCH", path, body),
+  put: <T,>(path: string, body: unknown) => call<T>("PUT", path, body),
   del: <T,>(path: string) => call<T>("DELETE", path),
 };
 
@@ -199,8 +200,36 @@ export interface SkillInfo {
   description: string;
   kind: "role" | "method" | "lens";
   roles: TeamRole[];
-  source: "builtin";
+  source: "builtin" | "user";
   body: string;
+}
+
+/** A lens as the Lenses page shows it (see GET /api/lenses). */
+export interface LensInfo {
+  id: string;
+  title: string;
+  rubric: string;
+  source: "builtin" | "user";
+  builtin: boolean;
+  modified: boolean;
+  factory?: { title: string; rubric: string };
+  applies: "always" | "code" | "ui";
+  basedOn?: string;
+}
+
+export interface LensesView {
+  lenses: LensInfo[];
+  skipped: { id: string; error: string }[];
+  /** The ids the review runs. */
+  enabled: string[];
+  max: number;
+  dir: string;
+}
+
+export interface LensImportPreview {
+  id: string;
+  lens: { id: string; title: string; applies: "always" | "ui"; basedOn?: string; rubric: string };
+  replaces: "builtin" | "yours" | null;
 }
 
 export interface SkillsCatalog {
