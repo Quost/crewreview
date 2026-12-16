@@ -174,7 +174,7 @@ describe("what the daemon's events make out of date", () => {
     expect(prefixesFor("history")).toContain("/api/stats");
   });
   test("every kind the daemon sends is known", () => {
-    expect(Object.keys(INVALIDATES).sort()).toEqual(["harnesses", "history", "inbox", "pulls", "repos", "reviews", "settings", "tasks"]);
+    expect(Object.keys(INVALIDATES).sort()).toEqual(["harnesses", "history", "inbox", "lenses", "pulls", "repos", "reviews", "settings", "tasks"]);
   });
   test("an unknown kind (a newer daemon) reads everything again", () => {
     expect(prefixesFor("something-new")).toEqual(["/api/"]);
