@@ -6,6 +6,7 @@ import { Pill } from "../components/pill.tsx";
 import { ProveButton } from "../components/prove-button.tsx";
 import { GlobalStyle } from "../components/review-style.tsx";
 import { SettingsCard, type ResetSignal } from "../components/settings-card.tsx";
+import { SetupReset } from "../components/setup-reset.tsx";
 import { ErrorState, Skeleton } from "../components/states.tsx";
 import { useResource } from "../data/resource.ts";
 import { useT } from "../i18n.ts";
@@ -114,6 +115,7 @@ export function LimitsPage() {
       </Card>
       <GlobalStyle resetAll={resetAll} />
       <SettingsCard resetAll={resetAll} onResetAll={(defaults) => setResetAll((r) => ({ n: (r?.n ?? 0) + 1, defaults }))} />
+      <SetupReset />
     </>
   );
 }

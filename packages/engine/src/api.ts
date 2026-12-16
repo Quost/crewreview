@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { LENS_MAX_CHARS, CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
+import { isResetScope, LENS_MAX_CHARS, CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { RepoTuneSchema, REVIEW_MODES, type RepoTune } from "./repos.ts";
 
@@ -324,6 +324,19 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       return "error" in r ? json(r, r.error === "busy" ? 409 : 400) : json(r);
     }
     if (p === "/api/settings" && m === "GET") return json(crew.settings());
+    // Back to what Crewreview recommends. Without `confirm` it only says what would change.
+    if (p === "/api/reset/backup" && m === "GET") return json(await crew.lastBackup());
+    if (p === "/api/reset/undo" && m === "POST") {
+      const r = await crew.undoReset();
+      return "error" in r ? json(r, 404) : json(r);
+    }
+    if (p === "/api/reset" && m === "POST") {
+      const b = await body();
+      if (!isResetScope(b.scope)) return json({ error: "scope" }, 400);
+      if (b.confirm !== true) return json({ plan: await crew.resetPlan(b.scope) });
+      const r = await crew.reset(b.scope);
+      return "error" in r ? json(r, 400) : json(r);
+    }
     if (p === "/api/settings/defaults" && m === "GET") return json(crew.defaults());
     if (p === "/api/settings" && m === "PATCH") {
       const b = await body();
