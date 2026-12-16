@@ -48,3 +48,4 @@ export * from "./feedback.ts";
 export * from "./coverage.ts";
 export * from "./earlier.ts";
 export * from "./lens-store.ts";
+export * from "./factory-reset.ts";

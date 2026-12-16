@@ -1670,5 +1670,21 @@
   "web.lenses.error.not-found": "Essa lente não existe mais.",
   "web.lenses.error.too-many": "Você atingiu o limite de lentes.",
   "web.lenses.error.builtin-unchanged": "É igual à que vem com o Crewreview, então nada foi salvo.",
-  "web.lenses.openStudio": "Ler e editar lentes"
+  "web.lenses.openStudio": "Ler e editar lentes",
+  "cli.cmd.reset": "Volta às configurações que o Crewreview recomenda, guardando antes uma cópia.",
+  "reset.usage": "crewreview reset --lenses | --review | --all [--yes]   (ou --undo [--yes] para restaurar a última cópia)",
+  "reset.line": "{key}: {from} -> {to}",
+  "reset.lensLine": "sua lente {id}: removida",
+  "reset.nothing": "Já está como o Crewreview recomenda. Nada a mudar.",
+  "reset.notApplied": "Nada foi alterado. Rode de novo com --yes para aplicar.",
+  "reset.done": "Pronto. As configurações e lentes anteriores estão em {backup}. Para desfazer: crewreview reset --undo --yes",
+  "reset.failed": "Não foi possível restaurar o padrão: {reason}",
+  "reset.noBackup": "Não há cópia para restaurar.",
+  "reset.undoWould": "Restauraria a cópia em {backup}. Rode de novo com --yes para aplicar.",
+  "reset.undone": "Cópia em {backup} restaurada.",
+  "web.lenses.reset": "Voltar ao recomendado",
+  "web.lenses.resetTitle": "Voltar as lentes ao que o Crewreview recomenda",
+  "web.lenses.resetDone": "As lentes voltaram às recomendadas. Uma cópia das anteriores foi guardada.",
+  "web.lenses.resetBody": "Estas mudanças valem já. Antes, uma cópia das configurações atuais e das suas lentes é guardada.",
+  "web.lenses.resetRemoves": "Sua lente {id}: removida"
 }

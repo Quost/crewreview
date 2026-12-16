@@ -11,6 +11,7 @@ import { mcp, mcpSetup } from "./commands/mcp.ts";
 import { cancel } from "./commands/cancel.ts";
 import { inbox } from "./commands/inbox.ts";
 import { lens } from "./commands/lens.ts";
+import { reset } from "./commands/reset.ts";
 import { local } from "./commands/local.ts";
 import { repo } from "./commands/repo.ts";
 import { task } from "./commands/task.ts";
@@ -42,6 +43,7 @@ function help(t: Translator): string {
     row("local", t.t("cli.cmd.local")),
     row("repo [list|add|set|remove]", t.t("cli.cmd.repo")),
     row("lens [list|show|on|off|import|export|edit|copy|reset]", t.t("cli.cmd.lens")),
+    row("reset --lenses|--review|--all", t.t("cli.cmd.reset")),
     row("review <repo> <number>", t.t("cli.cmd.review")),
     row('task "<what to do>" --repo <id>', t.t("cli.cmd.task")),
     row("attend <repo> <number>", t.t("cli.cmd.attend")),
@@ -161,6 +163,10 @@ async function main(argv: string[]): Promise<number> {
       "dry-run": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
       yes: { type: "boolean", default: false },
+      lenses: { type: "boolean", default: false },
+      review: { type: "boolean", default: false },
+      all: { type: "boolean", default: false },
+      undo: { type: "boolean", default: false },
       "no-ui": { type: "boolean", default: false },
       retry: { type: "boolean", default: false },
       check: { type: "boolean", default: false },
@@ -220,6 +226,8 @@ async function main(argv: string[]): Promise<number> {
         return await repo(c, rest[0], rest.slice(1), { kind: v.kind, mode: v.mode, authors: v.authors, clone: v.clone, lang: v.lang, id: v.id, attend: v.attend, polish: v.polish, include: v.include, exclude: v.exclude, conflicts: v.conflicts, ci: v.ci, maxCiRounds: v["max-ci-rounds"], autoMerge: v["auto-merge"], protected: v.protected, decide: v.decide, autonomy: v.autonomy, account: v.account, paused: v.paused, guidelines: v.guidelines, approve: v.approve });
       case "lens":
         return await lens(c, rest[0], rest.slice(1), { id: v.id, out: v.out, json: v.json, yes: v.yes });
+      case "reset":
+        return await reset(c, { lenses: v.lenses, review: v.review, all: v.all, undo: v.undo, yes: v.yes });
       case "review":
         return await reviewOne(c, rest[0], rest[1], { post: v.post, dryRun: v["dry-run"], force: v.force });
       case "task":

@@ -7,7 +7,7 @@ import { createTranslator, matchLocale, type Translator } from "@crewreview/i18n
 import { attendPullRequest, discardAttend, publishAttend, type AttendDeps, type AttendOutcome, type AttendPayload } from "./attend.ts";
 import { previewLabels } from "./publish.ts";
 import { AgentRuns, type AgentEvent, type AgentRun } from "./agent-events.ts";
-import { blobUrl, codeWindow, normalizeRepoPath, periodStart, summarizeFeedback, type CodeWindow, type FeedbackSummary, type FeedbackValue, type Finding, type ReviewEdits, type Trust, type Verdict } from "@crewreview/core";
+import { type ResetScope, blobUrl, codeWindow, normalizeRepoPath, periodStart, summarizeFeedback, type CodeWindow, type FeedbackSummary, type FeedbackValue, type Finding, type ReviewEdits, type Trust, type Verdict } from "@crewreview/core";
 import { cleanLabels, DEFAULT_PRESET, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
 import { parseConfig, type Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
@@ -34,6 +34,7 @@ import { createTechReport, type TechReportOptions, type TechReportResult } from 
 import { builtinSkills } from "./skills.ts";
 import { duplicateLens, exportLens, importLens, listLenses, MAX_USER_LENSES, previewImport, removeLens, saveLens, type LensInput, type LensStoreError } from "./lens-files.ts";
 import { userLensDir } from "./lenses.ts";
+import { applyReset, planReset } from "./reset.ts";
 import { readStats } from "./stats.ts";
 import { SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
 import { approveTask, cancelTask, createTask, listTasks, loadTask, runTask, saveTask, type TaskDeps, type TaskEvent, type TaskRecord } from "./tasks.ts";
@@ -611,6 +612,25 @@ export class CrewDaemon {
     const r = await duplicateLens(userLensDir(this.o.dirs), from, to, title);
     if (!("error" in r)) this.emit({ type: "changed", what: "lenses" });
     return r;
+  }
+
+  /** What a reset would change, without changing it (the dialog shows this first). */
+  async resetPlan(scope: ResetScope) {
+    return planReset(this.o.dirs, scope, settingValues(this.o.config), settingValues(parseConfig({})));
+  }
+
+  /** Back to the recommended setup: a copy goes to backups/ first, then the settings and lens files are put back. */
+  async reset(scope: ResetScope) {
+    const plan = await this.resetPlan(scope);
+    const r = await applyReset(this.o.dirs, plan, this.o.configPath ?? configFile(this.o.dirs));
+    if ("error" in r) return r;
+    if (r.config) this.o.config = r.config;
+    if (r.changes) {
+      this.emit({ type: "changed", what: "settings" });
+      this.emit({ type: "changed", what: "lenses" });
+      this.emit({ type: "status", status: this.status() });
+    }
+    return { backup: r.backup, changes: plan.changes };
   }
 
   async tasks(): Promise<TaskRecord[]> {
