@@ -1686,5 +1686,16 @@
   "web.lenses.resetTitle": "Volver las lentes a lo que recomienda Crewreview",
   "web.lenses.resetDone": "Las lentes han vuelto a las recomendadas. Se guardó una copia de las anteriores.",
   "web.lenses.resetBody": "Estos cambios se aplican ahora. Antes se guarda una copia de los ajustes actuales y de tus lentes.",
-  "web.lenses.resetRemoves": "Tu lente {id}: eliminada"
+  "web.lenses.resetRemoves": "Tu lente {id}: eliminada",
+  "web.setupReset.card": "Volver a la configuración recomendada",
+  "web.setupReset.intro": "Devuelve los ajustes a lo que recomienda Crewreview, después de mostrar qué cambia. Antes se guarda una copia de los ajustes actuales y de tus lentes, y puedes restaurarla. Los tokens y las cuentas vinculadas nunca se tocan.",
+  "web.setupReset.review": "Ajustes de revisión",
+  "web.setupReset.all": "Todo",
+  "web.setupReset.undo": "Restaurar la última copia",
+  "web.setupReset.lastCopy": "Última copia: {path}",
+  "web.setupReset.title.review": "¿Volver los ajustes de revisión a los recomendados?",
+  "web.setupReset.title.all": "¿Volver todos los ajustes y tus lentes a los recomendados?",
+  "web.setupReset.apply": "Volver",
+  "web.setupReset.done": "De vuelta a la configuración recomendada. Se guardó una copia de la anterior.",
+  "web.setupReset.undone": "Se restauró la última copia."
 }

@@ -1686,5 +1686,16 @@
   "web.lenses.resetTitle": "Put the lenses back to what Crewreview recommends",
   "web.lenses.resetDone": "Lenses are back to the recommended ones. A copy of the previous ones is kept.",
   "web.lenses.resetBody": "These change now. A copy of the current settings and your lenses is kept first.",
-  "web.lenses.resetRemoves": "Your lens {id}: removed"
+  "web.lenses.resetRemoves": "Your lens {id}: removed",
+  "web.setupReset.card": "Back to the recommended setup",
+  "web.setupReset.intro": "Puts settings back to what Crewreview recommends, after showing what changes. A copy of the current settings and your lenses is kept first, and you can put it back. Tokens and linked accounts are never touched.",
+  "web.setupReset.review": "Review settings",
+  "web.setupReset.all": "Everything",
+  "web.setupReset.undo": "Put the last copy back",
+  "web.setupReset.lastCopy": "Last copy: {path}",
+  "web.setupReset.title.review": "Put the review settings back to the recommended ones?",
+  "web.setupReset.title.all": "Put every setting and your lenses back to the recommended ones?",
+  "web.setupReset.apply": "Put them back",
+  "web.setupReset.done": "Back to the recommended setup. A copy of the previous one is kept.",
+  "web.setupReset.undone": "The last copy is back."
 }

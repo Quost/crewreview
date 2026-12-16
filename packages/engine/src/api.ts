@@ -325,6 +325,11 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
     }
     if (p === "/api/settings" && m === "GET") return json(crew.settings());
     // Back to what Crewreview recommends. Without `confirm` it only says what would change.
+    if (p === "/api/reset/backup" && m === "GET") return json(await crew.lastBackup());
+    if (p === "/api/reset/undo" && m === "POST") {
+      const r = await crew.undoReset();
+      return "error" in r ? json(r, 404) : json(r);
+    }
     if (p === "/api/reset" && m === "POST") {
       const b = await body();
       if (!isResetScope(b.scope)) return json({ error: "scope" }, 400);

@@ -9,7 +9,7 @@ import { previewLabels } from "./publish.ts";
 import { AgentRuns, type AgentEvent, type AgentRun } from "./agent-events.ts";
 import { type ResetScope, blobUrl, codeWindow, normalizeRepoPath, periodStart, summarizeFeedback, type CodeWindow, type FeedbackSummary, type FeedbackValue, type Finding, type ReviewEdits, type Trust, type Verdict } from "@crewreview/core";
 import { cleanLabels, DEFAULT_PRESET, handsOff, profileDeltaFirst, profileVerifyScope, type LabelOverrides, type RequestSelf, type ReviewProfile, type SeverityStyle, normalizeTeam, seatChoices, stackParents, stackPlaces, TASK_SKILLS, type AttendItem, type CiState, type ReviewSummary, type SeatChoices, type SkipReason, type Skill, type StackPlace } from "@crewreview/core";
-import { parseConfig, type Config } from "./config.ts";
+import { loadConfig, parseConfig, type Config } from "./config.ts";
 import type { ConformanceStore } from "./conformance-store.ts";
 import { hostAccess, resolveLink, type HostAccess } from "./access.ts";
 import { checkAccount, saveAccountToken, type AccountProblem, type TokenSaved } from "./account.ts";
@@ -34,7 +34,7 @@ import { createTechReport, type TechReportOptions, type TechReportResult } from 
 import { builtinSkills } from "./skills.ts";
 import { duplicateLens, exportLens, importLens, listLenses, MAX_USER_LENSES, previewImport, removeLens, saveLens, type LensInput, type LensStoreError } from "./lens-files.ts";
 import { userLensDir } from "./lenses.ts";
-import { applyReset, planReset } from "./reset.ts";
+import { applyReset, latestBackup, planReset, restoreBackup } from "./reset.ts";
 import { readStats } from "./stats.ts";
 import { SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
 import { approveTask, cancelTask, createTask, listTasks, loadTask, runTask, saveTask, type TaskDeps, type TaskEvent, type TaskRecord } from "./tasks.ts";
@@ -631,6 +631,24 @@ export class CrewDaemon {
       this.emit({ type: "status", status: this.status() });
     }
     return { backup: r.backup, changes: plan.changes };
+  }
+
+  /** Puts the newest backup back (today's setup is backed up first). */
+  async undoReset() {
+    const last = await latestBackup(this.o.dirs);
+    if (!last) return { error: "no-backup" as const };
+    const r = await restoreBackup(this.o.dirs, last, this.o.configPath ?? configFile(this.o.dirs));
+    if ("error" in r) return r;
+    this.o.config = (await loadConfig(this.o.configPath ?? configFile(this.o.dirs))).config;
+    this.emit({ type: "changed", what: "settings" });
+    this.emit({ type: "changed", what: "lenses" });
+    this.emit({ type: "status", status: this.status() });
+    return { restored: last };
+  }
+
+  /** The newest backup a reset left, if any. */
+  async lastBackup() {
+    return { backup: (await latestBackup(this.o.dirs)) ?? null };
   }
 
   async tasks(): Promise<TaskRecord[]> {
