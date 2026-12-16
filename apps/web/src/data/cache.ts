@@ -125,7 +125,7 @@ export const INVALIDATES: Readonly<Record<string, readonly string[]>> = {
   inbox: ["/api/inbox"],
   history: ["/api/history", "/api/stats"],
   repos: ["/api/repos", "/api/pulls", "/api/reviews", "/api/stats", "/api/hosts"],
-  settings: ["/api/settings", "/api/limits", "/api/reviews", "/api/team", "/api/lenses"],
+  settings: ["/api/settings", "/api/limits", "/api/reviews", "/api/team", "/api/lenses", "/api/reset"],
   harnesses: ["/api/harnesses", "/api/limits", "/api/team"],
   tasks: ["/api/tasks"],
   pulls: ["/api/pulls", "/api/reviews"],

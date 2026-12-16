@@ -1686,5 +1686,16 @@
   "web.lenses.resetTitle": "Linsen auf die Empfehlung von Crewreview zurücksetzen",
   "web.lenses.resetDone": "Die Linsen sind wieder wie empfohlen. Eine Kopie der bisherigen wurde gesichert.",
   "web.lenses.resetBody": "Diese Änderungen gelten sofort. Vorher wird eine Kopie der aktuellen Einstellungen und deiner Linsen gesichert.",
-  "web.lenses.resetRemoves": "Deine Linse {id}: entfernt"
+  "web.lenses.resetRemoves": "Deine Linse {id}: entfernt",
+  "web.setupReset.card": "Zurück zur empfohlenen Einrichtung",
+  "web.setupReset.intro": "Setzt die Einstellungen auf die Empfehlung von Crewreview zurück, nachdem gezeigt wird, was sich ändert. Vorher wird eine Kopie der aktuellen Einstellungen und deiner Linsen gesichert, die du wiederherstellen kannst. Tokens und verknüpfte Konten werden nie angefasst.",
+  "web.setupReset.review": "Review-Einstellungen",
+  "web.setupReset.all": "Alles",
+  "web.setupReset.undo": "Letzte Kopie wiederherstellen",
+  "web.setupReset.lastCopy": "Letzte Kopie: {path}",
+  "web.setupReset.title.review": "Review-Einstellungen auf die Empfehlung zurücksetzen?",
+  "web.setupReset.title.all": "Alle Einstellungen und deine Linsen auf die Empfehlung zurücksetzen?",
+  "web.setupReset.apply": "Zurücksetzen",
+  "web.setupReset.done": "Zurück zur empfohlenen Einrichtung. Eine Kopie der bisherigen wurde gesichert.",
+  "web.setupReset.undone": "Die letzte Kopie ist wiederhergestellt."
 }
