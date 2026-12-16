@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api, type InboxDetail, type InboxItem } from "../api.ts";
 import { Card, SectionHead } from "../components/card.tsx";
+import { ConfirmDialog } from "../components/dialog.tsx";
 import { ExternalLink } from "../components/external-link.tsx";
 import { Inline } from "../components/inline.tsx";
 import { Pill, SeverityPill } from "../components/pill.tsx";
@@ -118,6 +119,7 @@ export function InboxPage() {
   }, [items, selected, route.param]);
   const detailKey = selected ? `/api/inbox/${selected}` : null;
   const detail = useResource<InboxDetail>(detailKey);
+  const [discarding, setDiscarding] = useState<string | undefined>();
 
   const act = useAction(
     async (action: "approve" | "discard", acted: string) => {
@@ -190,10 +192,10 @@ export function InboxPage() {
               current && (
                 <>
                   <ExternalLink href={current.url}>{t.t("web.openOnHost")}</ExternalLink>
-                  <button className="btn ghost" disabled={act.busy || !!act.blocked} title={act.blocked} onClick={() => act.run("discard", current.id)}>
+                  <button className="btn ghost" disabled={act.busy || !!act.blocked} title={act.blocked} onClick={() => setDiscarding(current.id)}>
                     {t.t("web.discard")}
                   </button>
-                  <button className="btn primary" disabled={act.busy || !!act.blocked} title={act.blocked} onClick={() => act.run("approve", current.id)}>
+                  <button className="btn primary" disabled={act.busy || !!act.blocked || !d} title={act.blocked ?? (!d ? t.t("web.inbox.loadingDetail") : undefined)} onClick={() => act.run("approve", current.id)}>
                     {current.kind === "review" ? t.t("web.approveReview") : d?.kind === "fix" && d.row.error ? t.t("web.inbox.retryFix") : t.t("web.approveFix")}
                   </button>
                 </>
@@ -211,6 +213,22 @@ export function InboxPage() {
             )}
           </Card>
         </div>
+      )}
+      {discarding && (
+        <ConfirmDialog
+          title={t.t("web.inbox.discardTitle")}
+          confirm={t.t("web.discard")}
+          keep={t.t("web.inbox.keep")}
+          danger
+          onConfirm={() => {
+            const id = discarding;
+            setDiscarding(undefined);
+            void act.run("discard", id);
+          }}
+          onCancel={() => setDiscarding(undefined)}
+        >
+          <p>{t.t("web.inbox.discardBody")}</p>
+        </ConfirmDialog>
       )}
     </>
   );

@@ -1718,5 +1718,10 @@
   "post.alsoAt": "Mesma causa também em {places}.",
   "post.more": "Mais",
   "web.labels.style.plain": "Simples (texto, sem emoji)",
-  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)"
+  "web.labels.style.conventional": "Conventional Comments (issue, suggestion, nitpick)",
+  "web.inbox.discardTitle": "Descartar este item?",
+  "web.inbox.discardBody": "O que a equipe preparou é jogado fora e nada é publicado. Preparar de novo roda os agentes de novo.",
+  "web.inbox.keep": "Manter",
+  "web.inbox.loadingDetail": "Espere até aparecer o que será publicado.",
+  "web.team.removeSeat": "Remover o assento {seat}"
 }
