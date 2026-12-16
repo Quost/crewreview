@@ -4,6 +4,64 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.39.0 — 2026-12-16
+
+### Added
+
+- **A local API for lenses.** `GET /api/lenses` lists every lens in use and which of them the review runs. `PUT
+  /api/lenses/:id` keeps a lens, or your version of a built-in one; saving a built-in lens with its own text goes back
+  to Crewreview's version. `DELETE` removes yours. `POST /api/lenses/import` shows what an uploaded `.md` would create
+  or replace and writes it only when you confirm. `GET /api/lenses/:id/export` and `POST /api/lenses/:id/duplicate`
+  hand a lens out or copy it. Text is checked as it is read back and capped at 20,000 characters; files are written
+  atomically. The skills catalog shows the text in use. (0.38.0 listed this, but it ships now.)
+- **`crewreview lens`.** `list`, `show <id>`, `on <id>` and `off <id>` (which lenses the review runs), `import <file>`
+  (shows what it would create or replace; `--yes` saves), `export <id>`, `edit <id>` (opens `$VISUAL` or `$EDITOR` on a
+  copy and saves through the same checks, keeping your text if it is refused), `copy <from> <to>` and `reset <id>`.
+  They work on files, so the daemon doesn't need to run. (0.38.0 listed this, but it ships now.)
+- **A deeper design lens, `ux-heuristics`.** It reads interface changes through Norman's *The Design of Everyday
+  Things*, Krug's *Don't Make Me Think*, Nielsen's ten heuristics and WCAG 2.2, and names the principle in each finding.
+  It is off by default: turn it on in `review.lenses` (`crewreview lens on ux-heuristics`). On planted-defect fixtures
+  it found as much as `ui` with fewer small findings (`docs/review-quality.md`). (0.38.0 listed this, but it ships now.)
+- **A Lenses page in the dashboard.** Switch each lens on or off, read its rubric, edit it with a character counter and
+  a diff against Crewreview's text, go back to Crewreview's version, duplicate, export, or upload a `.md` and see what
+  it would create before anything is saved. It says how many agents a review will start with the lenses and profile
+  you have.
+- **Back to the recommended setup.** `crewreview reset --lenses | --review | --all` shows what would change and applies
+  it with `--yes`; `--undo` puts the last copy back. The dashboard does the same from Settings and from the Lenses
+  page. A copy of `config.toml` and your lenses is kept first, under the data folder; tokens and accounts are never
+  part of it.
+- **Eight settings that were only in the file now have a screen,** each with help: approve only a trusted review,
+  approve only after the double-check, the largest change it approves, asking about unconfirmed findings, the time
+  limit of each check command, task turns, self-review rounds, and installing updates by itself. A test now fails when
+  a new setting has no screen and no reason to be file only.
+- **Run an agent without the read-only proof, if you choose to.** `harness.unproven` lists agents you allow to review
+  although they haven't passed, or failed, the proof on this machine. The harnesses table asks first, with a warning
+  you confirm, and marks the agent in red; `crewreview doctor` and every CLI run say so too. It covers reading only:
+  writing still needs the write proof, and an agent with no read-only lock is never allowed.
+- **Planted-defect fixtures for the review itself.** `bun scripts/eval-fixtures.ts` reviews the changes in
+  `eval/fixtures/` for real and scores them like `crewreview eval`. The agents it starts get a home of their own,
+  with no MCP servers, steering or skills from yours.
+
+### Changed
+
+- **A shorter review post.** One block on top says whether it can merge and why, the commit reviewed, and how far to
+  trust the review only when not fully; a reason given there isn't said again. How the review was made folds away. A
+  finding shows a title of up to 72 characters and its first three sentences or so, with the rest folded word for
+  word. Findings with one cause in one file are one comment that lists the places, and a fix for exactly the commented
+  line is a one-click suggestion. Two new severity styles: `plain` (no emoji) and `conventional` (Conventional
+  Comments labels). Re-rendering the last 81 saved reviews with the new post cut the visible words by 35%. Prompt v13.
+- **The default review profile stays `standard`.** `lean` matched it on small fixtures at a third of the agents, but
+  found less on real pull requests; the numbers are in `docs/review-quality.md`.
+
+### Fixed
+
+- **Dashboard switches are announced by name,** not only as "On" or "Off". Discarding an inbox item asks first,
+  approving waits until the item has loaded, each seat's remove button names its seat, clearing a seat's name no longer
+  drops it from its jobs, and an agent's state is read out in your language. The rest of what the dashboard review
+  found is in #148.
+- **No slow regular expressions on lens or finding text** from an upload or a model.
+- **The desktop app builds with tauri 2.13,** which replaced the tray's template-icon call.
+
 ## 0.38.0 — 2026-12-16
 
 ### Added
@@ -12,20 +70,6 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   for `title`, `applies` and `based-on`) replaces the built-in one of the same name or adds a new one, behind a
   repository's own. It is fenced in the prompt as criteria only, like a repository's, and a file that doesn't parse is
   skipped and reported instead of half-used.
-- **A local API for lenses.** `GET /api/lenses` lists every lens in use and which of them the review runs. `PUT
-  /api/lenses/:id` keeps a lens, or your version of a built-in one; saving a built-in lens with its own text goes back
-  to Crewreview's version. `DELETE` removes yours. `POST /api/lenses/import` shows what an uploaded `.md` would create
-  or replace and writes it only when you confirm. `GET /api/lenses/:id/export` and `POST /api/lenses/:id/duplicate`
-  hand a lens out or copy it. Text is checked as it is read back and capped at 20,000 characters; files are written
-  atomically. The skills catalog shows the text in use.
-- **`crewreview lens`.** `list`, `show <id>`, `on <id>` and `off <id>` (which lenses the review runs), `import <file>`
-  (shows what it would create or replace; `--yes` saves), `export <id>`, `edit <id>` (opens `$VISUAL` or `$EDITOR` on a
-  copy and saves through the same checks, keeping your text if it is refused), `copy <from> <to>` and `reset <id>`.
-  They work on files, so the daemon doesn't need to run.
-- **A deeper design lens, `ux-heuristics`.** It reads interface changes through Norman's *The Design of Everyday
-  Things*, Krug's *Don't Make Me Think*, Nielsen's ten heuristics and WCAG 2.2, and names the principle in each finding.
-  It is off by default: turn it on in `review.lenses` (`crewreview lens on ux-heuristics`). Its sources are named, a
-  quotation in it is attributed and checked by a test, and it runs in the design agent of the lean profile.
 
 ### Fixed
 
