@@ -15,6 +15,7 @@ describe("review confidence", () => {
     ["partial without saying what", { lenses: [lens({ coverage: "partial" })] }, "partial", ["lens-failed"]],
     ["a file no lens read", { lenses: [lens({ coverage: "partial", uncovered: ["docs/STATUS.md"] })] }, "partial", ["files-unread"]],
     ["no verifier", { verifierRan: false }, "partial", ["verifier-missing"]],
+    ["verifier skipped on purpose", { verifierRan: false, verifierSkipped: true }, "partial", ["verifier-skipped"]],
     ["only some lenses asked", { partial: true }, "partial", ["some-lenses"]],
     ["red CI says nothing about the review", { ci: "red" as const, ciFailing: ["test"] }, "trusted", []],
     ["a blocker open says nothing about the review", { findings: [{ severity: "blocker" as const }] }, "trusted", []],

@@ -21,7 +21,7 @@ export type TrustLevel = "trusted" | "partial" | "untrusted";
 export type MergeLevel = "ready" | "attention" | "blocked";
 
 /** Why the review itself is less than whole. */
-export type TrustReason = "too-large" | "lens-failed" | "files-unread" | "verifier-missing" | "some-lenses";
+export type TrustReason = "too-large" | "lens-failed" | "files-unread" | "verifier-missing" | "verifier-skipped" | "some-lenses";
 
 /** Why the change may not be ready to merge. */
 export type MergeReason = "blocker-open" | "major-open" | "ci-red" | "ci-red-unrelated" | "ci-pending";
@@ -37,6 +37,8 @@ export interface TrustInput {
   /** Above this, no review stands for the change. */
   maxChangedLines: number;
   verifierRan: boolean;
+  /** The verifier was left out on purpose (only nits past the cap), not one that failed to run. */
+  verifierSkipped?: boolean;
   /** Only some lenses were asked for. */
   partial: boolean;
 }
@@ -63,7 +65,7 @@ function reviewConfidence(i: TrustInput): { level: TrustLevel; reasons: TrustRea
   const partial: TrustReason[] = [];
   if (i.lenses.some((l) => l.status === "failed" || l.status === "hallucinated" || (l.coverage === "partial" && l.uncovered.length === 0))) partial.push("lens-failed");
   if (unreviewedFiles(i.lenses).length) partial.push("files-unread");
-  if (!i.verifierRan) partial.push("verifier-missing");
+  if (!i.verifierRan) partial.push(i.verifierSkipped ? "verifier-skipped" : "verifier-missing");
   if (i.partial) partial.push("some-lenses");
   return partial.length ? { level: "partial", reasons: partial } : { level: "trusted", reasons: [] };
 }

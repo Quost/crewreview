@@ -6,6 +6,9 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- **A review that skipped the verifier on purpose no longer says "the verifier didn't run".** In the lean and solo
+  styles, nits past the cap go out unverified. Such a review is still partial and never approves, but it now says
+  "not verified: only nits, which aren't checked past the cap". A verifier that failed keeps the old wording.
 - **A run GitHub Actions cancelled no longer turns CI red.** When a push or a re-run replaces a workflow run, the
   cancelled run's jobs stay on the commit, and a summary job that runs regardless fails in seconds. Crewreview read
   that as red CI and only commented on a clean review while the new run was still testing. Jobs of a run that a newer
