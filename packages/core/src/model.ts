@@ -57,6 +57,8 @@ export interface Finding {
   /** For blocker and major: what has to be true, what someone does, and the wrong result. */
   scenario?: string;
   suggestion?: string;
+  /** A short id the model gives findings with one root cause, so they become one comment (see mergeByCause). */
+  cause?: string;
   confidence: Confidence;
   /** Lowered by Crewreview itself, not the verifier: a blocker or major that came without a scenario. */
   capped?: { from: Severity; reason: "no-scenario" };
