@@ -12,7 +12,7 @@ import { isPickError, pickReviewer, type PickError } from "./harnesses.ts";
 import { jobSignal, type JobControl } from "./cancel.ts";
 import type { SeatBook } from "./seats.ts";
 import { pickLimits, watchQuota, type QuotaBook } from "./quota.ts";
-import { BUILTIN_LENS_IDS, loadLenses } from "./lenses.ts";
+import { BUILTIN_LENS_IDS, loadLenses, userLensDir } from "./lenses.ts";
 import { fetchPull, isAncestor } from "./mirror.ts";
 import type { AppDirs } from "./paths.ts";
 import { renderHostReview, type PostStyle, type RenderedReview } from "./publish.ts";
@@ -269,7 +269,7 @@ async function reviewOne(d: PrDeps, x: PrTarget, number: number, mode: PrMode, o
 
     const checks = await host.getChecks({ ...pr, headSha });
     const { language } = commentTranslator(repo, d.config, d.ui);
-    const all = await loadLenses(fetched.mirror, fetched.baseSha);
+    const all = await loadLenses(fetched.mirror, fetched.baseSha, userLensDir(d.dirs));
     const knobs = reviewKnobs(d.config, repo);
     const lenses = all.filter((l) => knobs.lenses.includes(l.id) || (l.source === "repo" && !BUILTIN_LENS_IDS.includes(l.id)));
 

@@ -4,6 +4,13 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Your own lenses.** A lens you keep in `lenses/` next to your config file (`<id>.md`, with an optional frontmatter
+  for `title`, `applies` and `based-on`) replaces the built-in one of the same name or adds a new one, behind a
+  repository's own. It is fenced in the prompt as criteria only, like a repository's, and a file that doesn't parse is
+  skipped and reported instead of half-used.
+
 ### Fixed
 
 - **A review that skipped the verifier on purpose no longer says "the verifier didn't run".** In the lean and solo

@@ -47,3 +47,4 @@ export * from "./code-context.ts";
 export * from "./feedback.ts";
 export * from "./coverage.ts";
 export * from "./earlier.ts";
+export * from "./lens-store.ts";
