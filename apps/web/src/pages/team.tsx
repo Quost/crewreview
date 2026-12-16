@@ -92,6 +92,8 @@ interface SeatRow {
   model: string;
   effort: string;
   dailyRuns: string;
+  /** The name the jobs know this seat by while its field is empty, so typing a new one renames it there too. */
+  jobName?: string;
 }
 
 interface JobRow {
@@ -148,12 +150,17 @@ export function TeamPage() {
   const setSeat = (key: number, patch: Partial<SeatRow>) =>
     setDraft((d) => d && { ...d, seats: d.seats.map((s) => (s.key === key ? { ...s, ...patch } : s)) });
 
-  /** A seat's name is how a job names it, so renaming one renames it in every job too. */
+  /**
+   * A seat's name is how a job names it, so renaming one renames it in every job too. While the field is empty the
+   * jobs keep the last name, so clearing it to type a new one doesn't take the seat out of its jobs.
+   */
   const renameSeat = (key: number, id: string) =>
     setDraft((d) => {
       if (!d) return d;
-      const old = d.seats.find((s) => s.key === key)?.id ?? "";
-      const seats = d.seats.map((s) => (s.key === key ? { ...s, id } : s));
+      const seat = d.seats.find((s) => s.key === key);
+      const old = seat?.jobName ?? seat?.id ?? "";
+      if (id === "") return { ...d, seats: d.seats.map((s) => (s.key === key ? { ...s, id, jobName: old } : s)) };
+      const seats = d.seats.map((s) => (s.key === key ? { key: s.key, id, harness: s.harness, model: s.model, effort: s.effort, dailyRuns: s.dailyRuns } : s));
       if (!old || old === id) return { ...d, seats };
       const roles = Object.fromEntries(ROLES.map((role) => [role, { ...d.roles[role], seats: d.roles[role].seats.map((x) => (x === old ? id : x)) }])) as Record<TeamRole, JobRow>;
       return { ...d, seats, roles };

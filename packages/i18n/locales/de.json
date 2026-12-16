@@ -1723,5 +1723,9 @@
   "web.inbox.discardBody": "Was die Crew vorbereitet hat, wird verworfen und nichts wird gepostet. Erneutes Vorbereiten startet die Agenten noch einmal.",
   "web.inbox.keep": "Behalten",
   "web.inbox.loadingDetail": "Warte, bis zu sehen ist, was gepostet wird.",
-  "web.team.removeSeat": "Platz {seat} entfernen"
+  "web.team.removeSeat": "Platz {seat} entfernen",
+  "web.now.agentState.running": "läuft",
+  "web.now.agentState.ok": "fertig",
+  "web.now.agentState.failed": "fehlgeschlagen",
+  "stats.quality.perDay": "Pro Tag"
 }
