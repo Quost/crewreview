@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.38.0 — 2026-12-16
+
 ### Added
 
 - **Your own lenses.** A lens you keep in `lenses/` next to your config file (`<id>.md`, with an optional frontmatter
