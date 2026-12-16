@@ -1,12 +1,12 @@
 {
-  "version": "0.37.0",
+  "version": "0.38.0",
   "description": "Crew of AI agents that reviews pull requests and answers the reviews on yours",
   "homepage": "https://crewreview.pururucos.com.br/?ref=scoop",
   "license": "AGPL-3.0-only",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/Quost/crewreview/releases/download/v0.37.0/crewreview-windows-x64.exe#/crewreview.exe",
-      "hash": "7944d41e956d3f61b81e9278831dce3e14bd702d75826c7a45eb5c75975f8e77"
+      "url": "https://github.com/Quost/crewreview/releases/download/v0.38.0/crewreview-windows-x64.exe#/crewreview.exe",
+      "hash": "c33acca125b449987ae2c2d94a674f0e164e791c597d8d56008f7f5ac91e8154"
     }
   },
   "bin": "crewreview.exe",
