@@ -1699,5 +1699,17 @@
   "web.now.agentState.running": "运行中",
   "web.now.agentState.ok": "已完成",
   "web.now.agentState.failed": "失败",
-  "stats.quality.perDay": "按天"
+  "stats.quality.perDay": "按天",
+  "web.unproven.allow": "无需验证即允许",
+  "web.unproven.title": "允许 {name} 未通过验证就进行审查？",
+  "web.unproven.missing": "Crewreview 无法确认 {name} 在这台机器上保持只读：它还没有通过验证。",
+  "web.unproven.failed": "{name} 在这台机器上未通过 Crewreview 的只读验证：测试中它在只读模式下创建了一个文件。",
+  "web.unproven.risk": "如果你仍然允许，它会像其他代理一样进行审查，而 Crewreview 无法检查的任何东西都阻止不了它在这台电脑上写入文件，包括它读取的仓库副本以及你的用户可写入的其他位置。Crewreview 仍会让你的令牌远离它，并由自己负责发布。",
+  "web.unproven.limits": "这是你的选择，并且始终可见：该代理会在这里和 crewreview doctor 中被标记，它只读取（审查和二次检查，从不修复），你可以随时撤销。",
+  "web.unproven.confirm": "我明白，允许",
+  "web.unproven.keep": "保持阻止",
+  "web.unproven.mark": "未经验证运行",
+  "web.unproven.markHint": "你允许了这个代理在未通过只读验证的情况下进行审查。",
+  "web.unproven.revoke": "重新阻止",
+  "harness.unprovenWarning": "警告：{name} 未通过 Crewreview 的只读验证。它在运行，是因为你允许了（harness.unproven）。"
 }

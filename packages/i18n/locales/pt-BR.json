@@ -1727,5 +1727,17 @@
   "web.now.agentState.running": "rodando",
   "web.now.agentState.ok": "terminou",
   "web.now.agentState.failed": "falhou",
-  "stats.quality.perDay": "Por dia"
+  "stats.quality.perDay": "Por dia",
+  "web.unproven.allow": "Permitir sem prova",
+  "web.unproven.title": "Deixar {name} revisar sem passar na prova?",
+  "web.unproven.missing": "O Crewreview não conseguiu confirmar que {name} fica só em leitura nesta máquina: ele ainda não passou na prova.",
+  "web.unproven.failed": "{name} reprovou na prova de somente leitura do Crewreview nesta máquina: no teste, criou um arquivo enquanto rodava em modo de leitura.",
+  "web.unproven.risk": "Se você permitir mesmo assim, ele revisa como qualquer outro agente, e nada que o Crewreview consiga verificar o impede de gravar arquivos neste computador, na cópia do repositório que ele lê ou em qualquer lugar onde seu usuário possa gravar. O Crewreview continua mantendo seus tokens longe dele e faz ele mesmo as publicações.",
+  "web.unproven.limits": "A escolha é sua e fica visível: o agente fica marcado aqui e no crewreview doctor, só lê (revisões e a segunda checagem, nunca correções) e você pode voltar atrás quando quiser.",
+  "web.unproven.confirm": "Entendo, permitir",
+  "web.unproven.keep": "Manter bloqueado",
+  "web.unproven.mark": "Roda sem prova",
+  "web.unproven.markHint": "Você permitiu que este agente revise mesmo sem ter passado na prova de somente leitura.",
+  "web.unproven.revoke": "Bloquear de novo",
+  "harness.unprovenWarning": "Atenção: {name} não passou na prova de somente leitura do Crewreview. Ele roda porque você permitiu (harness.unproven)."
 }

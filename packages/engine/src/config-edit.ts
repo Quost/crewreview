@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { ALL_LENSES, CI_REQUIREMENTS, CONFLICT_POLICIES, GOAL_PRESETS, PLAN_KEYS, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, iconProblem, labelProblem, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
+import { UNPROVEN_ID, ALL_LENSES, CI_REQUIREMENTS, CONFLICT_POLICIES, GOAL_PRESETS, PLAN_KEYS, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, iconProblem, labelProblem, REVIEW_TRIGGERS, TEAM_ROLES, WORK_ORDERS, type TeamDraft } from "@crewreview/core";
 import { parseConfig, parseDuration, type Config } from "./config.ts";
 
 /** The settings the dashboard can change, by their path in config.toml, and what kind of value each holds. */
@@ -56,6 +56,7 @@ export const EDITABLE = {
   "attend.maxPerCycle": "count",
   "harness.default": "name",
   "harness.verifier": "name?",
+  "harness.unproven": "names",
   "updates.check": "flag",
   "stats.minutesPerReview": "minutes",
   "stats.minutesPerReply": "minutes",
@@ -153,6 +154,11 @@ export function tomlFor(key: string, value: unknown): string | undefined {
       const choices = kind.startsWith("scope") ? ["all", "serious"] : ["full", "compact"];
       if (!choices.includes(String(value))) throw new Error(`${key}: one of ${choices.join(", ")}`);
       return JSON.stringify(value);
+    }
+    case "names": {
+      // Agent ids: an empty list is allowed (nobody runs unproven).
+      if (!Array.isArray(value) || !value.every((x) => typeof x === "string" && UNPROVEN_ID.test(x))) throw new Error(`${key}: a list of agent ids`);
+      return `[${[...new Set(value as string[])].map((x) => JSON.stringify(x)).join(", ")}]`;
     }
     case "lenses": {
       // The built-in ids and a repository's own lens ids: lowercase words.

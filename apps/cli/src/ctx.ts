@@ -1,4 +1,4 @@
-import { ANSI_STYLE, appDirs, ConformanceStore, isPickError, PLAIN_STYLE, pickReviewer, registryFor, Store, type AppDirs, type Config, type PickError, type ReviewEvent, type Style } from "@crewreview/engine";
+import { ANSI_STYLE, appDirs, ConformanceStore, isPickError, PLAIN_STYLE, pickReviewer, registryFor, reviewable, Store, type AppDirs, type Config, type PickError, type ReviewEvent, type Style } from "@crewreview/engine";
 import type { Harness } from "@crewreview/harness";
 import type { Translator } from "@crewreview/i18n";
 import { join } from "node:path";
@@ -55,8 +55,12 @@ export function pickErrorText(c: Ctx, e: PickError): string {
 }
 
 export async function pickHarness(c: Ctx, id: string): Promise<Harness | string> {
-  const h = await pickReviewer(registryFor(c.config), id, conformanceStore(c));
-  return isPickError(h) ? pickErrorText(c, h) : h;
+  const store = conformanceStore(c);
+  const h = await pickReviewer(registryFor(c.config), id, store, { unproven: c.config.harness.unproven });
+  if (isPickError(h)) return pickErrorText(c, h);
+  // Allowed without the proof by the person: it runs, and they hear it every time.
+  if (c.config.harness.unproven.includes(h.id) && (await reviewable(h, store)) !== "ok") c.err(c.errStyle.yellow(c.t.t("harness.unprovenWarning", { name: h.id })));
+  return h;
 }
 
 /** Progress lines on stderr while agents work. CREWREVIEW_DEBUG=1 also shows each tool call. */
