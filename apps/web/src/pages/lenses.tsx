@@ -306,12 +306,62 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+interface ResetPlanView {
+  plan: { changes: { key: string; from: unknown; to: unknown }[] };
+}
+
+const said = (v: unknown) => (v === null || v === undefined ? "-" : Array.isArray(v) ? v.join(", ") : String(v));
+
+/** Shows what "back to recommended" would change before it does anything, and says a copy is kept. */
+function ResetLenses({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const [asked] = useState(() => `lenses-reset-plan-${Date.now()}`);
+  const plan = useResource<ResetPlanView>(asked, () => api.post<ResetPlanView>("/api/reset", { scope: "lenses" }));
+  const apply = useAction(
+    async () => {
+      await api.post("/api/reset", { scope: "lenses", confirm: true });
+    },
+    { success: t.t("web.lenses.resetDone"), error: (e) => lensError(t, e), invalidate: ["/api/settings", "/api/lenses", "/api/skills"] },
+  );
+  const changes = plan.data?.plan.changes;
+  return (
+    <ConfirmDialog
+      title={t.t("web.lenses.resetTitle")}
+      confirm={t.t("web.lenses.reset")}
+      keep={t.t("web.lenses.keep")}
+      onConfirm={async () => {
+        if (!changes?.length) return onClose();
+        if ((await apply.run()) !== undefined) onClose();
+      }}
+      onCancel={onClose}
+    >
+      {plan.error !== undefined && !changes ? (
+        <ErrorState error={plan.error} onRetry={() => void plan.reload()} />
+      ) : !changes ? (
+        <Skeleton lines={2} />
+      ) : changes.length === 0 ? (
+        <p>{t.t("web.reset.none")}</p>
+      ) : (
+        <>
+          <p>{t.t("web.lenses.resetBody")}</p>
+          <ul className="reset-list">
+            {changes.map((c) => (
+              <li key={c.key}>{c.key.startsWith("lens:") ? t.t("web.lenses.resetRemoves", { id: c.key.slice(5) }) : t.t("web.reset.change", { name: c.key, from: said(c.from), to: said(c.to) })}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </ConfirmDialog>
+  );
+}
+
 export function LensesPage() {
   const t = useT();
   const route = useRoute();
   const view = useResource<LensesView>("/api/lenses");
   const settings = useResource<{ values: Record<string, unknown> }>("/api/settings");
   const [importing, setImporting] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const data = view.data;
   const profile = (settings.data?.values["review.profile"] as ReviewProfile | undefined) ?? "standard";
   const selectedId = route.param ?? data?.lenses[0]?.id;
@@ -325,7 +375,12 @@ export function LensesPage() {
   );
   return (
     <>
-      <SectionHead title={t.t("web.nav.lenses")} actions={<button onClick={() => setImporting(true)}>{t.t("web.lenses.import")}</button>} />
+      <SectionHead title={t.t("web.nav.lenses")} actions={
+          <span className="row">
+            <button onClick={() => setResetting(true)}>{t.t("web.lenses.reset")}</button>
+            <button onClick={() => setImporting(true)}>{t.t("web.lenses.import")}</button>
+          </span>
+        } />
       <p className="muted">{t.t("web.lenses.intro")}</p>
       {view.error !== undefined && !data ? (
         <ErrorState error={view.error} onRetry={() => void view.reload()} />
@@ -371,6 +426,7 @@ export function LensesPage() {
           <p className="muted small">{t.t("web.lenses.repoNote", { dir: data.dir })}</p>
         </>
       )}
+      {resetting && <ResetLenses onClose={() => setResetting(false)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </>
   );
