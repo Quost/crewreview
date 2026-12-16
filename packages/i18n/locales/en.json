@@ -822,7 +822,7 @@
   "web.tasks.handoffBlocked": "Blocked: {blockers}",
   "web.tasks.skills": "Skills: {names}",
   "web.skills.title": "Skills",
-  "web.skills.intro": "The instructions each agent role follows, kept as files in packages/engine/skills/, plus the review lenses. Read-only for now.",
+  "web.skills.intro": "The instructions each agent role follows, kept as files in packages/engine/skills/, plus the review lenses. Roles are read-only; lenses are read and changed on the Lenses page.",
   "web.skills.kind.role": "role",
   "web.skills.kind.method": "method",
   "web.skills.kind.lens": "review lens",
@@ -1669,5 +1669,6 @@
   "web.lenses.error.exists": "A lens with that id already exists.",
   "web.lenses.error.not-found": "That lens doesn't exist any more.",
   "web.lenses.error.too-many": "You have reached the limit of lenses.",
-  "web.lenses.error.builtin-unchanged": "That is the same as the one that comes with Crewreview, so nothing was saved."
+  "web.lenses.error.builtin-unchanged": "That is the same as the one that comes with Crewreview, so nothing was saved.",
+  "web.lenses.openStudio": "Read and edit lenses"
 }
