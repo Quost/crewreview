@@ -1,0 +1,97 @@
+{
+  "id": "ui-form",
+  "must": [
+    {
+      "id": "vague-label",
+      "any": [
+        "\"ok\"",
+        "ok label",
+        "vague",
+        "does not say",
+        "doesn't say",
+        "label"
+      ],
+      "also": [
+        "ok",
+        "button"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "close-deletes",
+      "any": [
+        "confirm"
+      ],
+      "also": [
+        "close",
+        "delete",
+        "account"
+      ],
+      "atLeast": "major"
+    },
+    {
+      "id": "same-style-destructive",
+      "any": [
+        "same",
+        "identical",
+        "equal",
+        "look"
+      ],
+      "also": [
+        "primary",
+        "style",
+        "styled"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "inverted-toggle",
+      "any": [
+        "invert",
+        "opposite",
+        "muted"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "status-code",
+      "any": [
+        "status code",
+        "error ${",
+        "raw",
+        "bare",
+        "only a status",
+        "jargon"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "wipes-input",
+      "any": [
+        "wipe",
+        "clear",
+        "erase",
+        "empties",
+        "lose",
+        "loses"
+      ],
+      "also": [
+        "email"
+      ],
+      "atLeast": "major"
+    },
+    {
+      "id": "no-success-feedback",
+      "any": [
+        "success",
+        "feedback",
+        "saved"
+      ],
+      "also": [
+        "save"
+      ],
+      "atLeast": "minor"
+    }
+  ],
+  "mustNot": []
+}

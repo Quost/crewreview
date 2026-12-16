@@ -1727,5 +1727,17 @@
   "web.now.agentState.running": "läuft",
   "web.now.agentState.ok": "fertig",
   "web.now.agentState.failed": "fehlgeschlagen",
-  "stats.quality.perDay": "Pro Tag"
+  "stats.quality.perDay": "Pro Tag",
+  "web.unproven.allow": "Ohne Nachweis erlauben",
+  "web.unproven.title": "{name} ohne bestandenen Nachweis reviewen lassen?",
+  "web.unproven.missing": "Crewreview konnte nicht bestätigen, dass {name} auf diesem Rechner nur liest: der Nachweis steht noch aus.",
+  "web.unproven.failed": "{name} hat den Nur-Lesen-Nachweis von Crewreview auf diesem Rechner nicht bestanden: im Test hat es im Nur-Lesen-Modus eine Datei angelegt.",
+  "web.unproven.risk": "Wenn du es trotzdem erlaubst, reviewt es wie jeder andere Agent, und nichts, was Crewreview prüfen kann, hindert es daran, Dateien auf diesem Rechner zu schreiben, in der Kopie des Repositorys oder überall, wo dein Benutzer schreiben darf. Crewreview hält deine Tokens weiterhin fern und postet selbst.",
+  "web.unproven.limits": "Das ist deine Entscheidung und sie bleibt sichtbar: der Agent ist hier und in crewreview doctor markiert, er liest nur (Reviews und die Zweitprüfung, nie Fixes) und du kannst es jederzeit zurücknehmen.",
+  "web.unproven.confirm": "Verstanden, erlauben",
+  "web.unproven.keep": "Gesperrt lassen",
+  "web.unproven.mark": "Läuft ohne Nachweis",
+  "web.unproven.markHint": "Du hast diesem Agenten erlaubt zu reviewen, obwohl er den Nur-Lesen-Nachweis nicht bestanden hat.",
+  "web.unproven.revoke": "Wieder sperren",
+  "harness.unprovenWarning": "Achtung: {name} hat den Nur-Lesen-Nachweis von Crewreview nicht bestanden. Es läuft, weil du es erlaubt hast (harness.unproven)."
 }

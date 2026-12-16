@@ -1,0 +1,85 @@
+{
+  "id": "ui-list",
+  "must": [
+    {
+      "id": "error-state",
+      "any": [
+        "error",
+        "fail"
+      ],
+      "also": [
+        "spinner",
+        "loading",
+        "fetch"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "empty-state",
+      "any": [
+        "empty"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "icon-button-name",
+      "any": [
+        "accessible name",
+        "aria-label",
+        "label",
+        "unlabeled",
+        "unnamed"
+      ],
+      "also": [
+        "delete",
+        "trash",
+        "icon",
+        "button"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "destructive-no-undo",
+      "any": [
+        "confirm",
+        "undo"
+      ],
+      "also": [
+        "delete",
+        "remove"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "overflow",
+      "any": [
+        "1280",
+        "overflow",
+        "fixed width",
+        "nowrap",
+        "phone",
+        "small screen"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "div-click",
+      "any": [
+        "div"
+      ],
+      "also": [
+        "keyboard",
+        "focus"
+      ],
+      "atLeast": "minor"
+    },
+    {
+      "id": "contrast",
+      "any": [
+        "contrast"
+      ],
+      "atLeast": "nit"
+    }
+  ],
+  "mustNot": []
+}

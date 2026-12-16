@@ -1,5 +1,6 @@
 import { BUILTIN_ORDER, buildRegistry, resolveHarness, type Harness, type SignIn } from "@crewreview/harness";
 import type { Config } from "./config.ts";
+import { reviewDecision } from "@crewreview/core";
 import type { ConformanceStore } from "./conformance-store.ts";
 
 export function registryFor(config: Config): Map<string, Harness> {
@@ -43,6 +44,8 @@ export interface PickLimits {
   fallback?: readonly string[];
   /** Agent runs used today and the most allowed. */
   budget?: { used: number; limit: number };
+  /** Agents the person allowed to review without the read-only proof (harness.unproven). */
+  unproven?: readonly string[];
 }
 
 async function withLimits(registry: Map<string, Harness>, id: string, limits: PickLimits, pick: (id: string) => Promise<Harness | PickError>): Promise<Harness | PickError> {
@@ -78,16 +81,17 @@ async function signedOut(h: Harness): Promise<PickError | undefined> {
 }
 
 export async function pickReviewer(registry: Map<string, Harness>, id: string, store: ConformanceStore, limits: PickLimits = {}): Promise<Harness | PickError> {
-  return withLimits(registry, id, limits, (x) => reviewerOnce(registry, x, store));
+  return withLimits(registry, id, limits, (x) => reviewerOnce(registry, x, store, limits.unproven));
 }
 
-export async function reviewerOnce(registry: Map<string, Harness>, id: string, store: ConformanceStore): Promise<Harness | PickError> {
+export async function reviewerOnce(registry: Map<string, Harness>, id: string, store: ConformanceStore, unproven: readonly string[] = []): Promise<Harness | PickError> {
   if (id !== "auto" && !registry.has(id)) return { error: "unknown-harness", name: id };
   const h = await resolveHarness(registry, id);
   if (!h || !(await h.detect()).installed) return { error: "no-harness" };
   const r = await reviewable(h, store);
-  if (r === "needs-conformance") return { error: "needs-conformance", name: h.id };
-  if (r !== "ok") return { error: "not-read-only", name: h.id };
+  // Decided in core: a missing or failed proof runs only when the person allowed this agent by name.
+  const decision = reviewDecision(r, unproven.includes(h.id));
+  if (decision === "blocked") return r === "needs-conformance" ? { error: "needs-conformance", name: h.id } : { error: "not-read-only", name: h.id };
   return (await signedOut(h)) ?? h;
 }
 

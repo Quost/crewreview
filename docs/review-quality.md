@@ -66,3 +66,35 @@ the 0.38.0 renderer and with the new one, same reports, same style (`crewreview`
 
 The comment count did not move because those reports were made with prompt v12, which had no `cause` field; merging
 by cause only starts with reviews made with v13. The script is in the pull request description.
+
+## Lean as the default? Not yet (December 2026)
+
+Step 7 of the lens studio plan: make `lean` the default only if it keeps the recall of `standard`. Measured with prompt
+v13, on one machine, with kiro as the reviewer.
+
+**Planted-defect fixtures** (`eval/fixtures/`, run with `bun scripts/eval-fixtures.ts`), 3 runs of each:
+
+| Fixtures | standard | lean (profile) | lean (preset) |
+|---|---|---|---|
+| `orders` + `ui-form`, recall | 74% | 85% | 85% |
+| Underrated | 3 | 1 | 0 |
+| Agents per review | 6–7 | 2 | 2 |
+| Time per review | 103–134 s | 61–66 s | 61–73 s |
+
+**Real pull requests** (`crewreview eval` on the calibration cases that still resolve, `health-622` and `health-632`,
+4 expectations a run):
+
+| | Runs | Found |
+|---|---|---|
+| standard | 4 | 2, 0, 1, (one cut short) of 4: 3 of 12 |
+| lean, two groups (today's) | 3 | 0 of 12 |
+| lean, three groups (correctness+contracts, security+tests, design) | 2 | 0 of 8 |
+
+The fixtures are small and plain, and lean does as well or better there, at a third of the agents and half the time.
+The real cases are where a finding depends on following a change into code it didn't touch (a caller that doesn't
+handle a new return, a LiveView event that now blocks), and there lean found nothing in seven runs while standard found
+something in two of three. That is a small sample, but it points one way, and a third group didn't change it.
+
+So the default stays `standard`. `lean` stays one click away, and is still the right choice where cost matters more
+than the hardest findings. Next: more real cases (four of the six no longer resolve: their branches are gone or their
+repositories aren't linked here), and a lean grouping that gives the change's callers to the code agent on its own.

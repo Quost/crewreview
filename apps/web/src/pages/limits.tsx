@@ -4,6 +4,7 @@ import { Card, SectionHead } from "../components/card.tsx";
 import { ExternalLink } from "../components/external-link.tsx";
 import { Pill } from "../components/pill.tsx";
 import { ProveButton } from "../components/prove-button.tsx";
+import { UnprovenSwitch } from "../components/unproven.tsx";
 import { GlobalStyle } from "../components/review-style.tsx";
 import { SettingsCard, type ResetSignal } from "../components/settings-card.tsx";
 import { SetupReset } from "../components/setup-reset.tsx";
@@ -80,7 +81,7 @@ export function LimitsPage() {
                     </td>
                     <td className="mono small">{h.installed ? (h.version ?? "?").replace(/\s*\(.*\)$/, "") : t.t("doctor.notInstalled")}</td>
                     <td>
-                      {h.installed && (h.capabilities.readOnly === "enforced" ? <Check value={h.conformance?.readOnly} /> : <Pill tone="bad">{t.t("doctor.no")}</Pill>)} {h.installed && <ProveButton h={h} any />}
+                      {h.installed && (h.capabilities.readOnly === "enforced" ? <Check value={h.conformance?.readOnly} /> : <Pill tone="bad">{t.t("doctor.no")}</Pill>)} {h.installed && <ProveButton h={h} any />} {h.installed && <UnprovenSwitch h={h} />}
                     </td>
                     <td>{h.installed && (h.capabilities.write ? <><Check value={h.conformance?.writeScope} /> <ProveButton h={h} write /></> : <Pill>{t.t("doctor.no")}</Pill>)}</td>
                     <td>{h.capabilities.costReport ? t.t("doctor.yes") : t.t("doctor.no")}</td>

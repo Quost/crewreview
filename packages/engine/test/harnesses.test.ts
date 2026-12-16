@@ -81,3 +81,31 @@ describe("harness login", () => {
   });
 });
 
+
+describe("an agent allowed to review without the proof", () => {
+  const store = async (readOnly: "pass" | "fail" | undefined, writeScope: "pass" | "fail" = "fail") => {
+    const s = ConformanceStore.in(await mkdtemp(join(tmpdir(), "crewreview-conf-")));
+    if (readOnly) await s.put({ harness: "kilo", version: "1.0", at: new Date().toISOString(), structured: "pass", readOnly, writeScope, durationMs: 1 });
+    return s;
+  };
+  const registry = () => new Map([["kilo", fake("kilo", undefined)]]);
+
+  test("not proven yet: blocked, unless you allowed it by name", async () => {
+    expect(await pickReviewer(registry(), "kilo", await store(undefined))).toEqual({ error: "needs-conformance", name: "kilo" });
+    expect((await pickReviewer(registry(), "kilo", await store(undefined), { unproven: ["kilo"] })) as Harness).toHaveProperty("id", "kilo");
+  });
+  test("failed the proof: blocked, unless you allowed it by name", async () => {
+    expect(await pickReviewer(registry(), "kilo", await store("fail"))).toEqual({ error: "not-read-only", name: "kilo" });
+    expect((await pickReviewer(registry(), "kilo", await store("fail"), { unproven: ["kilo"] })) as Harness).toHaveProperty("id", "kilo");
+  });
+  test("allowing another agent doesn't let this one through", async () => {
+    expect(await pickReviewer(registry(), "kilo", await store("fail"), { unproven: ["other"] })).toEqual({ error: "not-read-only", name: "kilo" });
+  });
+  test("it never writes: the attendant still needs the write proof", async () => {
+    expect(await pickWriter(registry(), "kilo", await store("fail", "fail"), { unproven: ["kilo"] })).toEqual({ error: "write-escapes", name: "kilo" });
+  });
+  test("an agent with no read-only lock is never allowed", async () => {
+    const open = { ...fake("kilo", undefined), capabilities: { readOnly: "none", write: true, streaming: false, costReport: false, modelSelect: false } } as unknown as Harness;
+    expect(await pickReviewer(new Map([["kilo", open]]), "kilo", await store(undefined), { unproven: ["kilo"] })).toEqual({ error: "not-read-only", name: "kilo" });
+  });
+});
