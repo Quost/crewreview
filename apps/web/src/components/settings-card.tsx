@@ -26,7 +26,7 @@ interface Settings {
   desktop: { autostart: boolean | null } | null;
 }
 
-type Kind = "ci" | "conflicts" | "trigger" | "label" | "duration" | "minutes" | "count" | "count?" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "requestSelf";
+type Kind = "ci" | "conflicts" | "trigger" | "label" | "duration" | "minutes" | "count" | "count?" | "limit" | "hours" | "flag" | "flag?" | "text?" | "format?" | "harness" | "harness?" | "order" | "requestSelf";
 interface Field {
   key: string;
   kind: Kind;
@@ -70,6 +70,8 @@ function sectionsOf(t: Translator, askNote: string): { id: string; title: string
         { key: "limits.dailyRuns", kind: "count?", label: t.t("web.settings.dailyRuns"), help: t.t("web.settings.help.dailyRuns") },
         { key: "limits.fullTimeout", kind: "duration", label: t.t("web.limits.full"), help: t.t("web.settings.help.full") },
         { key: "limits.maxDiffLines", kind: "count", label: t.t("web.limits.maxDiff"), help: t.t("web.settings.help.maxDiff") },
+        { key: "task.maxTurns", kind: "count", label: t.t("web.settings.taskTurns"), help: t.t("web.settings.help.taskTurns") },
+        { key: "task.maxReviewRounds", kind: "limit", label: t.t("web.settings.taskRounds"), help: t.t("web.settings.help.taskRounds") },
       ],
     },
     {
@@ -80,6 +82,11 @@ function sectionsOf(t: Translator, askNote: string): { id: string; title: string
         { key: "harness.verifier", kind: "harness?", label: t.t("web.settings.verifier"), help: t.t("web.settings.help.verifier") },
         { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), help: t.t("web.settings.help.quiet") },
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
+        { key: "review.policy.requireTrusted", kind: "flag", label: t.t("web.settings.requireTrusted"), help: t.t("web.settings.help.requireTrusted") },
+        { key: "review.policy.requireVerifier", kind: "flag", label: t.t("web.settings.requireVerifier"), help: t.t("web.settings.help.requireVerifier") },
+        { key: "review.policy.approveMaxChangedLines", kind: "count", label: t.t("web.settings.approveMaxLines"), help: t.t("web.settings.help.approveMaxLines") },
+        { key: "review.askUnconfirmed", kind: "flag", label: t.t("web.settings.askUnconfirmed"), help: t.t("web.settings.help.askUnconfirmed") },
+        { key: "attend.validateTimeout", kind: "duration", label: t.t("web.settings.validateTimeout"), help: t.t("web.settings.help.validateTimeout") },
         { key: "review.requestSelf", kind: "requestSelf", label: t.t("web.settings.requestSelf"), help: t.t("web.settings.help.requestSelf") },
       ],
     },
@@ -304,10 +311,10 @@ export function SettingsCard({ resetAll, onResetAll }: { resetAll?: ResetSignal;
     return (
       <input
         className={`mono ${result.key === f.key ? "invalid" : ""}`}
-        inputMode={f.kind.startsWith("count") || f.kind === "minutes" ? "numeric" : undefined}
+        inputMode={f.kind.startsWith("count") || f.kind === "minutes" || f.kind === "limit" ? "numeric" : undefined}
         value={v === null || v === undefined ? "" : String(v)}
         placeholder={f.kind === "count?" ? (f.key === "limits.dailyRuns" ? t.t("web.settings.none") : t.t("web.limits.auto")) : undefined}
-        onChange={(e) => set(f.key, (f.kind.startsWith("count") || f.kind === "minutes") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
+        onChange={(e) => set(f.key, (f.kind.startsWith("count") || f.kind === "minutes" || f.kind === "limit") && e.target.value.trim() !== "" && /^\d+$/.test(e.target.value.trim()) ? Number(e.target.value.trim()) : e.target.value)}
         aria-label={f.label}
         aria-describedby={hintId(f)}
         spellCheck={false}
@@ -374,6 +381,13 @@ export function SettingsCard({ resetAll, onResetAll }: { resetAll?: ResetSignal;
               <p className="muted small">{t.t("web.settings.updatesHint")}</p>
             </div>
             <Toggle label={s.values["updates.check"] ? t.t("web.on") : t.t("web.off")} checked={!!s.values["updates.check"]} onChange={(on) => setApp({ values: { "updates.check": on } })} />
+          </div>
+          <div className="setting">
+            <div>
+              <strong>{t.t("web.settings.updatesAuto")}</strong>
+              <p className="muted small">{t.t("web.settings.updatesAutoHint")}</p>
+            </div>
+            <Toggle label={s.values["updates.auto"] ? t.t("web.on") : t.t("web.off")} checked={!!s.values["updates.auto"]} onChange={(on) => setApp({ values: { "updates.auto": on } })} />
           </div>
         </div>
       </Card>
