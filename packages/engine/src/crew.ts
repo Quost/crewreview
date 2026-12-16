@@ -267,6 +267,7 @@ export function settingValues(c: Config): Record<EditableKey, unknown> {
     "attend.maxPerCycle": c.attend.maxPerCycle,
     "harness.default": c.harness.default,
     "harness.verifier": c.harness.verifier ?? null,
+    "harness.unproven": c.harness.unproven,
     "updates.check": c.updates.check,
     "stats.minutesPerReview": c.stats.minutesPerReview,
     "stats.minutesPerReply": c.stats.minutesPerReply,
@@ -1443,6 +1444,8 @@ export class CrewDaemon {
         pausedUntil: this.quota.pausedUntil(h.id),
         chosen: h.id === chosen?.id,
         review,
+        // Allowed by the person without a passing proof: it runs, and every screen says so.
+        unproven: review !== undefined && review !== "ok" && review !== "not-read-only" && this.o.config.harness.unproven.includes(h.id),
         proving: this.proving.has(h.id),
       });
     }

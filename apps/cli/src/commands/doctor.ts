@@ -75,7 +75,10 @@ export async function doctor(c: Ctx, conformance: boolean): Promise<number> {
       det.installed ? loginCell(here) : "—",
       det.installed ? loginCell(service) : "—",
     ]);
-    if (det.installed && here?.state !== "no" && (await reviewable(h, store)) === "ok") readyIds.push(h.id);
+    const proof = det.installed ? await reviewable(h, store) : undefined;
+    if (det.installed && here?.state !== "no" && proof === "ok") readyIds.push(h.id);
+    // Allowed by you without a passing proof: said here every time, in red.
+    if (proof && proof !== "ok" && proof !== "not-read-only" && c.config.harness.unproven.includes(h.id)) hints.push(st.red(t.t("harness.unprovenWarning", { name: h.id })));
   }
   table(c, [t.t("doctor.col.harness"), t.t("doctor.col.status"), t.t("doctor.col.version"), t.t("doctor.col.readOnly"), t.t("doctor.col.write"), t.t("doctor.col.cost"), t.t("doctor.col.login"), t.t("doctor.col.service")], rows);
   for (const hint of hints) c.out(`  ${st.yellow("!")} ${hint}`);

@@ -13,7 +13,7 @@ const SHOWN = new Set([
   "harness.acp[].authEnv[]", "harness.acp[].envPassthrough[]", "harness.custom[].authEnv[]", "harness.custom[].envPassthrough[]",
   "harness.claude.envPassthrough[]", "harness.codex.envPassthrough[]", "harness.kilo-gateway.envPassthrough[]", "harness.kiro.envPassthrough[]",
   // ids, display names, models, efforts and seat or harness references
-  "harness.acp[].id", "harness.acp[].name", "harness.custom[].id", "harness.custom[].name", "harness.default", "harness.fallback[]", "harness.verifier",
+  "harness.acp[].id", "harness.acp[].name", "harness.custom[].id", "harness.custom[].name", "harness.default", "harness.fallback[]", "harness.unproven[]", "harness.verifier",
   "harness.claude.effort", "harness.claude.model", "harness.codex.effort", "harness.codex.model", "harness.kilo-gateway.effort", "harness.kilo-gateway.model", "harness.kiro.effort", "harness.kiro.model",
   "roles.attend.seats[]", "roles.attend[]", "roles.build.seats[]", "roles.build[]", "roles.plan.seats[]", "roles.plan[]", "roles.review.seats[]", "roles.review[]", "roles.verify.seats[]", "roles.verify[]",
   "seats.*.effort", "seats.*.harness", "seats.*.model",

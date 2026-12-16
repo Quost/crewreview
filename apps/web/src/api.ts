@@ -401,6 +401,8 @@ export interface HarnessInfo {
   chosen?: boolean;
   /** Whether it may review now, or first proves its read-only lock here (ACP and custom agents). */
   review?: "ok" | "not-read-only" | "needs-conformance" | "failed-conformance";
+  /** Allowed by you to review without a passing read-only proof (harness.unproven). */
+  unproven?: boolean;
   /** The proof runs right now. */
   proving?: boolean;
 }

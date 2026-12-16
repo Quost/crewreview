@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, GOAL_PRESETS, LabelOverridesSchema, planConfigValues, planFromGoals, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, WORK_ORDERS } from "@crewreview/core";
+import { UNPROVEN_ID, BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, GOAL_PRESETS, LabelOverridesSchema, planConfigValues, planFromGoals, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -91,6 +91,11 @@ export const ConfigSchema = z
         verifier: z.string().optional(),
         /** Harnesses that take over, in order, while the chosen one is paused at its usage limit. */
         fallback: z.array(z.string()).optional(),
+        /**
+         * Agents you chose to let review although they haven't passed the read-only proof on this machine. Reading
+         * only: they never write code, and an agent with no read-only lock at all is never allowed.
+         */
+        unproven: z.array(z.string().regex(UNPROVEN_ID)).default([]),
         claude: HarnessSettings.optional(),
         codex: HarnessSettings.optional(),
         kiro: HarnessSettings.optional(),

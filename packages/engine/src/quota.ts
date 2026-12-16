@@ -163,7 +163,8 @@ export function watchQuota(book: QuotaBook | undefined, onEvent?: (e: ReviewEven
 
 /** The limits a pick has to respect now, from the config and the book. */
 export function pickLimits(config: Config, book: QuotaBook | undefined): PickLimits {
-  if (!book) return { fallback: config.harness.fallback };
+  const unproven = config.harness.unproven;
+  if (!book) return { fallback: config.harness.fallback, unproven };
   const limit = config.limits.dailyRuns;
-  return { pausedUntil: (h) => book.pausedUntil(h), fallback: config.harness.fallback, budget: limit ? { used: book.runsToday(), limit } : undefined };
+  return { pausedUntil: (h) => book.pausedUntil(h), fallback: config.harness.fallback, budget: limit ? { used: book.runsToday(), limit } : undefined, unproven };
 }

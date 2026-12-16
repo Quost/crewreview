@@ -116,7 +116,8 @@ export class SeatBook {
   /** Writing (the attendant fixing code) needs the write-scope proof; everything else the read-only lock. */
   private async usable(spec: SeatSpec, write: boolean): Promise<Harness | PickError> {
     if (!this.registry.has(spec.harness)) return { error: "unknown-harness", name: spec.harness };
-    return write ? writerOnce(this.registry, spec.harness, this.conformance) : reviewerOnce(this.registry, spec.harness, this.conformance);
+    // Writing never runs unproven; reading may, for the agents the person allowed (harness.unproven).
+    return write ? writerOnce(this.registry, spec.harness, this.conformance) : reviewerOnce(this.registry, spec.harness, this.conformance, this.config.harness.unproven);
   }
 
   private hold(id: string, by: 1 | -1): void {

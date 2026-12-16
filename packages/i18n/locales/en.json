@@ -1727,5 +1727,17 @@
   "web.now.agentState.running": "running",
   "web.now.agentState.ok": "finished",
   "web.now.agentState.failed": "failed",
-  "stats.quality.perDay": "Per day"
+  "stats.quality.perDay": "Per day",
+  "web.unproven.allow": "Allow without proof",
+  "web.unproven.title": "Let {name} review without passing the proof?",
+  "web.unproven.missing": "Crewreview couldn't confirm that {name} stays read-only on this machine: it hasn't passed the proof yet.",
+  "web.unproven.failed": "{name} failed Crewreview's read-only proof on this machine: in the test, it created a file while running in read-only mode.",
+  "web.unproven.risk": "If you allow it anyway, it reviews like any other agent, and nothing Crewreview can check stops it from writing files on this computer, in the repository copy it reads or elsewhere your user can write. Crewreview still keeps your tokens away from it and does the posting itself.",
+  "web.unproven.limits": "This is your choice and it stays visible: the agent is marked here and in crewreview doctor, it only reads (reviews and the double-check, never fixes), and you can take it back at any time.",
+  "web.unproven.confirm": "I understand, allow it",
+  "web.unproven.keep": "Keep it blocked",
+  "web.unproven.mark": "Runs without proof",
+  "web.unproven.markHint": "You allowed this agent to review although it hasn't passed the read-only proof.",
+  "web.unproven.revoke": "Block again",
+  "harness.unprovenWarning": "Warning: {name} hasn't passed Crewreview's read-only proof. It runs because you allowed it (harness.unproven)."
 }
