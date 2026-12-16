@@ -43,6 +43,17 @@ const BUILTIN: Lens[] = [
 
 export const BUILTIN_LENS_IDS = BUILTIN.map((l) => l.id);
 
+/** Which changes a built-in lens runs on: all of them, any but docs-only ones, or only those with interface files. */
+export const BUILTIN_SCOPE: Record<string, "always" | "code" | "ui"> = {
+  correctness: "always",
+  contracts: "code",
+  security: "code",
+  architecture: "code",
+  tests: "code",
+  ui: "ui",
+  docs: "always",
+};
+
 /** The built-in lenses as plain data, for the skills catalog. */
 export function builtinLenses(): { id: string; title: string; rubric: string }[] {
   return BUILTIN.map(({ id, title, rubric }) => ({ id, title, rubric }));

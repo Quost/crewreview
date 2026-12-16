@@ -25,19 +25,30 @@ export function skillBody(id: SkillId): string {
 
 /** The first paragraph of a rubric that isn't a heading, on one line. */
 function describeRubric(rubric: string): string {
-  for (const para of rubric.split(/\r?\n\s*\r?\n/)) {
-    const t = para.trim();
-    if (t && !t.startsWith("#")) return t.replace(/\s*\r?\n\s*/g, " ");
+  // Paragraphs are runs of non-blank lines, read line by line so a long run of spaces can't make it slow.
+  let para: string[] = [];
+  const done = () => {
+    const text = para.join(" ");
+    para = [];
+    return text && !text.startsWith("#") ? text : "";
+  };
+  for (const raw of rubric.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = raw.trim();
+    if (line) para.push(line);
+    else {
+      const text = done();
+      if (text) return text;
+    }
   }
-  return "";
+  return done();
 }
 
-/** Every built-in skill: the five from `skills/`, then one per built-in lens. */
-export function builtinSkills(): Skill[] {
+/** Every built-in skill: the five from `skills/`, then one per lens (the built-in ones unless `lenses` says what is in use). */
+export function builtinSkills(lenses: readonly { id: string; title: string; rubric: string; source?: "builtin" | "user" }[] = builtinLenses()): Skill[] {
   return [
     ...SKILLS.values(),
-    ...builtinLenses().map(
-      (l): Skill => ({ id: `lens-${l.id}`, title: l.title, description: describeRubric(l.rubric), kind: "lens", roles: ["review"], source: "builtin", body: l.rubric.trim() }),
+    ...lenses.map(
+      (l): Skill => ({ id: `lens-${l.id}`, title: l.title, description: describeRubric(l.rubric), kind: "lens", roles: ["review"], source: l.source ?? "builtin", body: l.rubric.trim() }),
     ),
   ];
 }

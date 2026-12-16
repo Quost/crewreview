@@ -32,6 +32,8 @@ import { QuotaBook } from "./quota.ts";
 import { saveToDownloads } from "./save-download.ts";
 import { createTechReport, type TechReportOptions, type TechReportResult } from "./tech-report.ts";
 import { builtinSkills } from "./skills.ts";
+import { duplicateLens, exportLens, importLens, listLenses, MAX_USER_LENSES, previewImport, removeLens, saveLens, type LensInput, type LensStoreError } from "./lens-files.ts";
+import { userLensDir } from "./lenses.ts";
 import { readStats } from "./stats.ts";
 import { SeatBook, seatSpec, type Role, type SeatSpec } from "./seats.ts";
 import { approveTask, cancelTask, createTask, listTasks, loadTask, runTask, saveTask, type TaskDeps, type TaskEvent, type TaskRecord } from "./tasks.ts";
@@ -108,7 +110,7 @@ export type CrewEvent =
   | { type: "status"; status: CrewStatus }
   /** One step of a live agent run (a tool, a status line, its start or end); messages aren't pushed, ask for them. */
   | { type: "agent-event"; id: string; event: AgentEvent }
-  | { type: "changed"; what: "inbox" | "repos" | "history" | "settings" | "harnesses" | "tasks" | "pulls" | "reviews" };
+  | { type: "changed"; what: "inbox" | "repos" | "history" | "settings" | "harnesses" | "tasks" | "pulls" | "reviews" | "lenses" };
 
 export interface CrewStatus {
   version: string;
@@ -565,8 +567,50 @@ export class CrewDaemon {
   }
 
   /** The skills catalog, and the ids a crew mode task uses. */
-  skills(): { skills: Skill[]; tasks: string[] } {
-    return { skills: builtinSkills(), tasks: [...TASK_SKILLS] };
+  async skills(): Promise<{ skills: Skill[]; tasks: string[] }> {
+    return { skills: builtinSkills((await listLenses(userLensDir(this.o.dirs))).lenses), tasks: [...TASK_SKILLS] };
+  }
+
+  // ---- lenses: the ones that come with Crewreview and the person's own (<config>/lenses) ----
+
+  /** Every lens in use, which of them the review runs, and the files that couldn't be read. */
+  async lenses() {
+    const { lenses, skipped } = await listLenses(userLensDir(this.o.dirs));
+    return { lenses, skipped, enabled: this.o.config.review.lenses, max: MAX_USER_LENSES, dir: userLensDir(this.o.dirs) };
+  }
+
+  /** Keeps a lens (or the person's version of a built-in one) and tells the pages. */
+  async saveLens(input: LensInput) {
+    const r = await saveLens(userLensDir(this.o.dirs), input);
+    if (!("error" in r)) this.emit({ type: "changed", what: "lenses" });
+    return r;
+  }
+
+  /** What an uploaded file would become; `confirm` writes it. */
+  async importLens(input: { text: string; fileName?: string; id?: string; confirm?: boolean }): Promise<Awaited<ReturnType<typeof previewImport>> | Awaited<ReturnType<typeof importLens>>> {
+    const dir = userLensDir(this.o.dirs);
+    const opts = { ...(input.fileName ? { fileName: input.fileName } : {}), ...(input.id ? { id: input.id } : {}) };
+    if (!input.confirm) return previewImport(dir, input.text, opts);
+    const r = await importLens(dir, input.text, opts);
+    if (!("error" in r)) this.emit({ type: "changed", what: "lenses" });
+    return r;
+  }
+
+  /** Removes a lens of the person's, or their version of a built-in one. */
+  async removeLens(id: string): Promise<{ removed: true; builtin: boolean } | { error: LensStoreError }> {
+    const r = await removeLens(userLensDir(this.o.dirs), id);
+    if (!("error" in r)) this.emit({ type: "changed", what: "lenses" });
+    return r;
+  }
+
+  exportLens(id: string) {
+    return exportLens(userLensDir(this.o.dirs), id);
+  }
+
+  async duplicateLens(from: string, to: string, title?: string) {
+    const r = await duplicateLens(userLensDir(this.o.dirs), from, to, title);
+    if (!("error" in r)) this.emit({ type: "changed", what: "lenses" });
+    return r;
   }
 
   async tasks(): Promise<TaskRecord[]> {
