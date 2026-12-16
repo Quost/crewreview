@@ -822,7 +822,7 @@
   "web.tasks.handoffBlocked": "Bloqueado: {blockers}",
   "web.tasks.skills": "Skills: {names}",
   "web.skills.title": "Skills",
-  "web.skills.intro": "Las instrucciones que sigue cada rol de agente, guardadas como archivos en packages/engine/skills/, más las lentes de revisión. De solo lectura por ahora.",
+  "web.skills.intro": "Las instrucciones que sigue cada rol de agente, guardadas como archivos en packages/engine/skills/, y las lentes de revisión. Los roles son de solo lectura; las lentes se leen y cambian en la página Lentes.",
   "web.skills.kind.role": "rol",
   "web.skills.kind.method": "método",
   "web.skills.kind.lens": "lente de revisión",
@@ -1669,5 +1669,6 @@
   "web.lenses.error.exists": "Ya existe una lente con ese id.",
   "web.lenses.error.not-found": "Esa lente ya no existe.",
   "web.lenses.error.too-many": "Has alcanzado el límite de lentes.",
-  "web.lenses.error.builtin-unchanged": "Es igual a la que viene con Crewreview, así que no se guardó nada."
+  "web.lenses.error.builtin-unchanged": "Es igual a la que viene con Crewreview, así que no se guardó nada.",
+  "web.lenses.openStudio": "Leer y editar lentes"
 }

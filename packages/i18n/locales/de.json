@@ -822,7 +822,7 @@
   "web.tasks.handoffBlocked": "Blockiert: {blockers}",
   "web.tasks.skills": "Skills: {names}",
   "web.skills.title": "Skills",
-  "web.skills.intro": "Die Anweisungen, denen jede Agentenrolle folgt, als Dateien in packages/engine/skills/ abgelegt, dazu die Review-Linsen. Vorerst nur lesbar.",
+  "web.skills.intro": "Die Anweisungen, denen jede Agentenrolle folgt, als Dateien in packages/engine/skills/, dazu die Review-Linsen. Rollen sind nur lesbar; Linsen werden auf der Seite Linsen gelesen und geändert.",
   "web.skills.kind.role": "Rolle",
   "web.skills.kind.method": "Methode",
   "web.skills.kind.lens": "Review-Linse",
@@ -1669,5 +1669,6 @@
   "web.lenses.error.exists": "Eine Linse mit dieser ID gibt es schon.",
   "web.lenses.error.not-found": "Diese Linse gibt es nicht mehr.",
   "web.lenses.error.too-many": "Du hast das Limit an Linsen erreicht.",
-  "web.lenses.error.builtin-unchanged": "Das entspricht der Linse von Crewreview, daher wurde nichts gespeichert."
+  "web.lenses.error.builtin-unchanged": "Das entspricht der Linse von Crewreview, daher wurde nichts gespeichert.",
+  "web.lenses.openStudio": "Linsen lesen und bearbeiten"
 }

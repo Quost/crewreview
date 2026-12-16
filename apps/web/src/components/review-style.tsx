@@ -24,6 +24,7 @@ import { UnsavedBadge, useUnsavedGuard } from "../guard.tsx";
 import { lensName, useT } from "../i18n.ts";
 import { Card, SectionHead } from "./card.tsx";
 import { Segmented, Toggle } from "./controls.tsx";
+import { Link } from "../router.tsx";
 import { Pill } from "./pill.tsx";
 import { ResetButton, ResetDialog, type ResetRow } from "./reset.tsx";
 import { ErrorState, Skeleton } from "./states.tsx";
@@ -221,6 +222,9 @@ export function StylePanel({ scope, goals, values, custom, onApply, onSet, error
             {all.map((l) => (
               <Toggle key={l} label={lensName(t, l)} checked={on.includes(l)} onChange={(x) => onSet(id, all.filter((y) => (y === l ? x : on.includes(y))))} describedBy={help(id)} />
             ))}
+            <Link to={{ page: "lenses" }} className="small">
+              {t.t("web.lenses.openStudio")}
+            </Link>
           </div>
         );
       }
