@@ -25,7 +25,7 @@ const walk = (d: string): string[] => readdirSync(d).flatMap((f) => {
   const p = join(d, f);
   return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(p) ? [p] : [];
 });
-const src = walk(new URL("../src", import.meta.url).pathname).map((f) => readFileSync(f, "utf8")).join("\n");
+const src = walk(join(import.meta.dir, "..", "src")).map((f) => readFileSync(f, "utf8")).join("\n");
 
 const leaves = (o: Record<string, unknown>, prefix = ""): string[] =>
   Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? leaves(v as Record<string, unknown>, `${prefix}${k}.`) : [`${prefix}${k}`]));
