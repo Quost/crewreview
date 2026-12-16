@@ -10,7 +10,7 @@ export * from "./tokens.ts";
 export * from "./orgs.ts";
 export { TtlCache, SIGNATURE_RULE_TTL_MS } from "./ttl.ts";
 export * from "./github-accounts.ts";
-export { githubHost, githubCiState } from "./github.ts";
+export { githubHost, githubCiState, supersededSuites } from "./github.ts";
 export { gitlabHost, gitlabCiState } from "./gitlab.ts";
 
 export function hostTransport(repo: RepoRef, token: string | undefined, userAgent = "crewreview"): Transport {

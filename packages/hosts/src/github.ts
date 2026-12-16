@@ -47,11 +47,30 @@ const THREADS = `query($owner:String!,$name:String!,$number:Int!,$after:String){
 const EVENT: Record<VerdictEvent, string> = { approve: "APPROVE", comment: "COMMENT", request_changes: "REQUEST_CHANGES" };
 
 /** Map check runs and legacy commit statuses to one CI state. */
-export function githubCiState(runs: any[], statuses: any[]): Checks {
+/**
+ * The check suites of GitHub Actions runs a newer run of the same workflow replaced on the same commit. A cancelled run
+ * leaves its jobs behind (a summary job that runs `if: always()` fails in seconds), and those aren't the commit's CI.
+ */
+export function supersededSuites(workflowRuns: any[]): Set<string> {
+  const newest = new Map<string, any>();
+  for (const w of workflowRuns) {
+    const key = String(w.workflow_id ?? w.name);
+    const cur = newest.get(key);
+    if (!cur || Date.parse(w.created_at) > Date.parse(cur.created_at) || (w.created_at === cur.created_at && Number(w.id) > Number(cur.id))) newest.set(key, w);
+  }
+  const out = new Set<string>();
+  for (const w of workflowRuns) {
+    if (w.check_suite_id !== undefined && newest.get(String(w.workflow_id ?? w.name)) !== w) out.add(String(w.check_suite_id));
+  }
+  return out;
+}
+
+export function githubCiState(runs: any[], statuses: any[], superseded: ReadonlySet<string> = new Set()): Checks {
   const failing: Checks["failing"] = [];
   let running = false;
   let any = false;
   for (const r of runs) {
+    if (r.check_suite?.id !== undefined && superseded.has(String(r.check_suite.id))) continue;
     any = true;
     if (r.status !== "completed") running = true;
     else if (["failure", "timed_out", "cancelled", "action_required", "startup_failure"].includes(r.conclusion)) {
@@ -180,7 +199,15 @@ export function githubHost(repo: RepoRef, t: Transport): HostAdapter {
     async getChecks(pr) {
       const runs = await t.request("GET", `${base}/commits/${pr.headSha}/check-runs`, { query: { per_page: 100 } });
       const status = await t.request("GET", `${base}/commits/${pr.headSha}/status`);
-      return githubCiState(runs.data?.check_runs ?? [], status.data?.statuses ?? []);
+      // Runs a newer one replaced: their leftover failures aren't this commit's CI. Unreadable: nothing is left out.
+      let superseded = new Set<string>();
+      try {
+        const wf = await t.request("GET", `${base}/actions/runs`, { query: { head_sha: pr.headSha, per_page: 100 } });
+        superseded = supersededSuites(wf.data?.workflow_runs ?? []);
+      } catch (e) {
+        if (!(e instanceof HostError)) throw e;
+      }
+      return githubCiState(runs.data?.check_runs ?? [], status.data?.statuses ?? [], superseded);
     },
 
     async postReview(pr, input): Promise<PostResult> {
