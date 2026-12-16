@@ -122,7 +122,8 @@ describe("lean review", () => {
     expect(nits.r.findings).toHaveLength(1);
     // Unverified: never an approval, even when the policy would allow one.
     expect(nits.r.verdict.event).toBe("comment");
-    expect(nits.r.verdict.reasons).toContain("verifier-missing");
+    expect(nits.r.verdict.reasons).toContain("verifier-skipped");
+    expect(nits.r.verdict.reasons).not.toContain("verifier-missing");
   }, 60_000);
 
   test("a finding that says its author didn't look is dropped by code and counted as no evidence", async () => {

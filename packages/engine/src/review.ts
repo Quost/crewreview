@@ -479,10 +479,11 @@ export async function runReview(o: ReviewOptions, version: string): Promise<Revi
     changedLines: ctx.changedLines,
     maxChangedLines: o.policy.approveMaxChangedLines,
     verifierRan: verifier.ran,
+    verifierSkipped: verifier.skipped,
     partial: o.partial,
   });
   const verdict = decideVerdict(
-    { findings: [...findings, ...repeated], lenses: results, ci: o.target.ci, changedLines: ctx.changedLines, verifierRan: verifier.ran, partial: o.partial, trust, deltaOnly: focusDelta },
+    { findings: [...findings, ...repeated], lenses: results, ci: o.target.ci, changedLines: ctx.changedLines, verifierRan: verifier.ran, verifierSkipped: verifier.skipped, partial: o.partial, trust, deltaOnly: focusDelta },
     o.policy,
   );
 
