@@ -12,6 +12,7 @@ export const ROUTES = {
   stats: {},
   repos: { param: true },
   team: {},
+  lenses: { param: true },
   limits: {},
   account: {},
 } as const satisfies Record<string, { param?: true }>;

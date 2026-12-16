@@ -125,11 +125,12 @@ export const INVALIDATES: Readonly<Record<string, readonly string[]>> = {
   inbox: ["/api/inbox"],
   history: ["/api/history", "/api/stats"],
   repos: ["/api/repos", "/api/pulls", "/api/reviews", "/api/stats", "/api/hosts"],
-  settings: ["/api/settings", "/api/limits", "/api/reviews", "/api/team"],
+  settings: ["/api/settings", "/api/limits", "/api/reviews", "/api/team", "/api/lenses"],
   harnesses: ["/api/harnesses", "/api/limits", "/api/team"],
   tasks: ["/api/tasks"],
   pulls: ["/api/pulls", "/api/reviews"],
   reviews: ["/api/reviews"],
+  lenses: ["/api/lenses", "/api/skills"],
 };
 
 /** The prefixes a `changed` event invalidates; an unknown one (a newer daemon) invalidates everything. */

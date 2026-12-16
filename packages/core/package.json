@@ -16,7 +16,8 @@
     "./labels": "./src/labels.ts",
     "./review-request": "./src/review-request.ts",
     "./draft": "./src/draft.ts",
-    "./feedback": "./src/feedback.ts"
+    "./feedback": "./src/feedback.ts",
+    "./lens-groups": "./src/lens-groups.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

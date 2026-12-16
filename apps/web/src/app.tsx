@@ -12,6 +12,7 @@ import { createTranslator, I18n, initialLocale, LANGUAGE_NAMES, LOCALES, saveLoc
 import { AccountPage } from "./pages/account.tsx";
 import { HistoryPage } from "./pages/history.tsx";
 import { InboxPage } from "./pages/inbox.tsx";
+import { LensesPage } from "./pages/lenses.tsx";
 import { LimitsPage } from "./pages/limits.tsx";
 import { NowPage } from "./pages/now.tsx";
 import { PullsPage } from "./pages/pulls.tsx";
@@ -42,6 +43,7 @@ const PAGE: Record<Page, (shell: Shell) => ReactNode> = {
   stats: () => <StatsPage />,
   repos: () => <ReposPage />,
   team: () => <TeamPage />,
+  lenses: () => <LensesPage />,
   limits: () => <LimitsPage />,
   account: () => <AccountPage />,
 };
@@ -173,6 +175,7 @@ function Nav({ page, repoCount }: { page: Page; repoCount?: number }) {
     { id: "stats", label: t.t("web.nav.stats") },
     { id: "repos", label: t.t("web.nav.repos") },
     { id: "team", label: t.t("web.nav.team") },
+    { id: "lenses", label: t.t("web.nav.lenses") },
     { id: "limits", label: t.t("web.nav.limits") },
     ...(page === "account" ? [{ id: "account" as const, label: t.t("web.account.title") }] : []),
   ];

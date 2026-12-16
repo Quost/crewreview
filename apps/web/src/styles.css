@@ -1786,3 +1786,14 @@ tr.on > td {
     transform: translateY(6px);
   }
 }
+
+/* Lenses page */
+.split { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.row.between { justify-content: space-between; align-items: center; gap: 8px; }
+.lens-text h3, .lens-text h4 { margin: 14px 0 6px; }
+.lens-text p, .lens-text li { line-height: 1.5; }
+.lens-text pre, pre.diff { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-add { background: color-mix(in srgb, var(--ok, #2a7) 18%, transparent); }
+.diff-del { background: color-mix(in srgb, var(--bad, #c33) 18%, transparent); }
