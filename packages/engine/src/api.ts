@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { isResetScope, LENS_MAX_CHARS, CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
+import { ATTEND_AUTHORS, isResetScope, LENS_MAX_CHARS, CI_REQUIREMENTS, CONFLICT_POLICIES, contextRadius, hasEdits, isFeedbackValue, LabelOverridesSchema, parseReviewEdits, REQUEST_SELF, RE_REVIEW_WHO, REVIEW_PROFILES, REVIEW_TRIGGERS, SEVERITY_STYLES, parseStatsDays } from "@crewreview/core";
 import type { CrewDaemon, CrewEvent } from "./crew.ts";
 import { RepoTuneSchema, REVIEW_MODES, type RepoTune } from "./repos.ts";
 
@@ -140,7 +140,7 @@ export async function startApi(o: ApiOptions): Promise<ApiInfo & { stop(): Promi
       const pick = <T extends string>(v: unknown, list: readonly T[]) => (list.includes(v as T) ? (v as T) : undefined);
       const review = { mode: pick(b.review?.mode, REVIEW_MODES), authors: pick(b.review?.authors, ["others", "all", "mine"] as const), reviewDrafts: flagOf(b.review?.reviewDrafts), reviewBots: flagOf(b.review?.reviewBots), baseBranches: branches(b.review?.baseBranches) };
       const flag = flagOf;
-      const attend = { mode: pick(b.attend?.mode, REVIEW_MODES), fromCrew: flag(b.attend?.fromCrew), conflicts: flag(b.attend?.conflicts), ci: flag(b.attend?.ci), protectedFiles: pick(b.attend?.protectedFiles, ["approve", "auto"] as const), decide: pick(b.attend?.decide, ["ask", "own"] as const), autonomy: pick(b.attend?.autonomy, ["standard", "full"] as const), reReview: flag(b.attend?.reReview), reReviewWho: pick(b.attend?.reReviewWho, RE_REVIEW_WHO) };
+      const attend = { mode: pick(b.attend?.mode, REVIEW_MODES), authors: pick(b.attend?.authors, ATTEND_AUTHORS), fromCrew: flag(b.attend?.fromCrew), conflicts: flag(b.attend?.conflicts), ci: flag(b.attend?.ci), protectedFiles: pick(b.attend?.protectedFiles, ["approve", "auto"] as const), decide: pick(b.attend?.decide, ["ask", "own"] as const), autonomy: pick(b.attend?.autonomy, ["standard", "full"] as const), reReview: flag(b.attend?.reReview), reReviewWho: pick(b.attend?.reReviewWho, RE_REVIEW_WHO) };
       const clean = <T extends object>(x: T) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) as Partial<T>;
       // A review account is checked before it's saved: its token is found and it isn't you. "" goes back to you.
       let account: string | null | undefined;

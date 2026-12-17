@@ -382,7 +382,7 @@
   "web.authors.others": "von anderen",
   "web.authors.all": "von allen",
   "web.authors.mine": "meine",
-  "web.repos.attend": "Prüfungen auf meinen Pull Requests beantworten",
+  "web.repos.attend": "Prüfungen beantworten",
   "web.repos.attendHint": "Der Assistent behebt, antwortet und löst. Nur wer pushen darf, steuert ihn; sensible Dateien warten immer auf dich.",
   "web.repos.polish": "Polish-Schleife",
   "web.repos.polishHint": "Behebt auch, was der Crewreview-Prüfer gefunden hat, bis zu {rounds} Runden.",
@@ -1739,5 +1739,11 @@
   "web.unproven.mark": "Läuft ohne Nachweis",
   "web.unproven.markHint": "Du hast diesem Agenten erlaubt zu reviewen, obwohl er den Nur-Lesen-Nachweis nicht bestanden hat.",
   "web.unproven.revoke": "Wieder sperren",
-  "harness.unprovenWarning": "Achtung: {name} hat den Nur-Lesen-Nachweis von Crewreview nicht bestanden. Es läuft, weil du es erlaubt hast (harness.unproven)."
+  "harness.unprovenWarning": "Achtung: {name} hat den Nur-Lesen-Nachweis von Crewreview nicht bestanden. Es läuft, weil du es erlaubt hast (harness.unproven).",
+  "cli.opt.attendAuthors": "Wessen Pull Requests der Attendant beantwortet: mine, all oder others. Der eines Kollegen wartet immer im Posteingang auf dich und braucht Push-Rechte. Standard: mine.",
+  "web.repos.attendAuthors": "Welche Pull Requests",
+  "web.repos.attendAuthorsHint": "Meine: nur deine Pull Requests. Alle oder nur Kollegen: auch deren, wenn du in dieses Repository pushen darfst. Bei einem Pull Request eines Kollegen pusht oder antwortet der Attendant nie von selbst: was er vorbereitet, wartet im Posteingang auf dich, egal was der Modus oben sagt.",
+  "web.attendAuthors.mine": "meine Pull Requests",
+  "web.attendAuthors.all": "die von allen",
+  "web.attendAuthors.others": "nur die von Kollegen"
 }

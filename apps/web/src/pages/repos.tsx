@@ -256,6 +256,18 @@ export function ReposPage() {
             </div>
             <div className="setting">
               <div>
+                <strong>{t.t("web.repos.attendAuthors")}</strong>
+                <p className="muted small">{t.t("web.repos.attendAuthorsHint")}</p>
+              </div>
+              <Segmented
+                label={t.t("web.repos.attendAuthors")}
+                value={r.attend.authors ?? "mine"}
+                options={(["mine", "all", "others"] as const).map((a) => ({ value: a, label: t.t(`web.attendAuthors.${a}`) }))}
+                onChange={(authors) => patch(r.id, { attend: { authors } })}
+              />
+            </div>
+            <div className="setting">
+              <div>
                 <strong>{t.t("web.repos.polish")}</strong>
                 <p className="muted small">{t.t("web.repos.polishHint", { rounds: r.attend.maxPolishRounds })}</p>
               </div>

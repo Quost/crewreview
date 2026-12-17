@@ -10,6 +10,8 @@ export interface RepoArgs {
   lang?: string;
   id?: string;
   attend?: string;
+  /** Whose pull requests the attendant answers: mine (default), all, or others. */
+  attendAuthors?: string;
   polish?: string;
   include?: string;
   exclude?: string;
@@ -31,6 +33,7 @@ const onOff = (v: string | undefined, current: boolean) => (v === undefined ? cu
 const patterns = (v: string | undefined) => (v === undefined ? undefined : v.split(",").map((p) => p.trim()).filter(Boolean));
 
 const AUTHORS = ["others", "all", "mine"] as const;
+const ATTEND_AUTHORS = ["mine", "all", "others"] as const;
 
 /**
  * `--account`: post this repository's reviews as another account, checked before it's saved. "none" goes back to
@@ -69,6 +72,7 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
   const bad =
     check(c, "--mode", a.mode, REVIEW_MODES) ??
     check(c, "--authors", a.authors, AUTHORS) ??
+    check(c, "--attend-authors", a.attendAuthors, ATTEND_AUTHORS) ??
     check(c, "--kind", a.kind, ["github", "gitlab"]) ??
     check(c, "--attend", a.attend, REVIEW_MODES) ??
     check(c, "--polish", a.polish, ["on", "off"]) ??
@@ -109,7 +113,7 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
         include: patterns(a.include),
         exclude: patterns(a.exclude),
         review: { mode: (a.mode as RepoEntry["review"]["mode"]) ?? "inbox", authors: (a.authors as RepoEntry["review"]["authors"]) ?? "others", commentLanguage: a.lang },
-        attend: { mode: (a.attend as RepoEntry["attend"]["mode"]) ?? "off", fromCrew: a.polish === "on", conflicts: a.conflicts === "on", ci: a.ci === "on" },
+        attend: { mode: (a.attend as RepoEntry["attend"]["mode"]) ?? "off", authors: (a.attendAuthors as RepoEntry["attend"]["authors"] | undefined) ?? "mine", fromCrew: a.polish === "on", conflicts: a.conflicts === "on", ci: a.ci === "on" },
       },
     });
     if ("error" in p) {
@@ -188,6 +192,7 @@ export async function repo(c: Ctx, sub: string | undefined, rest: string[], a: R
     attend: {
       ...e.attend,
       mode: (a.attend as RepoEntry["attend"]["mode"]) ?? e.attend.mode,
+      authors: (a.attendAuthors as RepoEntry["attend"]["authors"] | undefined) ?? e.attend.authors,
       fromCrew: a.polish === undefined ? e.attend.fromCrew : a.polish === "on",
       conflicts: onOff(a.conflicts, e.attend.conflicts),
       ci: onOff(a.ci, e.attend.ci),

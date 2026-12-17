@@ -4,6 +4,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Added
+
+- **Answer reviews on a colleague's pull request, if you choose to.** `attend.authors` (`mine`, `all` or `others`) was
+  in the settings file but only partly wired: the daemon skipped every pull request that wasn't yours. It works now, and
+  you set it with `crewreview repo set <id> --attend-authors all` or in the repository's settings in the dashboard.
+  It is off by default. On a colleague's pull request the attendant needs your push rights on the repository, and it
+  never pushes or replies by itself: what it prepares waits in the inbox for you, even when the mode is `auto`. Auto-merge
+  still only touches your own. A pull request from a fork is still left alone.
+
 ## 0.39.0 — 2026-12-16
 
 ### Added

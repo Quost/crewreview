@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_RULES, Limiter, handsOff, orderWork, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
+import { DEFAULT_RULES, isServed, Limiter, handsOff, orderWork, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
 import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolveToken, type HostAdapter } from "@crewreview/hosts";
 import { posterFor } from "./account.ts";
 import { defaultConcurrency, type Config } from "./config.ts";
@@ -145,7 +145,8 @@ export async function runCycle(
       const held = new Set<number>();
       for (const pr of orderWork(open, d.config.schedule.order, (p) => ({ pr: p, repo: repo.id, opened: when(p.createdAt ?? "", p.number), updated: when(p.updatedAt, 0) }))) {
         if (attended >= d.config.attend.maxPerCycle || d.signal?.aborted) break;
-        if (pr.author.toLowerCase() !== me || pr.draft) continue;
+        // Whose pull requests (attend.authors): yours by default; a colleague's too when the repository asks for it.
+        if (pr.draft || !isServed(repo.attend.authors, pr.author.toLowerCase() === me)) continue;
         // Marked by you, or carrying the skip label: the crew doesn't answer it and doesn't auto-merge it. What it
         // had turned on in the host's auto-merge goes off again. It doesn't hold the pull requests above it.
         const off = handsOff({ marked: d.store.handsOff(repo.id, pr.number), labels: pr.labels, skipLabels: repo.attend.skipLabels });
@@ -169,7 +170,7 @@ export async function runCycle(
           held.add(pr.number);
           continue;
         }
-        const opts = parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha }, authors: repo.attend.authors } : {};
+        const opts = { ...(parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha } } : {}), authors: repo.attend.authors };
         const outcome = await attendPullRequest({ ...(d as AttendDeps), onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, target, pr.number, repo.attend.mode === "auto" ? "auto" : "inbox", opts);
         try {
           // Still on the branch of a pull request below, even one merged since: not the bottom of a stack yet.

@@ -51,3 +51,4 @@ export * from "./lens-store.ts";
 export * from "./factory-reset.ts";
 export * from "./post-shape.ts";
 export * from "./unproven.ts";
+export * from "./attend-scope.ts";

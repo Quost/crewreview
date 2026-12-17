@@ -163,7 +163,7 @@ export interface Repo {
     requestSelf?: RequestSelf;
     commentLanguage?: string;
   };
-  attend: { reReview: boolean; reReviewWho: ReReviewWho; mode: "off" | "inbox" | "auto"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
+  attend: { reReview: boolean; reReviewWho: ReReviewWho; mode: "off" | "inbox" | "auto"; authors: "mine" | "all" | "others"; fromCrew: boolean; maxPolishRounds: number; stackInOrder: boolean; validate: string[]; conflicts: boolean; ci: boolean; maxCiRounds: number; autoMerge?: "off" | "squash" | "merge" | "rebase"; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full" };
 }
 
 /** A crew mode task, as the daemon keeps it (tasks/<id>/state.json). */
@@ -545,7 +545,7 @@ export interface Defaults {
   /** A repository's own values (the rest follows the global ones). */
   repo: {
     review: { mode: "off" | "inbox" | "auto"; authors: "others" | "all" | "mine"; reviewDrafts: boolean; reviewBots: boolean; baseBranches: string[] };
-    attend: { mode: "off" | "inbox" | "auto"; fromCrew: boolean; conflicts: boolean; ci: boolean; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full"; reReview: boolean; reReviewWho: "commented" | "all" };
+    attend: { mode: "off" | "inbox" | "auto"; authors: "mine" | "all" | "others"; fromCrew: boolean; conflicts: boolean; ci: boolean; protectedFiles: "approve" | "auto"; decide: "ask" | "own"; autonomy: "standard" | "full"; reReview: boolean; reReviewWho: "commented" | "all" };
   };
 }
 

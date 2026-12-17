@@ -100,6 +100,12 @@ describe("local API", () => {
     // The answer side: who is asked to look again.
     await set({}, { reReviewWho: "all", reReview: false });
     expect((await now()).attend).toMatchObject({ reReviewWho: "all", reReview: false });
+    // Whose pull requests it answers: yours by default, a colleague's only when set, and a bad value is ignored.
+    expect((await now()).attend.authors).toBe("mine");
+    await set({}, { authors: "all" });
+    expect((await now()).attend.authors).toBe("all");
+    await set({}, { authors: "everybody" });
+    expect((await now()).attend.authors).toBe("all");
     await saveRepos(reposFile(dirs), []);
   });
 

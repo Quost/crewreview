@@ -382,7 +382,7 @@
   "web.authors.others": "dos outros",
   "web.authors.all": "de todos",
   "web.authors.mine": "os meus",
-  "web.repos.attend": "Atender reviews nos meus pull requests",
+  "web.repos.attend": "Atender reviews",
   "web.repos.attendHint": "O atendente corrige, responde e resolve. Só quem tem permissão de push o comanda; arquivos sensíveis sempre esperam por você.",
   "web.repos.polish": "Ciclo de polimento",
   "web.repos.polishHint": "Corrige também o que o revisor do próprio Crewreview achou, até {rounds} rodadas.",
@@ -1739,5 +1739,11 @@
   "web.unproven.mark": "Roda sem prova",
   "web.unproven.markHint": "Você permitiu que este agente revise mesmo sem ter passado na prova de somente leitura.",
   "web.unproven.revoke": "Bloquear de novo",
-  "harness.unprovenWarning": "Atenção: {name} não passou na prova de somente leitura do Crewreview. Ele roda porque você permitiu (harness.unproven)."
+  "harness.unprovenWarning": "Atenção: {name} não passou na prova de somente leitura do Crewreview. Ele roda porque você permitiu (harness.unproven).",
+  "cli.opt.attendAuthors": "De quem o atendente responde os pull requests: mine, all ou others. O de um colega sempre espera por você na caixa de entrada e exige permissão de push. Padrão: mine.",
+  "web.repos.attendAuthors": "De quais pull requests",
+  "web.repos.attendAuthorsHint": "Meus: só os seus pull requests. De todos ou só dos colegas: também os deles, se você puder fazer push neste repositório. Num pull request de colega, o atendente nunca faz push nem responde sozinho: o que ele prepara espera por você na caixa de entrada, seja qual for o modo acima.",
+  "web.attendAuthors.mine": "meus pull requests",
+  "web.attendAuthors.all": "de todos",
+  "web.attendAuthors.others": "só dos colegas"
 }
