@@ -261,6 +261,7 @@
   "attend.reReview": "Asked the reviewers to look again.",
   "attend.stale": "Answer {id} is out of date: the branch moved. It will be redone.",
   "attend.failed": "{repo}#{number}: the attendant failed: {error}",
+  "attend.hostSlow": "{repo}#{number}: GitHub asked to slow down; posting again from {time}. Nothing was lost.",
   "decision.fixed": "fixed",
   "decision.replied": "replied",
   "decision.declined": "declined",

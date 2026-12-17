@@ -4,6 +4,16 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **Crewreview slows down when GitHub asks it to.** GitHub limits how much an account may write in a short time, on
+  top of the hourly quota. When a round answered several pull requests at once, replies came back as `422 Validation
+  Failed` (`abuse`), were read as an ordinary failure, and were tried again at the next check, which kept the account
+  blocked. Now an account's writes go out one at a time, a second apart. When the host says to slow down (a 422 with
+  `abuse`, a 403 or 429 that names a secondary limit, or a `Retry-After`), every write of that account pauses for a
+  minute, then twice as long each time up to half an hour, or as long as `Retry-After` says. Reads go on. The log says
+  when posting resumes, and no comment loses an attempt meanwhile.
+
 ## 0.40.1 — 2026-12-17
 
 ### Fixed

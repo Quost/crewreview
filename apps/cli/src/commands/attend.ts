@@ -47,8 +47,11 @@ export function attendText(c: Ctx, repo: string, number: number, o: AttendOutcom
     }
     case "stale":
       return st.yellow(t.t("attend.stale", { id: `f${o.attendId}` }));
-    case "failed":
+    case "failed": {
+      const slow = /^rate-limit:(\d*):/.exec(o.error);
+      if (slow) return st.yellow(t.t("attend.hostSlow", { repo, number, time: slow[1] ? new Date(Number(slow[1])).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "?" }));
       return st.red(t.t("attend.failed", { repo, number, error: o.error.split("\n")[0]!.slice(0, 300) }));
+    }
     case "cancelled":
       return st.yellow(t.t("job.cancelled", { repo, number }));
     case "harness":

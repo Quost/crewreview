@@ -59,6 +59,8 @@ export function describe(t: Translator, e: any): { text: string; tone: "neutral"
       if (o.kind === "stale") return { text: t.t("attend.stale", { id: `f${o.attendId}` }), tone: "warn" };
       if (o.kind === "harness") return harnessLine(t, e, o.error);
       if (o.kind === "cancelled") return { text: t.t("job.cancelled", ref(e)), tone: "warn" };
+      const slow = /^rate-limit:(\d*):/.exec(String(o.error ?? ""));
+      if (slow) return { text: t.t("attend.hostSlow", { ...ref(e), time: slow[1] ? new Date(Number(slow[1])).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "?" }), tone: "warn" };
       return { text: t.t("attend.failed", { ...ref(e), error: String(o.error ?? "").split("\n")[0]!.slice(0, 200) }), tone: "bad" };
     }
     case "auto-merge": {

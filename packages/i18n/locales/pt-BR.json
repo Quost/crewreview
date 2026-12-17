@@ -261,6 +261,7 @@
   "attend.reReview": "Pedi aos revisores que olhem de novo.",
   "attend.stale": "A resposta {id} ficou desatualizada: a branch mudou. Ela será refeita.",
   "attend.failed": "{repo}#{number}: o atendente falhou: {error}",
+  "attend.hostSlow": "{repo}#{number}: o GitHub pediu para ir mais devagar; volto a publicar a partir das {time}. Nada se perdeu.",
   "decision.fixed": "corrigido",
   "decision.replied": "respondido",
   "decision.declined": "recusado",

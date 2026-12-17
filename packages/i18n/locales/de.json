@@ -261,6 +261,7 @@
   "attend.reReview": "Die Prüfer wurden gebeten, erneut zu schauen.",
   "attend.stale": "Antwort {id} ist veraltet: Der Branch hat sich bewegt. Sie wird neu erstellt.",
   "attend.failed": "{repo}#{number}: Der Assistent ist fehlgeschlagen: {error}",
+  "attend.hostSlow": "{repo}#{number}: GitHub hat um langsameres Tempo gebeten; ab {time} wird wieder gepostet. Nichts ging verloren.",
   "decision.fixed": "behoben",
   "decision.replied": "beantwortet",
   "decision.declined": "abgelehnt",
