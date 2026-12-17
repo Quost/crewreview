@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.40.2 — 2026-12-17
+
 ### Fixed
 
 - **Crewreview slows down when GitHub asks it to.** GitHub limits how much an account may write in a short time, on
@@ -15,6 +17,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   when posting resumes, and no comment loses an attempt meanwhile.
 
 ## 0.40.1 — 2026-12-17
+
+_Tagged, but its release was never published (the macOS signing job got no runner). Everything in it ships in 0.40.2._
 
 ### Fixed
 
