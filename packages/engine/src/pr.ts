@@ -52,6 +52,8 @@ export interface PrDeps {
    * the activity says each once (the daemon keeps one).
    */
   skipsSaid?: Map<string, string>;
+  /** When each pull request of a stack started waiting for the one below it ("repo#number" → ms), kept between cycles. */
+  stackWaits?: Map<string, number>;
 }
 
 export interface JobRef {

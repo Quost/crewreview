@@ -20,7 +20,11 @@ export function attendText(c: Ctx, repo: string, number: number, o: AttendOutcom
             ? t.t("attend.settling", { repo, number })
             : o.reason === "busy"
               ? t.t("attend.busy", { repo, number })
-              : t.t("attend.notYours", { repo, number }),
+              : o.reason === "stack"
+                ? t.t("attend.stack", { repo, number, on: o.on ?? "?" })
+                : o.reason === "no-push"
+                  ? t.t("attend.noPush", { repo, number })
+                  : t.t("attend.notYours", { repo, number }),
       );
     case "pending": {
       const line = t.t("attend.pending", { repo, number, id: `f${o.attendId}`, fixed: o.fixed, replies: o.replies }) + (o.title ? ` ${t.t("attend.titleWillChange", { title: o.title })}` : "") + leftText(t, o.left);

@@ -1745,5 +1745,9 @@
   "web.repos.attendAuthorsHint": "Mine: only your pull requests. Everyone's or colleagues': also theirs, if you can push to this repository. On a colleague's pull request the attendant never pushes or replies by itself: what it prepares waits in the inbox for you, whatever the mode above says.",
   "web.attendAuthors.mine": "my pull requests",
   "web.attendAuthors.all": "everyone's",
-  "web.attendAuthors.others": "colleagues' only"
+  "web.attendAuthors.others": "colleagues' only",
+  "attend.stack": "{repo}#{number}: waits for #{on}, below it in the stack, which still has work. It is answered anyway once the patience in the settings has passed.",
+  "attend.noPush": "{repo}#{number}: you can't push to this repository, so a colleague's pull request isn't answered.",
+  "web.settings.stackPatience": "Wait for the pull request below in a stack",
+  "web.settings.help.stackPatience": "In a stack, the pull request below goes first and the ones on top wait while it still has work. If the one below never stops (each push brings a new review and a new CI run), the ones on top would wait for good with reviews piling up. After this long they are answered anyway, and the wait starts over. Default 20m."
 }

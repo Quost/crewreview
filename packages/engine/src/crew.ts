@@ -264,6 +264,7 @@ export function settingValues(c: Config): Record<EditableKey, unknown> {
     "task.maxReviewRounds": c.task.maxReviewRounds,
     "updates.auto": c.updates.auto,
     "attend.quiet": durationText(c.attend.quiet),
+    "attend.stackPatience": durationText(c.attend.stackPatience),
     "attend.maxPerCycle": c.attend.maxPerCycle,
     "harness.default": c.harness.default,
     "harness.verifier": c.harness.verifier ?? null,
@@ -298,6 +299,7 @@ export class CrewDaemon {
 
   private seatBook?: { config: Config; book: SeatBook };
   private readonly skipsSaid = new Map<string, string>();
+  private readonly stackWaits = new Map<string, number>();
   /** The reviews and answers running, so one can be cancelled by itself. */
   readonly control = new JobControl();
 
@@ -416,7 +418,7 @@ export class CrewDaemon {
 
   private deps(signal?: AbortSignal): AttendDeps {
     const { dirs, config, store, conformance, registry, version, ui, signing } = this.o;
-    return { dirs, config, store, conformance, registry, version, ui, signing, signal, quota: this.quota, seats: this.seats, skipsSaid: this.skipsSaid, control: this.control, onJobEvent: (job, e) => this.onJobEvent(job, e) };
+    return { dirs, config, store, conformance, registry, version, ui, signing, signal, quota: this.quota, seats: this.seats, skipsSaid: this.skipsSaid, stackWaits: this.stackWaits, control: this.control, onJobEvent: (job, e) => this.onJobEvent(job, e) };
   }
 
   /**

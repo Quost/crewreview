@@ -81,6 +81,7 @@ function sectionsOf(t: Translator, askNote: string): { id: string; title: string
         { key: "harness.default", kind: "harness", label: t.t("web.settings.reviewer"), help: t.t("web.settings.help.reviewer") },
         { key: "harness.verifier", kind: "harness?", label: t.t("web.settings.verifier"), help: t.t("web.settings.help.verifier") },
         { key: "attend.quiet", kind: "duration", label: t.t("web.settings.quiet"), help: t.t("web.settings.help.quiet") },
+        { key: "attend.stackPatience", kind: "duration", label: t.t("web.settings.stackPatience"), help: t.t("web.settings.help.stackPatience") },
         { key: "review.policy.allowApprove", kind: "flag", label: t.t("web.limits.approve"), help: t.t("web.settings.help.approve") },
         { key: "review.policy.requireTrusted", kind: "flag", label: t.t("web.settings.requireTrusted"), help: t.t("web.settings.help.requireTrusted") },
         { key: "review.policy.requireVerifier", kind: "flag", label: t.t("web.settings.requireVerifier"), help: t.t("web.settings.help.requireVerifier") },

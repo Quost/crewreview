@@ -1745,5 +1745,9 @@
   "web.repos.attendAuthorsHint": "Míos: solo tus pull requests. De todos o solo de colegas: también los suyos, si puedes hacer push en este repositorio. En el pull request de un colega, el asistente nunca hace push ni responde por sí solo: lo que prepara espera en la bandeja, diga lo que diga el modo de arriba.",
   "web.attendAuthors.mine": "mis pull requests",
   "web.attendAuthors.all": "los de todos",
-  "web.attendAuthors.others": "solo los de colegas"
+  "web.attendAuthors.others": "solo los de colegas",
+  "attend.stack": "{repo}#{number}: espera al #{on}, debajo de él en la pila, que aún tiene trabajo. Se atiende igualmente cuando pase la paciencia de los ajustes.",
+  "attend.noPush": "{repo}#{number}: no puedes hacer push en este repositorio, así que el pull request de un colega no se atiende.",
+  "web.settings.stackPatience": "Espera al pull request de abajo en una pila",
+  "web.settings.help.stackPatience": "En una pila, el pull request de abajo va primero y los de arriba esperan mientras tenga trabajo. Si el de abajo no para nunca (cada push trae una revisión y un CI nuevos), los de arriba esperarían para siempre, con revisiones acumulándose. Pasado este tiempo se atienden igualmente y la espera vuelve a empezar. Por defecto 20m."
 }

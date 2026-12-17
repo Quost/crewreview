@@ -1745,5 +1745,9 @@
   "web.repos.attendAuthorsHint": "Meine: nur deine Pull Requests. Alle oder nur Kollegen: auch deren, wenn du in dieses Repository pushen darfst. Bei einem Pull Request eines Kollegen pusht oder antwortet der Attendant nie von selbst: was er vorbereitet, wartet im Posteingang auf dich, egal was der Modus oben sagt.",
   "web.attendAuthors.mine": "meine Pull Requests",
   "web.attendAuthors.all": "die von allen",
-  "web.attendAuthors.others": "nur die von Kollegen"
+  "web.attendAuthors.others": "nur die von Kollegen",
+  "attend.stack": "{repo}#{number}: wartet auf #{on}, das im Stapel darunter liegt und noch Arbeit hat. Es wird trotzdem beantwortet, sobald die Geduld aus den Einstellungen abgelaufen ist.",
+  "attend.noPush": "{repo}#{number}: du darfst in dieses Repository nicht pushen, daher wird der Pull Request eines Kollegen nicht beantwortet.",
+  "web.settings.stackPatience": "Warten auf den Pull Request darunter im Stapel",
+  "web.settings.help.stackPatience": "In einem Stapel kommt der untere Pull Request zuerst, die oberen warten, solange er noch Arbeit hat. Hört der untere nie auf (jeder Push bringt ein neues Review und einen neuen CI-Lauf), würden die oberen ewig warten, während sich Reviews stauen. Nach dieser Zeit werden sie trotzdem beantwortet und das Warten beginnt von vorn. Standard 20m."
 }

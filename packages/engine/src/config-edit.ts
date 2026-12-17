@@ -53,6 +53,7 @@ export const EDITABLE = {
   "review.threads.major": "limit?",
   "review.threads.minor": "limit?",
   "attend.quiet": "duration",
+  "attend.stackPatience": "duration",
   "attend.maxPerCycle": "count",
   "harness.default": "name",
   "harness.verifier": "name?",
