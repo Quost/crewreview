@@ -211,12 +211,30 @@ export function syncItem(plan: Extract<SyncPlan, { kind: "merge" }>, s: { headSh
   return { key, kind: "conflict", author: "", text, createdAt: "", fromCrew: false };
 }
 
+/** How long a pull request waits for the one below it, by default, before it is answered anyway. */
+export const DEFAULT_STACK_PATIENCE = 20 * 60_000;
+
+/**
+ * Whether a pull request in a stack keeps waiting for the one below it. The one below leads: while it has work in
+ * flight, the ones above wait, so a push there doesn't land under them. But a pull request below that is always busy
+ * (a reviewer answering each round, CI, another round) would keep the ones above waiting for good, with reviews
+ * piling up on them. So the wait has a limit: `since` is when it started waiting (undefined: not waiting), and once
+ * `patience` has passed it is answered anyway, and the wait starts over. Pure: the caller keeps `since`.
+ */
+export function stackWait(i: { parentHolds: boolean; since: number | undefined; now: number; patience: number }): { wait: boolean; since: number | undefined } {
+  if (!i.parentHolds) return { wait: false, since: undefined };
+  const since = i.since ?? i.now;
+  // Patience spent: it goes now, and the next wait starts from zero.
+  if (i.now - since >= i.patience) return { wait: false, since: undefined };
+  return { wait: true, since };
+}
+
 /** What happened to a pull request in a stack when the crew attended it, and what is still open on it. */
 export interface StackStanding {
   /** The attendant's answer: what it did, or why it didn't. */
   outcome:
     | { kind: "nothing"; blocked?: number }
-    | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "no-push" | "busy" }
+    | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "no-push" | "stack" | "busy"; on?: number }
     | { kind: "pending" }
     | { kind: "done"; commit?: string; replies: number; unresolved: number }
     | { kind: "stale" }

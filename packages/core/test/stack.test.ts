@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { behindService, linkSpent, shouldLinkCommand, holdsStack, stackChains, stackOrder, stackPlaces, stackParents, syncItem, syncPlan, type StackPr, type StackStanding } from "../src/index.ts";
+import { stackWait, behindService, linkSpent, shouldLinkCommand, holdsStack, stackChains, stackOrder, stackPlaces, stackParents, syncItem, syncPlan, type StackPr, type StackStanding } from "../src/index.ts";
 
 const pr = (number: number, headRef: string, baseRef: string, fromFork = false): StackPr => ({ number, headRef, baseRef, headSha: `h${number}`, fromFork });
 
@@ -163,5 +163,27 @@ describe("the pull request that merges first leads its stack", () => {
     expect(holdsStack(out({ kind: "pending" }))).toBe(false);
     expect(holdsStack(out({ kind: "harness" }))).toBe(false);
     expect(holdsStack(out({ kind: "waiting", reason: "not-yours" }))).toBe(false);
+  });
+});
+
+describe("how long a pull request waits for the one below it", () => {
+  const patience = 20 * 60_000;
+  test("nothing below holds it: it doesn't wait", () => {
+    expect(stackWait({ parentHolds: false, since: 5, now: 100, patience })).toEqual({ wait: false, since: undefined });
+  });
+  test("the first time it is held, it starts waiting now", () => {
+    expect(stackWait({ parentHolds: true, since: undefined, now: 1000, patience })).toEqual({ wait: true, since: 1000 });
+  });
+  test("it keeps its start while it waits", () => {
+    expect(stackWait({ parentHolds: true, since: 1000, now: 1000 + patience - 1, patience })).toEqual({ wait: true, since: 1000 });
+  });
+  test("once the patience has passed, it goes, and the wait starts over", () => {
+    expect(stackWait({ parentHolds: true, since: 1000, now: 1000 + patience, patience })).toEqual({ wait: false, since: undefined });
+  });
+  test("when the one below lets go, the wait is forgotten", () => {
+    expect(stackWait({ parentHolds: false, since: 1000, now: 2000, patience })).toEqual({ wait: false, since: undefined });
+  });
+  test("no patience at all: it never waits", () => {
+    expect(stackWait({ parentHolds: true, since: undefined, now: 1000, patience: 0 }).wait).toBe(false);
   });
 });

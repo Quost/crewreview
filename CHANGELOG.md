@@ -4,6 +4,15 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+### Fixed
+
+- **A pull request on top of a stack no longer waits for ever for the one below it.** The pull request below leads and
+  the ones above wait while it has work in flight. But a pull request at the bottom that gets a new round every few
+  minutes (a reviewer answers each push, CI runs, another round) held the ones above for hours, with their reviews
+  unanswered and nothing said. Now a pull request waits at most `attend.stackPatience` (20 minutes by default, in the
+  settings) and is answered anyway; the wait then starts over. The log says when one is waiting and for which pull
+  request. A colleague's pull request you can't push to is also said as such, not as "settling".
+
 ## 0.40.0 — 2026-12-16
 
 ### Added

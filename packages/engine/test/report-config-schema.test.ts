@@ -19,7 +19,7 @@ const SHOWN = new Set([
   "seats.*.effort", "seats.*.harness", "seats.*.model",
   // paths of programs and folders (the home folder is hidden by the report), durations, hours, prefixes, languages
   "git.gpgProgram", "harness.claude.executable", "harness.codex.executable", "harness.kilo-gateway.executable", "harness.kiro.executable", "clone",
-  "attend.quiet", "attend.validateTimeout", "limits.agentTimeout", "limits.fullTimeout", "limits.stallTimeout", "review.ciMaxWait", "review.settle",
+  "attend.quiet", "attend.stackPatience", "attend.validateTimeout", "limits.agentTimeout", "limits.fullTimeout", "limits.stallTimeout", "review.ciMaxWait", "review.settle",
   "schedule.interval", "schedule.offHoursInterval", "schedule.peakHours", "task.branchPrefix",
   "language", "review.commentLanguage", "attend.commentLanguage",
   // icons and names shown on comments (review.labels), global and per repository

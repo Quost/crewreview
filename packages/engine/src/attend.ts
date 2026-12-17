@@ -128,7 +128,7 @@ export type AttendOutcome =
   /** `ciCapped`: CI is still red after this many rounds in a row of fixes, so this round left it to you. */
   /** `conflictLeft`: the host still reports a conflict with the base and its item for this head waits on you. */
   | { kind: "nothing"; blocked?: number; ciCapped?: number; conflictLeft?: true }
-  | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "no-push" | "busy" }
+  | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "no-push" | "stack" | "busy"; on?: number }
   | { kind: "pending"; attendId: number; fixed: number; replies: number; forced?: AttendPayload["forcedInbox"]; links?: string[]; left?: LeftItem[]; title?: string }
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[]; title?: string }
   | { kind: "stale"; attendId: number; error?: string }

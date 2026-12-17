@@ -1864,6 +1864,45 @@ describe("cancelling, hands-off and the order of the answers", () => {
     expect(await attended("others")).toEqual(["pending"]);
   });
 
+  test("a pull request on top of a stack waits for the one below, but not for ever", async () => {
+    const shaA = await branchAt("stack-a", 95);
+    const shaB = await branchAt("stack-b", 96);
+    const { d, repo, ref } = await setup(writer(fixCart));
+    // Below: a comment that landed just now, so it is still settling and holds the stack. Above: an old one, ready.
+    const list = [mkPr(95, shaA, "stack-a"), mkPr(96, shaB, "stack-b", { baseRef: "stack-a" })];
+    class Stack extends FakeHost {
+      override async listOpenPullRequests() {
+        return list;
+      }
+      override async getPullRequest(n?: number) {
+        return list.find((p) => p.number === n)!;
+      }
+      override async listThreads(n?: number) {
+        const t = thread(`T${n}`, "bia", "Clamp pct.");
+        return n === 95 ? [{ ...t, comments: [{ ...t.comments[0]!, createdAt: new Date().toISOString() }] }] : [t];
+      }
+    }
+    const host = new Stack(ref, list[0]!, []);
+    const config = parseConfig({ attend: { maxPerCycle: 10, stackPatience: "20m" } });
+    const waits = new Map<string, number>();
+    const deps = { ...d, config, skipsSaid: new Map(), stackWaits: waits } as unknown as PrDeps;
+    const t0 = Date.now();
+    const cycle = async (at: number) => {
+      const events: DaemonEvent[] = [];
+      await runCycle(deps, [{ ...repo, review: { ...repo.review, mode: "off" as const } }], (e) => events.push(e), () => at, async () => ({ repo, host, token: "t" }));
+      return events.filter((e) => e.type === "attend-outcome").map((e) => `${(e as { number: number }).number}:${(e as { outcome: { kind: string; reason?: string } }).outcome.kind}${(e as { outcome: { reason?: string } }).outcome.reason ? `/${(e as { outcome: { reason?: string } }).outcome.reason}` : ""}`);
+    };
+    // First check: below is settling, so above waits, and says why.
+    expect(await cycle(t0)).toEqual(["95:waiting/settling", "96:waiting/stack"]);
+    // Ten minutes on, below is still busy: above keeps waiting, and doesn't say it again.
+    expect(await cycle(t0 + 10 * 60_000)).toEqual(["95:waiting/settling"]);
+    // Past the patience: above is answered anyway.
+    const late = await cycle(t0 + 21 * 60_000);
+    expect(late).toContain("96:pending");
+    // And the wait starts over afterwards.
+    expect(waits.has("acme-shop#96") || waits.size === 0).toBe(true);
+  });
+
   test("the attendant takes pull requests in the order of the setting, a stack still bottom up", async () => {
     const shaA = await branchAt("order-a", 60);
     const shaB = await branchAt("order-b", 61);

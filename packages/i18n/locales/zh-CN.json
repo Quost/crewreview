@@ -1717,5 +1717,9 @@
   "web.repos.attendAuthorsHint": "我的：只处理你自己的拉取请求。所有人或仅同事：如果你对此仓库有推送权限，也处理他们的。对于同事的拉取请求，助手绝不会自行推送或回复：无论上面的模式如何，它准备好的内容都在收件箱中等你确认。",
   "web.attendAuthors.mine": "我的拉取请求",
   "web.attendAuthors.all": "所有人的",
-  "web.attendAuthors.others": "仅同事的"
+  "web.attendAuthors.others": "仅同事的",
+  "attend.stack": "{repo}#{number}：正在等待堆叠中位于其下方的 #{on}，它仍有工作。设置中的耐心时间一到，仍会照常处理。",
+  "attend.noPush": "{repo}#{number}：你没有此仓库的推送权限，因此不会处理同事的拉取请求。",
+  "web.settings.stackPatience": "堆叠中等待下方的拉取请求",
+  "web.settings.help.stackPatience": "在堆叠中，下方的拉取请求先处理，上方的在它仍有工作时等待。如果下方的一直不停（每次推送都带来新的审查和新的 CI），上方的会永远等下去，审查不断堆积。超过这个时间后，它们仍会被处理，等待重新开始。默认 20m。"
 }

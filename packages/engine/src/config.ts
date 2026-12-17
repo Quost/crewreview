@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { UNPROVEN_ID, BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, GOAL_PRESETS, LabelOverridesSchema, planConfigValues, planFromGoals, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, WORK_ORDERS } from "@crewreview/core";
+import { DEFAULT_STACK_PATIENCE, UNPROVEN_ID, BALANCES, CI_REQUIREMENTS, CONFLICT_POLICIES, REVIEW_TRIGGERS, DEFAULT_POLICY, DEFAULT_STATS_MINUTES, DEFAULT_RULES, GOAL_PRESETS, LabelOverridesSchema, planConfigValues, planFromGoals, REQUEST_SELF, REVIEW_PROFILES, SEVERITIES, SEVERITY_STYLES, WORK_ORDERS } from "@crewreview/core";
 import { z } from "zod";
 import { configFile } from "./paths.ts";
 
@@ -195,6 +195,11 @@ export const ConfigSchema = z
         quiet: Duration.default(45_000),
         /** Time limit for each validation command. */
         validateTimeout: Duration.default(10 * 60_000),
+        /**
+         * How long a pull request that sits on another waits for it before it is answered anyway. The one below leads,
+         * but if it never stops having work, the ones above would wait for good.
+         */
+        stackPatience: Duration.default(DEFAULT_STACK_PATIENCE),
         maxPerCycle: z.number().int().min(1).max(50).default(2),
         /** Let the host merge your round pull requests by itself, with this method; a repository may set its own. */
         autoMerge: z.enum(["off", "squash", "merge", "rebase"]).default("off"),

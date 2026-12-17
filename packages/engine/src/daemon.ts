@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DEFAULT_RULES, isServed, Limiter, handsOff, orderWork, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
+import { DEFAULT_RULES, isServed, stackWait, Limiter, handsOff, orderWork, holdsStack, stackOrder, stackParents, type StackStanding, type PullRequest, type ReviewRules, type SkipReason } from "@crewreview/core";
 import { createHost, HostError, hostTransport, reposWithOpenPullRequests, resolveToken, type HostAdapter } from "@crewreview/hosts";
 import { posterFor } from "./account.ts";
 import { defaultConcurrency, type Config } from "./config.ts";
@@ -166,9 +166,19 @@ export async function runCycle(
         if (d.store.attendCancelledAt(repo.id, pr.number) === pr.headSha) continue;
         const job = { repo: repo.id, number: pr.number, title: pr.title, kind: "attend" as const };
         const parent = parents.get(pr.number);
-        if (repo.attend.stackInOrder && parent && held.has(parent.number)) {
-          held.add(pr.number);
-          continue;
+        if (repo.attend.stackInOrder && parent) {
+          // The one below leads, but not for ever: after the patience, this one is answered even if it is still busy.
+          const key = `${repo.id}#${pr.number}`;
+          const w = stackWait({ parentHolds: held.has(parent.number), since: d.stackWaits?.get(key), now: now(), patience: d.config.attend.stackPatience });
+          if (w.since === undefined) d.stackWaits?.delete(key);
+          else d.stackWaits?.set(key, w.since);
+          if (w.wait) {
+            held.add(pr.number);
+            // Said once per wait, so a person looking at the log knows why nothing happens on this one.
+            if (d.skipsSaid?.get(`stack:${key}`) !== String(w.since)) log({ type: "attend-outcome", repo: repo.id, number: pr.number, outcome: { kind: "waiting", reason: "stack", on: parent.number } });
+            d.skipsSaid?.set(`stack:${key}`, String(w.since));
+            continue;
+          }
         }
         const opts = { ...(parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha } } : {}), authors: repo.attend.authors };
         const outcome = await attendPullRequest({ ...(d as AttendDeps), onEvent: (e) => d.onJobEvent?.(job, e) ?? d.onEvent?.(e) }, target, pr.number, repo.attend.mode === "auto" ? "auto" : "inbox", opts);
