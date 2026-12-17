@@ -76,6 +76,7 @@ function help(t: Translator): string {
     `${t.t("cli.options")} (repo):`,
     row("--mode off|inbox|auto", t.t("cli.opt.mode")),
     row("--authors others|all|mine", t.t("cli.opt.authors")),
+    row("--attend-authors mine|all|others", t.t("cli.opt.attendAuthors")),
     row("--kind github|gitlab", t.t("cli.opt.kind")),
     row("--clone <path>", t.t("cli.opt.clone")),
     row("--id <id>", t.t("cli.opt.id")),
@@ -138,6 +139,7 @@ async function main(argv: string[]): Promise<number> {
       conformance: { type: "boolean", default: false },
       mode: { type: "string" },
       authors: { type: "string" },
+      "attend-authors": { type: "string" },
       kind: { type: "string" },
       clone: { type: "string" },
       id: { type: "string" },
@@ -223,7 +225,7 @@ async function main(argv: string[]): Promise<number> {
           json: v.json,
         });
       case "repo":
-        return await repo(c, rest[0], rest.slice(1), { kind: v.kind, mode: v.mode, authors: v.authors, clone: v.clone, lang: v.lang, id: v.id, attend: v.attend, polish: v.polish, include: v.include, exclude: v.exclude, conflicts: v.conflicts, ci: v.ci, maxCiRounds: v["max-ci-rounds"], autoMerge: v["auto-merge"], protected: v.protected, decide: v.decide, autonomy: v.autonomy, account: v.account, paused: v.paused, guidelines: v.guidelines, approve: v.approve });
+        return await repo(c, rest[0], rest.slice(1), { kind: v.kind, mode: v.mode, authors: v.authors, attendAuthors: v["attend-authors"], clone: v.clone, lang: v.lang, id: v.id, attend: v.attend, polish: v.polish, include: v.include, exclude: v.exclude, conflicts: v.conflicts, ci: v.ci, maxCiRounds: v["max-ci-rounds"], autoMerge: v["auto-merge"], protected: v.protected, decide: v.decide, autonomy: v.autonomy, account: v.account, paused: v.paused, guidelines: v.guidelines, approve: v.approve });
       case "lens":
         return await lens(c, rest[0], rest.slice(1), { id: v.id, out: v.out, json: v.json, yes: v.yes });
       case "reset":

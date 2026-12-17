@@ -721,7 +721,7 @@ export class CrewDaemon {
 
   async updateRepo(
     id: string,
-    patch: { tune?: RepoTune; review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null; severityStyle?: SeverityStyle | null; labels?: LabelOverrides | null; requestSelf?: RequestSelf | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy" | "reReview" | "reReviewWho">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
+    patch: { tune?: RepoTune; review?: Partial<Pick<RepoEntry["review"], "mode" | "authors" | "reviewDrafts" | "reviewBots" | "baseBranches">> & { account?: string | null; allowApprove?: boolean | null; profile?: ReviewProfile | null; severityStyle?: SeverityStyle | null; labels?: LabelOverrides | null; requestSelf?: RequestSelf | null } & { [K in RepoCriteria]?: RepoEntry["review"][K] | null }; attend?: Partial<Pick<RepoEntry["attend"], "mode" | "authors" | "fromCrew" | "conflicts" | "ci" | "protectedFiles" | "decide" | "autonomy" | "reReview" | "reReviewWho">> & { autoMerge?: RepoEntry["attend"]["autoMerge"] | null }; paused?: boolean },
   ): Promise<LinkedRepo | undefined> {
     const repos = await this.repos();
     const idx = repos.findIndex((r) => r.id === id);
@@ -1364,7 +1364,7 @@ export class CrewDaemon {
         const parent = stackParents(open).get(number);
         const job = { repo: repo.id, number, title: pr?.title ?? "", kind: "attend" as const };
         this.record({ type: "attend-start", repo: repo.id, number, title: job.title });
-        const opts = parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha } } : {};
+        const opts = { ...(parent ? { parent: { number: parent.number, headRef: parent.headRef, headSha: parent.headSha } } : {}), authors: repo.attend.authors };
         const d = this.deps();
         const outcome = await attendPullRequest({ ...d, onEvent: (e) => this.onJobEvent(job, e) }, target, number, repo.attend.mode === "auto" ? "auto" : "inbox", opts);
         this.record({ type: "attend-outcome", repo: repo.id, number, outcome });

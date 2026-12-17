@@ -408,6 +408,30 @@ describe("attendant end to end (fake host, real git, fake agent)", () => {
     expect(store.getAttend((o as { attendId: number }).attendId)?.status).toBe("stale");
   });
 
+  test("a colleague's pull request: only when the repository asks, only with push rights, and always through the inbox", async () => {
+    const sha = await branchAt("colleague-a", 90);
+    const fix = writer(fixCart);
+    const { d, repo, ref, store } = await setup(fix, { mode: "auto" });
+    const theirs = () => {
+      const host = new FakeHost(ref, mkPr(90, sha, "colleague-a", { author: "bia" }), [thread("T1", "bia", "Clamp pct.")]);
+      host.perms = { ...host.perms, quost: "write" };
+      return host;
+    };
+    // Not asked for: left alone, and nobody is asked anything.
+    expect(await attendPullRequest(d, { repo, host: theirs(), token: "t" }, 90, "auto")).toEqual({ kind: "waiting", reason: "not-yours" });
+    // Asked for, but you can't push there: nothing to answer with.
+    const reader = theirs();
+    reader.perms.quost = "read";
+    expect(await attendPullRequest(d, { repo, host: reader, token: "t" }, 90, "auto", { authors: "all" })).toEqual({ kind: "waiting", reason: "no-push" });
+    // Asked for, and you can push: set to auto, it still waits for you. Nothing is pushed or posted.
+    const host = theirs();
+    const o = await attendPullRequest(d, { repo, host, token: "t" }, 90, "auto", { authors: "others" });
+    expect(o.kind).toBe("pending");
+    expect(host.replies).toEqual([]);
+    expect(host.resolved).toEqual([]);
+    expect(store.getAttend((o as { attendId: number }).attendId)?.status).toBe("pending");
+  });
+
   test("only your pull requests, and our own reviewer only with the polish loop", async () => {
     const sha = await branchAt("discount-e", 5);
     const h = writer(fixCart);
@@ -1812,6 +1836,32 @@ describe("cancelling, hands-off and the order of the answers", () => {
     await runCycle({ ...d, skipsSaid: new Map() } as unknown as PrDeps, [{ ...repo, review: { ...repo.review, mode: "off" } }], (e) => events.push(e), Date.now, async () => ({ repo, host, token: "t" }));
     expect(events.filter((e) => e.type === "skip")).toMatchObject([{ reason: "label" }]);
     expect(h.prompts).toEqual([]);
+  });
+
+  test("the daemon answers a colleague's pull request only when attend.authors says so", async () => {
+    const sha = await branchAt("colleague-b", 91);
+    const attended = async (authors: "mine" | "all" | "others") => {
+      const h = writer(fixCart);
+      const { d, repo, ref } = await setup(h);
+      const list = [mkPr(91, sha, "colleague-b", { author: "bia" })];
+      class Theirs extends FakeHost {
+        override async listOpenPullRequests() {
+          return list;
+        }
+        override async getPullRequest() {
+          return list[0]!;
+        }
+      }
+      const host = new Theirs(ref, list[0]!, [thread("T1", "bia", "Clamp pct.")]);
+      host.perms = { ...host.perms, quost: "write" };
+      const events: DaemonEvent[] = [];
+      const linked = { ...repo, review: { ...repo.review, mode: "off" as const }, attend: { ...repo.attend, authors } };
+      await runCycle({ ...d, config: parseConfig({ attend: { maxPerCycle: 10 } }), skipsSaid: new Map() } as unknown as PrDeps, [linked], (e) => events.push(e), Date.now, async () => ({ repo: linked, host, token: "t" }));
+      return events.filter((e) => e.type === "attend-outcome").map((e) => (e as { outcome: { kind: string } }).outcome.kind);
+    };
+    expect(await attended("mine")).toEqual([]);
+    expect(await attended("all")).toEqual(["pending"]);
+    expect(await attended("others")).toEqual(["pending"]);
   });
 
   test("the attendant takes pull requests in the order of the setting, a stack still bottom up", async () => {

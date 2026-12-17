@@ -216,7 +216,7 @@ export interface StackStanding {
   /** The attendant's answer: what it did, or why it didn't. */
   outcome:
     | { kind: "nothing"; blocked?: number }
-    | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "busy" }
+    | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "no-push" | "busy" }
     | { kind: "pending" }
     | { kind: "done"; commit?: string; replies: number; unresolved: number }
     | { kind: "stale" }

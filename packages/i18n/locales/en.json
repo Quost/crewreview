@@ -382,7 +382,7 @@
   "web.authors.others": "others'",
   "web.authors.all": "everyone's",
   "web.authors.mine": "mine",
-  "web.repos.attend": "Answer reviews on my pull requests",
+  "web.repos.attend": "Answer reviews",
   "web.repos.attendHint": "The attendant fixes, replies and resolves. Only people who can push steer it; sensitive files always wait for you.",
   "web.repos.polish": "Polish loop",
   "web.repos.polishHint": "Also fix what Crewreview's own reviewer found, up to {rounds} rounds.",
@@ -1739,5 +1739,11 @@
   "web.unproven.mark": "Runs without proof",
   "web.unproven.markHint": "You allowed this agent to review although it hasn't passed the read-only proof.",
   "web.unproven.revoke": "Block again",
-  "harness.unprovenWarning": "Warning: {name} hasn't passed Crewreview's read-only proof. It runs because you allowed it (harness.unproven)."
+  "harness.unprovenWarning": "Warning: {name} hasn't passed Crewreview's read-only proof. It runs because you allowed it (harness.unproven).",
+  "cli.opt.attendAuthors": "Whose pull requests the attendant answers: mine, all or others. A colleague's always waits in the inbox for you, and needs push rights. Default: mine.",
+  "web.repos.attendAuthors": "Whose pull requests",
+  "web.repos.attendAuthorsHint": "Mine: only your pull requests. Everyone's or colleagues': also theirs, if you can push to this repository. On a colleague's pull request the attendant never pushes or replies by itself: what it prepares waits in the inbox for you, whatever the mode above says.",
+  "web.attendAuthors.mine": "my pull requests",
+  "web.attendAuthors.all": "everyone's",
+  "web.attendAuthors.others": "colleagues' only"
 }

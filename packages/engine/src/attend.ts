@@ -49,7 +49,7 @@ import {
 import { allowableCommand, lastLines, runProcess, scrubEnv, type Harness } from "@crewreview/harness";
 import { gitAuthEnv, type Permission } from "@crewreview/hosts";
 import { createTranslator, languageName, matchLocale, type Translator } from "@crewreview/i18n";
-import { crewreviewLink } from "@crewreview/core";
+import { attendScope, crewreviewLink, needsPermission } from "@crewreview/core";
 import { diffText, git, gitOk, mergeBase } from "./git.ts";
 import { isPickError, pickReviewer, pickWriter, type PickError } from "./harnesses.ts";
 import { pickLimits, watchQuota } from "./quota.ts";
@@ -128,7 +128,7 @@ export type AttendOutcome =
   /** `ciCapped`: CI is still red after this many rounds in a row of fixes, so this round left it to you. */
   /** `conflictLeft`: the host still reports a conflict with the base and its item for this head waits on you. */
   | { kind: "nothing"; blocked?: number; ciCapped?: number; conflictLeft?: true }
-  | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "busy" }
+  | { kind: "waiting"; reason: "settling" | "fork" | "not-yours" | "no-push" | "busy" }
   | { kind: "pending"; attendId: number; fixed: number; replies: number; forced?: AttendPayload["forcedInbox"]; links?: string[]; left?: LeftItem[]; title?: string }
   | { kind: "done"; attendId: number; commit?: string; replies: number; resolved: number; unresolved: number; resolveError?: string; reReview: boolean; needsHuman: number; synced?: AttendSync; left?: LeftItem[]; title?: string }
   | { kind: "stale"; attendId: number; error?: string }
@@ -309,8 +309,10 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
   const me = await host.whoami();
   const authors = opts.authors ?? "mine";
   const mine = pr.author.toLowerCase() === me.toLowerCase();
-  if (authors === "mine" && !mine) return { kind: "waiting", reason: "not-yours" };
-  if (authors === "others" && mine) return { kind: "waiting", reason: "not-yours" };
+  // Decided in core. A colleague's pull request needs your push rights, and its answer always waits in the inbox.
+  const scope = attendScope(authors, mine, needsPermission(authors, mine) ? await host.permission(me) : undefined);
+  if (!scope.serve) return { kind: "waiting", reason: scope.reason };
+  if (scope.theirs && mode === "auto") mode = "inbox";
   if (pr.fromFork) return { kind: "waiting", reason: "fork" };
   // The daemon and a manual run must not answer the same pull request twice.
   if (mode !== "dry-run" && d.store.attending(repo.id, number)) return { kind: "waiting", reason: "busy" };
