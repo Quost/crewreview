@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.40.0 — 2026-12-16
+
 ### Added
 
 - **Answer reviews on a colleague's pull request, if you choose to.** `attend.authors` (`mine`, `all` or `others`) was
