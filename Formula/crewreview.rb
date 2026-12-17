@@ -2,28 +2,28 @@
 class Crewreview < Formula
   desc "Crew of AI agents that reviews pull requests and answers the reviews on yours"
   homepage "https://crewreview.pururucos.com.br/?ref=homebrew"
-  version "0.39.0"
+  version "0.40.2"
   license "AGPL-3.0-only"
 
   on_macos do
     on_arm do
-      url "https://github.com/Quost/crewreview/releases/download/v0.39.0/crewreview-darwin-arm64"
-      sha256 "421b3404772158953c064048949c6b11b6fce1067a1fdd46bb6f17322c904226"
+      url "https://github.com/Quost/crewreview/releases/download/v0.40.2/crewreview-darwin-arm64"
+      sha256 "ad580cdb72803bc2373a3b4e11e74c6394feab12243c0b8fc2db9707ef9b79bb"
     end
     on_intel do
-      url "https://github.com/Quost/crewreview/releases/download/v0.39.0/crewreview-darwin-x64"
-      sha256 "545360be8aa1e180452b268bb891547f096da659ea40284df65809f24dfd2ad9"
+      url "https://github.com/Quost/crewreview/releases/download/v0.40.2/crewreview-darwin-x64"
+      sha256 "8675203141f63954d6b4b6a789cb3a4c809d3adbbb49d2d7fa42342351dd0441"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/Quost/crewreview/releases/download/v0.39.0/crewreview-linux-arm64"
-      sha256 "29e67a960ff93dd6c2fbd433b1642190d997533a24e35526d8e265e4fd6e25a0"
+      url "https://github.com/Quost/crewreview/releases/download/v0.40.2/crewreview-linux-arm64"
+      sha256 "be465f6c70a5ac177bd40fe6bf2bda0577e6e817616473e1bd48e5d5fb5feaa9"
     end
     on_intel do
-      url "https://github.com/Quost/crewreview/releases/download/v0.39.0/crewreview-linux-x64"
-      sha256 "2d503c4acc3a4976b7d939b05452eab63fbab88b22afbcd08a1e63be8ba9f54f"
+      url "https://github.com/Quost/crewreview/releases/download/v0.40.2/crewreview-linux-x64"
+      sha256 "f00983a6d61643358ebbbff061a102419200e2bf9649a9c9ec53675be9fa5976"
     end
   end
 
