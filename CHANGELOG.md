@@ -4,6 +4,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
 
 ## Unreleased
 
+## 0.40.1 — 2026-12-17
+
 ### Fixed
 
 - **A pull request on top of a stack no longer waits for ever for the one below it.** The pull request below leads and
@@ -14,6 +16,8 @@ Notable changes to Crewreview. The format follows [Keep a Changelog](https://kee
   request. A colleague's pull request you can't push to is also said as such, not as "settling".
 
 ## 0.40.0 — 2026-12-16
+
+_Tagged, but its release was never published (the macOS build jobs got no runner). Everything in it ships in 0.40.1._
 
 ### Added
 
