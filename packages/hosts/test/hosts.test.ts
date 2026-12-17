@@ -618,3 +618,99 @@ describe("required signatures", () => {
     expect(await cache.get("k", load)).toBe(2);
   });
 });
+
+describe("a host that asks to slow down", () => {
+  const json = (status: number, body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
+  let n = 0;
+  /** A transport with its own account, a fake clock, and sleeps that move it. */
+  const rig = (responses: Response[]) => {
+    const clock = { t: 1_000_000, slept: [] as number[] };
+    const calls: string[] = [];
+    const t = httpTransport({
+      baseUrl: "https://api.test",
+      token: `tok-${n++}`,
+      auth: (tk) => ({ authorization: `Bearer ${tk}` }),
+      now: () => clock.t,
+      sleep: async (ms) => {
+        clock.slept.push(ms);
+        clock.t += ms;
+      },
+      fetch: (async (url: string, init: RequestInit) => {
+        calls.push(`${init.method} ${new URL(url).pathname}`);
+        return responses.shift() ?? json(200, {});
+      }) as unknown as typeof fetch,
+    });
+    return { t, clock, calls };
+  };
+  const abuse = () => json(422, { message: "Validation Failed", errors: [{ resource: "PullRequestReview", code: "abuse", field: "base" }] });
+
+  test("a 422 with code abuse is a rate limit, not an invalid request, and the hourly reset isn't used", async () => {
+    const { t } = rig([new Response(JSON.stringify({ message: "Validation Failed", errors: [{ code: "abuse" }] }), { status: 422, headers: { "x-ratelimit-reset": "2000000000" } })]);
+    const e = (await t.request("POST", "/x/replies", { body: { body: "hi" } }).catch((x) => x)) as HostError;
+    expect(e.kind).toBe("rate-limit");
+    expect(e.message).toContain("abuse");
+    expect(e.retryAt).not.toBe(2_000_000_000_000);
+  });
+
+  test("a 403 with a secondary rate limit message is a rate limit, not an auth error", async () => {
+    const { t } = rig([json(403, { message: "You have exceeded a secondary rate limit. Please wait a few minutes." })]);
+    expect(((await t.request("PATCH", "/x", { body: {} }).catch((x) => x)) as HostError).kind).toBe("rate-limit");
+  });
+
+  test("an ordinary 422 stays invalid", async () => {
+    const { t } = rig([json(422, { message: "Validation Failed", errors: [{ code: "missing_field" }] })]);
+    expect(((await t.request("POST", "/x", { body: {} }).catch((x) => x)) as HostError).kind).toBe("invalid");
+  });
+
+  test("writes go one at a time, a second apart; reads aren't held", async () => {
+    const { t, clock, calls } = rig([]);
+    await Promise.all([t.request("POST", "/a", { body: {} }), t.request("POST", "/b", { body: {} }), t.request("PATCH", "/c", { body: {} })]);
+    expect(calls).toEqual(["POST /a", "POST /b", "PATCH /c"]);
+    expect(clock.slept).toEqual([1000, 1000]);
+    clock.slept.length = 0;
+    await t.request("GET", "/r");
+    await t.request("GET", "/r");
+    expect(clock.slept).toEqual([]);
+  });
+
+  test("a GraphQL mutation is a write; a GraphQL query isn't", async () => {
+    const { t, clock } = rig([]);
+    await t.request("POST", "/graphql", { body: { query: "query { viewer { login } }" } });
+    await t.request("POST", "/graphql", { body: { query: "query { viewer { login } }" } });
+    expect(clock.slept).toEqual([]);
+    await t.request("POST", "/graphql", { body: { query: "mutation { x }" } });
+    await t.request("POST", "/graphql", { body: { query: "mutation { y }" } });
+    expect(clock.slept).toEqual([1000]);
+  });
+
+  test("after the flag every write of the account waits without touching the network, reads still go", async () => {
+    const { t, clock, calls } = rig([abuse()]);
+    const first = (await t.request("POST", "/a", { body: {} }).catch((x) => x)) as HostError;
+    expect(first.kind).toBe("rate-limit");
+    expect(first.retryAt).toBe(clock.t + 60_000 - 0);
+    const sent = calls.length;
+    const second = (await t.request("POST", "/b", { body: {} }).catch((x) => x)) as HostError;
+    expect(second.kind).toBe("rate-limit");
+    expect(second.retryAt).toBe(first.retryAt);
+    expect(calls.length).toBe(sent);
+    await t.request("GET", "/r");
+    expect(calls.length).toBe(sent + 1);
+  });
+
+  test("the pause ends, and a second flag doubles it", async () => {
+    const { t, clock } = rig([abuse(), abuse()]);
+    await t.request("POST", "/a", { body: {} }).catch(() => {});
+    clock.t += 60_001;
+    const again = (await t.request("POST", "/a", { body: {} }).catch((x) => x)) as HostError;
+    expect(again.retryAt! - clock.t).toBeGreaterThan(110_000);
+    expect(again.retryAt! - clock.t).toBeLessThanOrEqual(120_000);
+    clock.t += 130_000;
+    await expect(t.request("POST", "/a", { body: {} })).resolves.toBeDefined();
+  });
+
+  test("Retry-After sets the pause", async () => {
+    const { t, clock } = rig([json(429, { message: "slow" }, { "retry-after": "7" })]);
+    const e = (await t.request("POST", "/a", { body: {} }).catch((x) => x)) as HostError;
+    expect(e.retryAt).toBe(clock.t + 7000);
+  });
+});

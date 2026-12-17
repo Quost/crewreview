@@ -16,6 +16,7 @@ export * from "./concurrency.ts";
 export * from "./eligibility.ts";
 export * from "./attend.ts";
 export * from "./stack.ts";
+export * from "./host-pacing.ts";
 export * from "./automerge.ts";
 export * from "./version.ts";
 export * from "./evaluate.ts";

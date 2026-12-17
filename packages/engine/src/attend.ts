@@ -47,7 +47,7 @@ import {
   type Voice,
 } from "@crewreview/core";
 import { allowableCommand, lastLines, runProcess, scrubEnv, type Harness } from "@crewreview/harness";
-import { gitAuthEnv, type Permission } from "@crewreview/hosts";
+import { gitAuthEnv, HostError, type Permission } from "@crewreview/hosts";
 import { createTranslator, languageName, matchLocale, type Translator } from "@crewreview/i18n";
 import { attendScope, crewreviewLink, needsPermission } from "@crewreview/core";
 import { diffText, git, gitOk, mergeBase } from "./git.ts";
@@ -696,7 +696,9 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
     if (published.kind === "cancelled") throw new Error("cancelled");
     return published;
   } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
+    // The host asked to slow down: not the comment's fault, so no item loses an attempt. "rate-limit:<epoch ms>" says
+    // when writes may resume.
+    const error = attendErrorText(e);
     if (d.cancelled?.()) {
       // Stopped by you: the worktree goes, no item counts a try, and this head isn't answered again by itself.
       if (attendId !== undefined) d.store.updateAttend(attendId, { status: "cancelled", error: null });
@@ -707,7 +709,7 @@ async function attendOne(d: AttendDeps, x: PrTarget, number: number, mode: Atten
     if (attendId !== undefined) {
       // A login or quota problem, or a machine with no git identity, isn't the comment's fault: it doesn't use up the
       // item's attempts.
-      if (!(e instanceof NoCommitIdentityError) && !(e instanceof SignatureRequiredError) && !/^(auth|quota):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
+      if (!(e instanceof NoCommitIdentityError) && !(e instanceof SignatureRequiredError) && !/^(auth|quota|rate-limit):/.test(error)) d.store.failItems(repo.id, number, items.map((i) => i.key), s.maxAttempts, now, error);
       d.store.updateAttend(attendId, { status: "failed", error: error.slice(0, 2000) });
     }
     if (worktree && mirror) await removeWorktree(mirror, worktree).catch(() => {});
@@ -970,10 +972,19 @@ if (!posted.has(dec.key)) {
     const left = leftForOwner(payload.items, payload.decisions);
     return { kind: "done", attendId, commit: row.commitSha ?? undefined, replies, resolved, unresolved: unresolved.length, resolveError: unresolved[0], reReview, needsHuman: human.length, ...synced, ...(left.length ? { left } : {}), ...(payload.title && payload.titled ? { title: payload.title.to } : {}) };
   } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
+    const error = attendErrorText(e);
     d.store.updateAttend(attendId, { error: error.slice(0, 2000), status: row.status === "pending" ? "pending" : "failed" });
     return { kind: "failed", attendId, error };
   }
+}
+
+/**
+ * What an error in a round says. The host asking to slow down is not the comment's fault, so no item loses an attempt:
+ * "rate-limit:<epoch ms>" says when writes may resume.
+ */
+function attendErrorText(e: unknown): string {
+  if (e instanceof HostError && e.kind === "rate-limit") return `rate-limit:${e.retryAt ?? ""}: ${e.message}`;
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** Throw away a waiting fix: its items won't be picked up again. */

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeMarker, parseMarker, type PullRequest } from "@crewreview/core";
 import type { Harness, RunRequest, RunResult } from "@crewreview/harness";
-import { repoRef, type Checks, type HostAdapter, type Permission, type RepoRef, type Review, type Thread } from "@crewreview/hosts";
+import { HostError, repoRef, type Checks, type HostAdapter, type Permission, type RepoRef, type Review, type Thread } from "@crewreview/hosts";
 import { createTranslator } from "@crewreview/i18n";
 import { appDirs, attendPullRequest, ConformanceStore, git, JobControl, newRepoEntry, parseConfig, publishAttend, runCycle, Store, type AttendDeps, type DaemonEvent, type LinkedRepo, type PrDeps, type PrTarget } from "../src/index.ts";
 
@@ -2060,6 +2060,21 @@ describe("cancelling, hands-off and the order of the answers", () => {
     expect(host.resolved).toEqual(["T1"]);
     expect(ctx.store.attendCancelledAt(ctx.repo.id, 73)).toBeUndefined();
     expect(control.running(ctx.repo.id, 73)).toBe(false);
+  });
+
+  test("when the host asks to slow down, the round fails with when to come back, and no comment loses an attempt", async () => {
+    const sha = await branchAt("host-slow", 74);
+    class Slow extends FakeHost {
+      override async reply(): Promise<void> {
+        throw new HostError("rate-limit", 422, "POST /x/replies: 422 Validation Failed (abuse)", 1_800_000_000_000);
+      }
+    }
+    const ctx = await setup(writer(fixCart), { mode: "auto" });
+    const host = new Slow(ctx.ref, mkPr(74, sha, "host-slow"), [thread("T1", "bia", "A pct above 1 gives a negative total.")]);
+    const o = await attendPullRequest(ctx.d, { repo: ctx.repo, host, token: "t" }, 74, "auto");
+    expect(o.kind).toBe("failed");
+    expect((o as { error: string }).error).toStartWith("rate-limit:1800000000000:");
+    expect(ctx.store.blockedItems(ctx.repo.id, 74)).toEqual([]);
   });
 
   test("the lock refuses a job that was already cancelled, and is harmless to take twice", () => {

@@ -254,6 +254,7 @@
   "attend.reReview": "已请审查者再次查看。",
   "attend.stale": "回复 {id} 已过期：分支已变化，将重新处理。",
   "attend.failed": "{repo}#{number}：处理失败：{error}",
+  "attend.hostSlow": "{repo}#{number}：GitHub 要求放慢速度；将从 {time} 起继续发布。没有任何内容丢失。",
   "decision.fixed": "已修复",
   "decision.replied": "已回复",
   "decision.declined": "已拒绝",
