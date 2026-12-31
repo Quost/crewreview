@@ -53,7 +53,7 @@ People search for a pain, not for a name. Every page answers one:
 - **Comparison pages** (`/vs/`), factual and kept current: CodeRabbit, Qodo Merge / PR-Agent, Kodus, GitHub Copilot code review, Greptile.
 - **Docs** with one page per command and setting, in five languages, since agents read docs to answer "how do I…".
 - **For AI assistants**: `llms.txt` and `llms-full.txt`, FAQ and HowTo structured data, a stable feature list, plain answers near the top of each page. Bing Webmaster Tools (ChatGPT search), Google Search Console, IndexNow on deploy.
-- **Proof**: a public benchmark of findings on seeded bugs per harness, with cost and time, rerun each release.
+- **Proof**: a [public benchmark](plans/public-benchmarks.md) of findings on seeded bugs per harness, with cost and time, rerun each release.
 
 ## M5: desktop app ✅
 
